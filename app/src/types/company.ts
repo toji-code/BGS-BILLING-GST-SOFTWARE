@@ -1,0 +1,40 @@
+import { z } from 'zod';
+
+export const CompanyProfileSchema = z.object({
+  firm_id: z.number().optional(),
+  firm_name: z.string().min(1, 'Business name is required'),
+  firm_gstin_number: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid GSTIN format').or(z.literal('')).optional(),
+  firm_state: z.string().min(1, 'State is required for GST determination'),
+  firm_phone: z.string().optional(),
+  firm_email: z.string().email('Invalid email').or(z.literal('')).optional(),
+  firm_address: z.string().optional(),
+  firm_pincode: z.string().optional(),
+  firm_invoice_prefix: z.string().default('INV'),
+  firm_invoice_number: z.number().default(0),
+  firm_tax_invoice_prefix: z.string().default('TAX'),
+  firm_bank_name: z.string().optional(),
+  firm_bank_account_number: z.string().optional(),
+  firm_bank_ifsc_code: z.string().optional(),
+  firm_upi_bank_account_number: z.string().optional(),
+  firm_business_type: z.number().default(1), // 1=Retail, 2=Wholesale, 3=Service, 4=Manufacturing
+  firm_business_category: z.string().optional(),
+});
+
+export type CompanyProfile = z.infer<typeof CompanyProfileSchema>;
+
+export interface CompanyMeta {
+  id: string;
+  name: string;
+  gstin?: string;
+  state: string;
+  phone?: string;
+  dbFileName: string;
+  dbPath: string;
+  createdAt: string;
+  lastOpenedAt: string;
+}
+
+export interface CompanyRegistry {
+  activeCompanyId: string | null;
+  companies: CompanyMeta[];
+}

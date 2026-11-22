@@ -1,0 +1,75 @@
+import { app, BrowserWindow } from 'electron';
+import path from 'path';
+import { CompanyManager } from './company-manager';
+import { registerCompanyIPC } from '../ipc/company.ipc';
+import { registerSettingsIPC } from '../ipc/settings.ipc';
+import { registerDatabaseIPC } from '../ipc/db.ipc';
+
+let mainWindow: BrowserWindow | null = null;
+let companyManager: CompanyManager | null = null;
+
+async function createWindow(): Promise<BrowserWindow> {
+  mainWindow = new BrowserWindow({
+    width: 1366,
+    height: 768,
+    minWidth: 1024,
+    minHeight: 640,
+    title: 'Billing & Accounting System',
+    backgroundColor: '#09090b',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  // If in dev mode, load Vite dev server; otherwise load built dist/index.html
+  const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
+
+  if (isDev) {
+    const devServerUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
+    console.log(`[Main] Loading dev server: ${devServerUrl}`);
+    mainWindow.loadURL(devServerUrl).catch((err) => {
+      console.warn('[Main] Dev server not ready yet, retrying in 1s...', err);
+      setTimeout(() => {
+        mainWindow?.loadURL(devServerUrl);
+      }, 1000);
+    });
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  return mainWindow;
+}
+
+app.whenReady().then(async () => {
+  console.log('[Main] App is ready. Initializing Company Manager...');
+  companyManager = new CompanyManager();
+
+  // Initialize active company and database
+  await companyManager.initialize();
+
+  // Register domain-separated IPC handlers
+  registerCompanyIPC(companyManager);
+  registerSettingsIPC();
+  registerDatabaseIPC(companyManager);
+
+  await createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

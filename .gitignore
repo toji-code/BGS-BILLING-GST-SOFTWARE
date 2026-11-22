@@ -1,24 +1,31 @@
 # Dependencies & Build Outputs
 node_modules/
 app/node_modules/
+dist/
 app/dist/
 app/dist-electron/
-app/release/
+release/
+.vite/
 *.tsbuildinfo
 
-# Local Databases & Business Data (CRITICAL - Never commit .vyp or .sqlite files)
+# Local Databases & Business Data (CRITICAL - Never commit company data)
 *.vyp
 *.sqlite
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+*.db
 *.bak
 companies/
 
-# Reverse-Engineering Extracted Binaries & Screenshots
+# Reverse-Engineering Extracted Artifacts & Screenshots
+# Keep rea_tools/*.py inspection scripts; exclude heavy/extracted data
 rea_tools/extracted/
 rea_tools/screenshots/
 rea_tools/*.json
+*.asar
+# Generated from extracted app settings; contains real device/company identifiers
+app/electron/db/seed/default_data.ts
 __pycache__/
 *.pyc
 
