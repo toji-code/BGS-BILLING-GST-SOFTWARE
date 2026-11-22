@@ -41,6 +41,67 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 001_initial_schema is already applied.');
     }
+
+    // 3. Check if 002_master_data_enhancements is applied
+    const applied002 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('002_master_data_enhancements');
+
+    if (!applied002) {
+      console.log('[Migration] Applying 002_master_data_enhancements.sql...');
+      this.applyMasterDataEnhancements();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('002_master_data_enhancements');
+      console.log('[Migration] 002_master_data_enhancements applied successfully.');
+    } else {
+      console.log('[Migration] 002_master_data_enhancements is already applied.');
+    }
+  }
+
+  private ensureColumn(table: string, column: string, colDef: string): void {
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all();
+    const hasCol = cols.some((c: any) => c.name === column);
+    if (!hasCol) {
+      console.log(`[Migration] Adding column ${column} to ${table}...`);
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${colDef};`);
+    }
+  }
+
+  private applyMasterDataEnhancements(): void {
+    const possiblePaths = [
+      path.join(__dirname, '002_master_data_enhancements.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/002_master_data_enhancements.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/002_master_data_enhancements.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/002_master_data_enhancements.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/002_master_data_enhancements.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 002_master_data_enhancements.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+
+      // Ensure columns in kb_names
+      this.ensureColumn('kb_names', 'opening_balance', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_names', 'opening_balance_type', "VARCHAR(20) DEFAULT 'to_receive'");
+      this.ensureColumn('kb_names', 'gst_type', "VARCHAR(32) DEFAULT 'Unregistered'");
+      this.ensureColumn('kb_names', 'party_group_id', 'INTEGER DEFAULT 1');
+
+      // Ensure columns in kb_items
+      this.ensureColumn('kb_items', 'category_id', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_items', 'item_location', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('kb_items', 'opening_stock_quantity', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_items', 'opening_stock_price', 'DOUBLE DEFAULT 0.0');
+    });
   }
 
   private applyInitialSchema(): void {

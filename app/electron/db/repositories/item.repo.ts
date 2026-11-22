@@ -1,0 +1,357 @@
+import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import {
+  Item,
+  ItemCategory,
+  ItemFilter,
+  ItemInput,
+  ItemUnit,
+  InventorySummaryStats,
+  StockAdjustment,
+  StockAdjustmentInput,
+  UnitConversion,
+} from '../../../src/types/item';
+
+export class ItemRepository {
+  private db?: SQLiteConnection;
+
+  constructor(db?: SQLiteConnection) {
+    this.db = db;
+  }
+
+  private getConn(): SQLiteConnection {
+    return this.db || getDatabaseConnection();
+  }
+
+  public listItems(filter?: ItemFilter): Item[] {
+    const conn = this.getConn();
+    let query = `
+      SELECT i.*, 
+             u.unit_name AS base_unit_name, 
+             u.unit_short_name AS base_unit_short_name,
+             u2.unit_name AS secondary_unit_name,
+             u2.unit_short_name AS secondary_unit_short_name,
+             c.category_name,
+             t.tax_code_name,
+             t.tax_rate,
+             m.conversion_rate
+      FROM kb_items i
+      LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+      LEFT JOIN kb_item_units u2 ON i.secondary_unit_id = u2.unit_id
+      LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+      LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
+      LEFT JOIN kb_item_units_mapping m ON i.item_id = m.item_id AND i.base_unit_id = m.base_unit_id AND i.secondary_unit_id = m.secondary_unit_id
+      WHERE i.item_is_active = 1
+    `;
+    const params: any[] = [];
+
+    if (filter?.type && filter.type > 0) {
+      query += ' AND i.item_type = ?';
+      params.push(filter.type);
+    }
+
+    if (filter?.category_id && filter.category_id > 0) {
+      query += ' AND i.category_id = ?';
+      params.push(filter.category_id);
+    }
+
+    if (filter?.low_stock) {
+      query += ' AND i.item_type = 1 AND i.item_stock_quantity <= i.item_min_stock_quantity AND i.item_min_stock_quantity > 0';
+    }
+
+    if (filter?.search && filter.search.trim().length > 0) {
+      query += ' AND (i.item_name LIKE ? OR i.item_code LIKE ? OR i.item_hsn_sac_code LIKE ?)';
+      const term = `%${filter.search.trim()}%`;
+      params.push(term, term, term);
+    }
+
+    query += ' ORDER BY i.item_name ASC';
+    const rows = conn.prepare(query).all(...params) as any[];
+
+    return rows.map((r) => ({
+      ...r,
+      conversion_rate: r.conversion_rate ?? 1.0,
+    })) as Item[];
+  }
+
+  public getItemById(id: number): Item | null {
+    const conn = this.getConn();
+    const query = `
+      SELECT i.*, 
+             u.unit_name AS base_unit_name, 
+             u.unit_short_name AS base_unit_short_name,
+             u2.unit_name AS secondary_unit_name,
+             u2.unit_short_name AS secondary_unit_short_name,
+             c.category_name,
+             t.tax_code_name,
+             t.tax_rate,
+             m.conversion_rate
+      FROM kb_items i
+      LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+      LEFT JOIN kb_item_units u2 ON i.secondary_unit_id = u2.unit_id
+      LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+      LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
+      LEFT JOIN kb_item_units_mapping m ON i.item_id = m.item_id AND i.base_unit_id = m.base_unit_id AND i.secondary_unit_id = m.secondary_unit_id
+      WHERE i.item_id = ?
+    `;
+    const row = conn.prepare(query).get(id) as any;
+    if (!row) return null;
+    return {
+      ...row,
+      conversion_rate: row.conversion_rate ?? 1.0,
+    } as Item;
+  }
+
+  public createItem(data: ItemInput): Item {
+    const conn = this.getConn();
+
+    let stockQty = data.item_stock_quantity || 0.0;
+    let stockValue = data.item_stock_value || 0.0;
+
+    if (data.opening_stock_quantity && data.opening_stock_quantity > 0) {
+      stockQty = data.opening_stock_quantity;
+      const rate = data.opening_stock_price && data.opening_stock_price > 0
+        ? data.opening_stock_price
+        : (data.item_purchase_unit_price || data.item_sale_unit_price || 0.0);
+      stockValue = stockQty * rate;
+    }
+
+    return conn.transaction(() => {
+      const res = conn.prepare(`
+        INSERT INTO kb_items (
+          item_name, item_type, item_code, item_hsn_sac_code, category_id,
+          base_unit_id, secondary_unit_id,
+          item_sale_unit_price, item_purchase_unit_price, item_tax_id, item_tax_type,
+          item_mrp, item_wholesale_price, item_min_wholesale_qty,
+          item_stock_quantity, item_min_stock_quantity, item_stock_value,
+          opening_stock_quantity, opening_stock_price, item_location, item_is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `).run(
+        data.item_name,
+        data.item_type ?? 1,
+        data.item_code || '',
+        data.item_hsn_sac_code || '',
+        data.category_id ?? 1,
+        data.base_unit_id ?? 1,
+        data.secondary_unit_id || null,
+        data.item_sale_unit_price || 0.0,
+        data.item_purchase_unit_price || 0.0,
+        data.item_tax_id ?? 1,
+        data.item_tax_type ?? 1,
+        data.item_mrp || 0.0,
+        data.item_wholesale_price || 0.0,
+        data.item_min_wholesale_qty || 0.0,
+        stockQty,
+        data.item_min_stock_quantity || 0.0,
+        stockValue,
+        data.opening_stock_quantity || 0.0,
+        data.opening_stock_price || 0.0,
+        data.item_location || ''
+      );
+
+      const itemId = res.lastInsertRowid;
+
+      // Handle unit conversion mapping if secondary unit is present
+      if (data.secondary_unit_id && data.conversion_rate && data.conversion_rate > 0) {
+        conn.prepare(`
+          INSERT INTO kb_item_units_mapping (item_id, base_unit_id, secondary_unit_id, conversion_rate)
+          VALUES (?, ?, ?, ?)
+        `).run(itemId, data.base_unit_id ?? 1, data.secondary_unit_id, data.conversion_rate);
+      }
+
+      return this.getItemById(itemId)!;
+    });
+  }
+
+  public updateItem(id: number, data: ItemInput): Item {
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      conn.prepare(`
+        UPDATE kb_items SET
+          item_name = ?,
+          item_type = ?,
+          item_code = ?,
+          item_hsn_sac_code = ?,
+          category_id = ?,
+          base_unit_id = ?,
+          secondary_unit_id = ?,
+          item_sale_unit_price = ?,
+          item_purchase_unit_price = ?,
+          item_tax_id = ?,
+          item_tax_type = ?,
+          item_mrp = ?,
+          item_wholesale_price = ?,
+          item_min_wholesale_qty = ?,
+          item_min_stock_quantity = ?,
+          item_location = ?,
+          item_date_modified = CURRENT_TIMESTAMP
+        WHERE item_id = ?
+      `).run(
+        data.item_name,
+        data.item_type ?? 1,
+        data.item_code || '',
+        data.item_hsn_sac_code || '',
+        data.category_id ?? 1,
+        data.base_unit_id ?? 1,
+        data.secondary_unit_id || null,
+        data.item_sale_unit_price || 0.0,
+        data.item_purchase_unit_price || 0.0,
+        data.item_tax_id ?? 1,
+        data.item_tax_type ?? 1,
+        data.item_mrp || 0.0,
+        data.item_wholesale_price || 0.0,
+        data.item_min_wholesale_qty || 0.0,
+        data.item_min_stock_quantity || 0.0,
+        data.item_location || '',
+        id
+      );
+
+      // Upsert unit conversion mapping
+      if (data.secondary_unit_id && data.conversion_rate && data.conversion_rate > 0) {
+        conn.prepare('DELETE FROM kb_item_units_mapping WHERE item_id = ?').run(id);
+        conn.prepare(`
+          INSERT INTO kb_item_units_mapping (item_id, base_unit_id, secondary_unit_id, conversion_rate)
+          VALUES (?, ?, ?, ?)
+        `).run(id, data.base_unit_id ?? 1, data.secondary_unit_id, data.conversion_rate);
+      } else if (!data.secondary_unit_id) {
+        conn.prepare('DELETE FROM kb_item_units_mapping WHERE item_id = ?').run(id);
+      }
+
+      return this.getItemById(id)!;
+    });
+  }
+
+  public archiveItem(id: number): boolean {
+    const conn = this.getConn();
+    const res = conn.prepare('UPDATE kb_items SET item_is_active = 0, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  public adjustStock(data: StockAdjustmentInput): { item: Item; adjustment: StockAdjustment } {
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const currentItem = this.getItemById(data.item_id);
+      if (!currentItem) {
+        throw new Error(`Item with ID ${data.item_id} not found`);
+      }
+
+      const qtyDelta = data.adjustment_type === 'add' ? data.quantity : -data.quantity;
+      const newStockQty = currentItem.item_stock_quantity + qtyDelta;
+
+      // Rate for stock adjustment
+      const rate = data.unit_price && data.unit_price > 0
+        ? data.unit_price
+        : (currentItem.item_purchase_unit_price || currentItem.item_sale_unit_price || 0.0);
+
+      const totalVal = Math.abs(data.quantity * rate);
+      const newStockValue = Math.max(0, newStockQty * rate);
+
+      // 1. Update item stock quantity and value
+      conn.prepare(`
+        UPDATE kb_items SET
+          item_stock_quantity = ?,
+          item_stock_value = ?,
+          item_date_modified = CURRENT_TIMESTAMP
+        WHERE item_id = ?
+      `).run(newStockQty, newStockValue, data.item_id);
+
+      // 2. Insert adjustment record
+      const adjRes = conn.prepare(`
+        INSERT INTO kb_item_adjustments (
+          item_id, adjustment_type, quantity, unit_id, unit_price,
+          total_value, adjustment_reason, adjustment_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        data.item_id,
+        data.adjustment_type,
+        data.quantity,
+        data.unit_id ?? currentItem.base_unit_id ?? 1,
+        rate,
+        totalVal,
+        data.adjustment_reason || '',
+        data.adjustment_date || new Date().toISOString().split('T')[0]
+      );
+
+      const updatedItem = this.getItemById(data.item_id)!;
+      const adjustmentRecord = conn.prepare('SELECT * FROM kb_item_adjustments WHERE adjustment_id = ?').get(adjRes.lastInsertRowid) as StockAdjustment;
+
+      return { item: updatedItem, adjustment: adjustmentRecord };
+    });
+  }
+
+  public listUnits(): ItemUnit[] {
+    const conn = this.getConn();
+    return conn.prepare('SELECT * FROM kb_item_units ORDER BY unit_name ASC').all() as ItemUnit[];
+  }
+
+  public createUnit(data: { name: string; short_name: string }): ItemUnit {
+    const conn = this.getConn();
+    const res = conn.prepare(`
+      INSERT INTO kb_item_units (unit_name, unit_short_name, unit_full_name_editable, unit_deletable)
+      VALUES (?, ?, 1, 1)
+    `).run(data.name.toUpperCase().trim(), data.short_name.toUpperCase().trim());
+    return conn.prepare('SELECT * FROM kb_item_units WHERE unit_id = ?').get(res.lastInsertRowid) as ItemUnit;
+  }
+
+  public listUnitConversions(item_id?: number): UnitConversion[] {
+    const conn = this.getConn();
+    let query = `
+      SELECT m.*, u1.unit_name AS base_unit_name, u2.unit_name AS secondary_unit_name
+      FROM kb_item_units_mapping m
+      JOIN kb_item_units u1 ON m.base_unit_id = u1.unit_id
+      JOIN kb_item_units u2 ON m.secondary_unit_id = u2.unit_id
+    `;
+    const params: any[] = [];
+    if (item_id) {
+      query += ' WHERE m.item_id = ?';
+      params.push(item_id);
+    }
+    return conn.prepare(query).all(...params) as UnitConversion[];
+  }
+
+  public listCategories(): ItemCategory[] {
+    const conn = this.getConn();
+    return conn.prepare('SELECT * FROM kb_item_categories ORDER BY category_name ASC').all() as ItemCategory[];
+  }
+
+  public createCategory(name: string, description?: string): ItemCategory {
+    const conn = this.getConn();
+    const res = conn.prepare('INSERT INTO kb_item_categories (category_name, category_description) VALUES (?, ?)').run(name.trim(), description || '');
+    return conn.prepare('SELECT * FROM kb_item_categories WHERE category_id = ?').get(res.lastInsertRowid) as ItemCategory;
+  }
+
+  public getInventorySummaryStats(): InventorySummaryStats {
+    const conn = this.getConn();
+    const rows = conn.prepare(`
+      SELECT item_type, item_stock_quantity, item_min_stock_quantity, item_stock_value
+      FROM kb_items
+      WHERE item_is_active = 1
+    `).all() as { item_type: number; item_stock_quantity: number; item_min_stock_quantity: number; item_stock_value: number }[];
+
+    let totalStockValue = 0;
+    let lowStockCount = 0;
+    let goodsCount = 0;
+    let servicesCount = 0;
+
+    for (const r of rows) {
+      totalStockValue += r.item_stock_value || 0;
+      if (r.item_type === 1) {
+        goodsCount++;
+        if (r.item_min_stock_quantity > 0 && r.item_stock_quantity <= r.item_min_stock_quantity) {
+          lowStockCount++;
+        }
+      } else if (r.item_type === 2) {
+        servicesCount++;
+      }
+    }
+
+    return {
+      totalStockValue,
+      lowStockCount,
+      totalItems: rows.length,
+      goodsCount,
+      servicesCount,
+    };
+  }
+}

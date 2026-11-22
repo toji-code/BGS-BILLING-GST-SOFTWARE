@@ -2,8 +2,10 @@ import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { SettingsView } from './features/settings/SettingsView';
+import { PartiesView } from './features/parties/PartiesView';
+import { ItemsView } from './features/items/ItemsView';
 import { useUIStore } from './store/ui.store';
-import { Users, Package, ShoppingCart, ShoppingBag, Landmark, FileBarChart2 } from 'lucide-react';
+import { ShoppingCart, ShoppingBag, Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
 
 export const App: React.FC = () => {
@@ -13,26 +15,12 @@ export const App: React.FC = () => {
     switch (currentRoute) {
       case 'dashboard':
         return <DashboardView />;
+      case 'parties':
+        return <PartiesView />;
+      case 'items':
+        return <ItemsView />;
       case 'settings':
         return <SettingsView />;
-      case 'parties':
-        return (
-          <PlaceholderView
-            icon={Users}
-            title="Parties Management (Customers & Suppliers)"
-            phase="Phase 2: Master Data Management"
-            description="Manage customers and suppliers directory, GSTIN validator, dual billing/shipping addresses, credit limits, and outstanding ledger balances."
-          />
-        );
-      case 'items':
-        return (
-          <PlaceholderView
-            icon={Package}
-            title="Items & Inventory Catalog"
-            phase="Phase 2: Master Data Management"
-            description="Product & service directory, base/secondary unit converters, HSN/SAC codes, stock tracking, and wholesale pricing tiers."
-          />
-        );
       case 'sales':
         return (
           <PlaceholderView
@@ -98,10 +86,14 @@ const PlaceholderView: React.FC<PlaceholderViewProps> = ({ icon: Icon, title, ph
         </div>
         <div className="w-full bg-secondary/50 rounded-xl p-3 mt-2 text-left text-xs font-mono text-muted-foreground">
           <div className="flex items-center justify-between text-foreground font-semibold mb-1">
-            <span>Database Table Ready:</span>
-            <span className="text-emerald-500">Connected</span>
+            <span>Roadmap Target</span>
+            <span className="text-emerald-500">Upcoming</span>
           </div>
-          <p className="text-[11px]">All required schema tables and indexes have been initialized in Phase 1.</p>
+          <div className="text-[11px] space-y-1">
+            <p>&bull; Modular TypeScript architecture</p>
+            <p>&bull; Offline-first SQLite database</p>
+            <p>&bull; 100% calculation parity with Vyapar specifications</p>
+          </div>
         </div>
       </CardContent>
     </Card>

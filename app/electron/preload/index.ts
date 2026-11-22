@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CompanyProfile } from '../../src/types/company';
+import { PartyFilter, PartyInput } from '../../src/types/party';
+import { ItemFilter, ItemInput, StockAdjustmentInput } from '../../src/types/item';
 
 contextBridge.exposeInMainWorld('api', {
   // Company APIs
@@ -16,4 +18,33 @@ contextBridge.exposeInMainWorld('api', {
 
   // Database APIs
   getDbHealth: () => ipcRenderer.invoke('db:getHealth'),
+
+  // Party APIs
+  listParties: (filter?: PartyFilter) => ipcRenderer.invoke('party:list', filter),
+  getParty: (id: number) => ipcRenderer.invoke('party:get', id),
+  createParty: (data: PartyInput) => ipcRenderer.invoke('party:create', data),
+  updateParty: (id: number, data: PartyInput) => ipcRenderer.invoke('party:update', id, data),
+  archiveParty: (id: number) => ipcRenderer.invoke('party:archive', id),
+  getPartyStats: () => ipcRenderer.invoke('party:stats'),
+  listPartyGroups: () => ipcRenderer.invoke('party:listGroups'),
+  createPartyGroup: (name: string, description?: string) => ipcRenderer.invoke('party:createGroup', name, description),
+
+  // Item APIs
+  listItems: (filter?: ItemFilter) => ipcRenderer.invoke('item:list', filter),
+  getItem: (id: number) => ipcRenderer.invoke('item:get', id),
+  createItem: (data: ItemInput) => ipcRenderer.invoke('item:create', data),
+  updateItem: (id: number, data: ItemInput) => ipcRenderer.invoke('item:update', id, data),
+  archiveItem: (id: number) => ipcRenderer.invoke('item:archive', id),
+  adjustStock: (data: StockAdjustmentInput) => ipcRenderer.invoke('item:adjustStock', data),
+  listUnits: () => ipcRenderer.invoke('item:listUnits'),
+  createUnit: (data: { name: string; short_name: string }) => ipcRenderer.invoke('item:createUnit', data),
+  listUnitConversions: (itemId?: number) => ipcRenderer.invoke('item:listConversions', itemId),
+  listCategories: () => ipcRenderer.invoke('item:listCategories'),
+  createCategory: (name: string, description?: string) => ipcRenderer.invoke('item:createCategory', name, description),
+  getItemStats: () => ipcRenderer.invoke('item:stats'),
+
+  // Tax APIs
+  listTaxCodes: () => ipcRenderer.invoke('tax:listCodes'),
+  listTaxMappings: () => ipcRenderer.invoke('tax:listMappings'),
+  getTaxBreakdown: (taxId: number, isInterState = false) => ipcRenderer.invoke('tax:getBreakdown', taxId, isInterState),
 });

@@ -1,6 +1,19 @@
 import { CompanyMeta, CompanyProfile } from './company';
 import { DatabaseHealth } from './database';
 import { SettingsMap } from './settings';
+import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from './party';
+import {
+  InventorySummaryStats,
+  Item,
+  ItemCategory,
+  ItemFilter,
+  ItemInput,
+  ItemUnit,
+  StockAdjustment,
+  StockAdjustmentInput,
+  UnitConversion,
+} from './item';
+import { TaxBreakdown, TaxCode, TaxMapping } from './tax';
 
 export interface ElectronAPI {
   // Company IPC
@@ -17,6 +30,35 @@ export interface ElectronAPI {
 
   // Database IPC
   getDbHealth: () => Promise<DatabaseHealth>;
+
+  // Party IPC
+  listParties: (filter?: PartyFilter) => Promise<Party[]>;
+  getParty: (id: number) => Promise<Party | null>;
+  createParty: (data: PartyInput) => Promise<{ success: boolean; party?: Party; error?: string }>;
+  updateParty: (id: number, data: PartyInput) => Promise<{ success: boolean; party?: Party; error?: string }>;
+  archiveParty: (id: number) => Promise<{ success: boolean; error?: string }>;
+  getPartyStats: () => Promise<PartySummaryStats>;
+  listPartyGroups: () => Promise<PartyGroup[]>;
+  createPartyGroup: (name: string, description?: string) => Promise<{ success: boolean; group?: PartyGroup; error?: string }>;
+
+  // Item IPC
+  listItems: (filter?: ItemFilter) => Promise<Item[]>;
+  getItem: (id: number) => Promise<Item | null>;
+  createItem: (data: ItemInput) => Promise<{ success: boolean; item?: Item; error?: string }>;
+  updateItem: (id: number, data: ItemInput) => Promise<{ success: boolean; item?: Item; error?: string }>;
+  archiveItem: (id: number) => Promise<{ success: boolean; error?: string }>;
+  adjustStock: (data: StockAdjustmentInput) => Promise<{ success: boolean; item?: Item; adjustment?: StockAdjustment; error?: string }>;
+  listUnits: () => Promise<ItemUnit[]>;
+  createUnit: (data: { name: string; short_name: string }) => Promise<{ success: boolean; unit?: ItemUnit; error?: string }>;
+  listUnitConversions: (itemId?: number) => Promise<UnitConversion[]>;
+  listCategories: () => Promise<ItemCategory[]>;
+  createCategory: (name: string, description?: string) => Promise<{ success: boolean; category?: ItemCategory; error?: string }>;
+  getItemStats: () => Promise<InventorySummaryStats>;
+
+  // Tax IPC
+  listTaxCodes: () => Promise<TaxCode[]>;
+  listTaxMappings: () => Promise<TaxMapping[]>;
+  getTaxBreakdown: (taxId: number, isInterState?: boolean) => Promise<TaxBreakdown | null>;
 }
 
 declare global {

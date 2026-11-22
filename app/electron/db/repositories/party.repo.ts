@@ -1,0 +1,180 @@
+import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from '../../../src/types/party';
+
+export class PartyRepository {
+  private db?: SQLiteConnection;
+
+  constructor(db?: SQLiteConnection) {
+    this.db = db;
+  }
+
+  private getConn(): SQLiteConnection {
+    return this.db || getDatabaseConnection();
+  }
+
+  public listParties(filter?: PartyFilter): Party[] {
+    const conn = this.getConn();
+    let query = 'SELECT * FROM kb_names WHERE name_is_active = 1';
+    const params: any[] = [];
+
+    if (filter?.type && filter.type > 0) {
+      if (filter.type === 1) {
+        // Customers (Customer or Both)
+        query += ' AND name_type IN (1, 3)';
+      } else if (filter.type === 2) {
+        // Suppliers (Supplier or Both)
+        query += ' AND name_type IN (2, 3)';
+      }
+    }
+
+    if (filter?.group_id && filter.group_id > 0) {
+      query += ' AND party_group_id = ?';
+      params.push(filter.group_id);
+    }
+
+    if (filter?.search && filter.search.trim().length > 0) {
+      query += ' AND (full_name LIKE ? OR phone_number LIKE ? OR name_gstin_number LIKE ?)';
+      const term = `%${filter.search.trim()}%`;
+      params.push(term, term, term);
+    }
+
+    query += ' ORDER BY full_name ASC';
+    return conn.prepare(query).all(...params) as Party[];
+  }
+
+  public getPartyById(id: number): Party | null {
+    const conn = this.getConn();
+    const row = conn.prepare('SELECT * FROM kb_names WHERE name_id = ?').get(id);
+    return (row as Party) || null;
+  }
+
+  public createParty(data: PartyInput): Party {
+    const conn = this.getConn();
+    // Compute starting balance if opening balance is provided
+    let calculatedAmount = data.amount ?? 0.0;
+    if (data.opening_balance && data.opening_balance > 0) {
+      if (data.opening_balance_type === 'to_pay') {
+        calculatedAmount = -Math.abs(data.opening_balance);
+      } else {
+        calculatedAmount = Math.abs(data.opening_balance);
+      }
+    }
+
+    const res = conn.prepare(`
+      INSERT INTO kb_names (
+        full_name, phone_number, email, amount, opening_balance, opening_balance_type,
+        address, pincode, name_gstin_number, gst_type, name_state,
+        name_shipping_address, name_shipping_pincode, name_type,
+        credit_limit, credit_limit_enabled, party_group_id, name_is_active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `).run(
+      data.full_name,
+      data.phone_number || '',
+      data.email || '',
+      calculatedAmount,
+      data.opening_balance || 0.0,
+      data.opening_balance_type || 'to_receive',
+      data.address || '',
+      data.pincode || '',
+      data.name_gstin_number || '',
+      data.gst_type || 'Unregistered',
+      data.name_state || '29-Karnataka',
+      data.name_shipping_address || '',
+      data.name_shipping_pincode || '',
+      data.name_type ?? 1,
+      data.credit_limit || 0,
+      data.credit_limit_enabled ?? 0,
+      data.party_group_id ?? 1
+    );
+
+    const insertedId = res.lastInsertRowid;
+    return this.getPartyById(insertedId)!;
+  }
+
+  public updateParty(id: number, data: PartyInput): Party {
+    const conn = this.getConn();
+    conn.prepare(`
+      UPDATE kb_names SET
+        full_name = ?,
+        phone_number = ?,
+        email = ?,
+        address = ?,
+        pincode = ?,
+        name_gstin_number = ?,
+        gst_type = ?,
+        name_state = ?,
+        name_shipping_address = ?,
+        name_shipping_pincode = ?,
+        name_type = ?,
+        credit_limit = ?,
+        credit_limit_enabled = ?,
+        party_group_id = ?,
+        name_date_modified = CURRENT_TIMESTAMP
+      WHERE name_id = ?
+    `).run(
+      data.full_name,
+      data.phone_number || '',
+      data.email || '',
+      data.address || '',
+      data.pincode || '',
+      data.name_gstin_number || '',
+      data.gst_type || 'Unregistered',
+      data.name_state || '29-Karnataka',
+      data.name_shipping_address || '',
+      data.name_shipping_pincode || '',
+      data.name_type ?? 1,
+      data.credit_limit || 0,
+      data.credit_limit_enabled ?? 0,
+      data.party_group_id ?? 1,
+      id
+    );
+
+    return this.getPartyById(id)!;
+  }
+
+  public archiveParty(id: number): boolean {
+    const conn = this.getConn();
+    const res = conn.prepare('UPDATE kb_names SET name_is_active = 0, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  public getPartySummaryStats(): PartySummaryStats {
+    const conn = this.getConn();
+    const rows = conn.prepare('SELECT amount, name_type FROM kb_names WHERE name_is_active = 1').all() as { amount: number; name_type: number }[];
+
+    let totalToReceive = 0;
+    let totalToPay = 0;
+    let customerCount = 0;
+    let supplierCount = 0;
+
+    for (const r of rows) {
+      if (r.amount > 0) {
+        totalToReceive += r.amount;
+      } else if (r.amount < 0) {
+        totalToPay += Math.abs(r.amount);
+      }
+
+      if (r.name_type === 1 || r.name_type === 3) customerCount++;
+      if (r.name_type === 2 || r.name_type === 3) supplierCount++;
+    }
+
+    return {
+      totalToReceive,
+      totalToPay,
+      totalParties: rows.length,
+      customerCount,
+      supplierCount,
+    };
+  }
+
+  public listPartyGroups(): PartyGroup[] {
+    const conn = this.getConn();
+    return conn.prepare('SELECT * FROM kb_party_groups ORDER BY group_id ASC').all() as PartyGroup[];
+  }
+
+  public createPartyGroup(name: string, description?: string): PartyGroup {
+    const conn = this.getConn();
+    const res = conn.prepare('INSERT INTO kb_party_groups (group_name, group_description) VALUES (?, ?)').run(name, description || '');
+    return conn.prepare('SELECT * FROM kb_party_groups WHERE group_id = ?').get(res.lastInsertRowid) as PartyGroup;
+  }
+}
