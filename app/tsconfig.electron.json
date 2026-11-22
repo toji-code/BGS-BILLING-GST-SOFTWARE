@@ -3,16 +3,15 @@
     "target": "ES2022",
     "module": "CommonJS",
     "lib": ["ES2022"],
+    "esModuleInterop": true,
     "skipLibCheck": true,
-    "moduleResolution": "node",
     "resolveJsonModule": true,
     "strict": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "outDir": "dist-electron",
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": ["electron/**/*"]

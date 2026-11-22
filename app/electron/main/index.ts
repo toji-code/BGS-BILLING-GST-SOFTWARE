@@ -37,7 +37,7 @@ async function createWindow(): Promise<BrowserWindow> {
       }, 1000);
     });
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
+    mainWindow.loadFile(path.join(app.getAppPath(), 'dist/index.html'));
   }
 
   mainWindow.on('closed', () => {

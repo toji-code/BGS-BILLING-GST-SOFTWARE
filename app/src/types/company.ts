@@ -9,18 +9,19 @@ export const CompanyProfileSchema = z.object({
   firm_email: z.string().email('Invalid email').or(z.literal('')).optional(),
   firm_address: z.string().optional(),
   firm_pincode: z.string().optional(),
-  firm_invoice_prefix: z.string().default('INV'),
-  firm_invoice_number: z.number().default(0),
-  firm_tax_invoice_prefix: z.string().default('TAX'),
+  firm_invoice_prefix: z.string().optional().default('INV'),
+  firm_invoice_number: z.number().optional().default(0),
+  firm_tax_invoice_prefix: z.string().optional().default('TAX'),
   firm_bank_name: z.string().optional(),
   firm_bank_account_number: z.string().optional(),
   firm_bank_ifsc_code: z.string().optional(),
   firm_upi_bank_account_number: z.string().optional(),
-  firm_business_type: z.number().default(1), // 1=Retail, 2=Wholesale, 3=Service, 4=Manufacturing
+  firm_business_type: z.number().optional().default(1), // 1=Retail, 2=Wholesale, 3=Service, 4=Manufacturing
   firm_business_category: z.string().optional(),
 });
 
 export type CompanyProfile = z.infer<typeof CompanyProfileSchema>;
+export type CompanyProfileInput = z.input<typeof CompanyProfileSchema>;
 
 export interface CompanyMeta {
   id: string;

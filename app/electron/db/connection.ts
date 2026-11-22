@@ -21,6 +21,7 @@ export class SQLiteConnection {
   private db: any;
   private dbPath: string;
   private isDirty = false;
+  private inTransaction = false;
 
   private constructor(SQL: any, db: any, dbPath: string) {
     this.SQL = SQL;
@@ -60,7 +61,9 @@ export class SQLiteConnection {
   public exec(sql: string): void {
     this.db.run(sql);
     this.isDirty = true;
-    this.persist();
+    if (!this.inTransaction) {
+      this.persist();
+    }
   }
 
   public prepare(sql: string): Statement {
@@ -103,7 +106,9 @@ export class SQLiteConnection {
           }
           stmt.step();
           self.isDirty = true;
-          self.persist();
+          if (!self.inTransaction) {
+            self.persist();
+          }
 
           // Get last insert ID and changes
           const lastIdRes = self.db.exec('SELECT last_insert_rowid() AS id');
@@ -121,15 +126,18 @@ export class SQLiteConnection {
   }
 
   public transaction<T>(fn: () => T): T {
+    this.inTransaction = true;
     this.db.exec('BEGIN TRANSACTION;');
     try {
       const result = fn();
       this.db.exec('COMMIT;');
+      this.inTransaction = false;
       this.isDirty = true;
       this.persist();
       return result;
     } catch (err) {
       this.db.exec('ROLLBACK;');
+      this.inTransaction = false;
       throw err;
     }
   }
@@ -139,7 +147,7 @@ export class SQLiteConnection {
   }
 
   public persist(): void {
-    if (!this.db) return;
+    if (!this.db || this.inTransaction) return;
     try {
       const data = this.db.export();
       fs.writeFileSync(this.dbPath, Buffer.from(data));

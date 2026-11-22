@@ -44,32 +44,28 @@ export class MigrationRunner {
   }
 
   private applyInitialSchema(): void {
-    // Read 001_initial_schema.sql
-    const sqlPath = path.join(__dirname, '001_initial_schema.sql');
+    // Read 001_initial_schema.sql from potential locations
+    const possiblePaths = [
+      path.join(__dirname, '001_initial_schema.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/001_initial_schema.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/001_initial_schema.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/001_initial_schema.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/001_initial_schema.sql'),
+    ];
     let sqlContent = '';
-    if (fs.existsSync(sqlPath)) {
-      sqlContent = fs.readFileSync(sqlPath, 'utf-8');
-    } else {
-      // Fallback relative to project root or compiled path
-      const altPath = path.resolve(__dirname, '../../electron/db/migrations/001_initial_schema.sql');
-      if (fs.existsSync(altPath)) {
-        sqlContent = fs.readFileSync(altPath, 'utf-8');
-      } else {
-        throw new Error(`Cannot locate 001_initial_schema.sql at ${sqlPath} or ${altPath}`);
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
       }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 001_initial_schema.sql in any of: ${possiblePaths.join(', ')}`);
     }
 
     // Execute schema statements in a transaction
     this.db.transaction(() => {
-      // Split on semicolon statements that are non-empty
-      const statements = sqlContent
-        .split(';')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !s.startsWith('--'));
-
-      for (const stmt of statements) {
-        this.db.exec(stmt + ';');
-      }
+      this.db.exec(sqlContent);
     });
   }
 

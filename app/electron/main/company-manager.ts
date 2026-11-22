@@ -77,6 +77,8 @@ export class CompanyManager {
         firm_state: '29-Karnataka',
         firm_phone: '9876543210',
         firm_invoice_prefix: 'INV',
+        firm_invoice_number: 0,
+        firm_tax_invoice_prefix: 'TAX',
         firm_business_type: 1,
       });
     }
