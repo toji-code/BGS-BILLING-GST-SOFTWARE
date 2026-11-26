@@ -1,0 +1,193 @@
+import { create } from 'zustand';
+import {
+  CreateSalesTransactionInput,
+  SalesFilter,
+  SalesSummaryStats,
+  SalesTransaction,
+  TXN_TYPE_DELIVERY_CHALLAN,
+  TXN_TYPE_ESTIMATE,
+  TXN_TYPE_SALE_INVOICE,
+  TXN_TYPE_SALE_ORDER,
+  TXN_TYPE_SALE_RETURN,
+} from '../types/transaction';
+
+interface SalesState {
+  transactions: SalesTransaction[];
+  selectedTransaction: SalesTransaction | null;
+  stats: SalesSummaryStats | null;
+  filter: SalesFilter;
+  activeDocType: number; // 1=Invoices, 27=Estimates, 24=Orders, 30=Challans, 21=Returns
+  paymentTypes: { payment_type_id: number; payment_type_name: string }[];
+  isEditorOpen: boolean;
+  editorDocType: number;
+  isPrintModalOpen: boolean;
+  printingTransaction: SalesTransaction | null;
+  isLoading: boolean;
+  error: string | null;
+
+  loadTransactions: () => Promise<void>;
+  loadStats: () => Promise<void>;
+  loadPaymentTypes: () => Promise<void>;
+  selectTransaction: (txn: SalesTransaction | null) => void;
+  setFilter: (newFilter: Partial<SalesFilter>) => void;
+  setActiveDocType: (docType: number) => void;
+  openCreateEditor: (docType?: number) => void;
+  closeEditor: () => void;
+  openPrintModal: (txn: SalesTransaction) => void;
+  closePrintModal: () => void;
+  createTransaction: (data: CreateSalesTransactionInput) => Promise<SalesTransaction | null>;
+  convertTransaction: (sourceId: number, targetType: number) => Promise<SalesTransaction | null>;
+  cancelTransaction: (id: number) => Promise<boolean>;
+}
+
+export const useSalesStore = create<SalesState>((set, get) => ({
+  transactions: [],
+  selectedTransaction: null,
+  stats: null,
+  filter: { txn_type: TXN_TYPE_SALE_INVOICE, search: '' },
+  activeDocType: TXN_TYPE_SALE_INVOICE,
+  paymentTypes: [],
+  isEditorOpen: false,
+  editorDocType: TXN_TYPE_SALE_INVOICE,
+  isPrintModalOpen: false,
+  printingTransaction: null,
+  isLoading: false,
+  error: null,
+
+  loadTransactions: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const filter = { ...get().filter, txn_type: get().activeDocType };
+      const txns = await window.api.listSalesTransactions(filter);
+      set({ transactions: txns, isLoading: false });
+    } catch (err: any) {
+      console.error('[SalesStore] loadTransactions error:', err);
+      set({ isLoading: false, error: err.message || 'Failed to load transactions' });
+    }
+  },
+
+  loadStats: async () => {
+    try {
+      const stats = await window.api.getSalesStats();
+      set({ stats });
+    } catch (err) {
+      console.error('[SalesStore] loadStats error:', err);
+    }
+  },
+
+  loadPaymentTypes: async () => {
+    try {
+      const pts = await window.api.listPaymentTypes();
+      set({ paymentTypes: pts });
+    } catch (err) {
+      console.error('[SalesStore] loadPaymentTypes error:', err);
+    }
+  },
+
+  selectTransaction: async (txn) => {
+    if (!txn) {
+      set({ selectedTransaction: null });
+      return;
+    }
+    // Fetch full details including line items
+    try {
+      const full = await window.api.getSalesTransaction(txn.txn_id);
+      set({ selectedTransaction: full || txn });
+    } catch {
+      set({ selectedTransaction: txn });
+    }
+  },
+
+  setFilter: (newFilter) => {
+    set((state) => ({ filter: { ...state.filter, ...newFilter } }));
+    get().loadTransactions();
+  },
+
+  setActiveDocType: (docType) => {
+    set({ activeDocType: docType, filter: { ...get().filter, txn_type: docType } });
+    get().loadTransactions();
+  },
+
+  openCreateEditor: (docType) => {
+    const targetType = docType || get().activeDocType || TXN_TYPE_SALE_INVOICE;
+    set({ isEditorOpen: true, editorDocType: targetType, error: null });
+  },
+
+  closeEditor: () => {
+    set({ isEditorOpen: false, error: null });
+  },
+
+  openPrintModal: async (txn) => {
+    let full = txn;
+    if (!txn.line_items || txn.line_items.length === 0) {
+      const loaded = await window.api.getSalesTransaction(txn.txn_id);
+      if (loaded) full = loaded;
+    }
+    set({ isPrintModalOpen: true, printingTransaction: full });
+  },
+
+  closePrintModal: () => {
+    set({ isPrintModalOpen: false, printingTransaction: null });
+  },
+
+  createTransaction: async (data) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await window.api.createSalesTransaction(data);
+      if (res.success && res.transaction) {
+        await get().loadTransactions();
+        await get().loadStats();
+        set({ isEditorOpen: false, isLoading: false });
+        return res.transaction;
+      } else {
+        set({ error: res.error || 'Failed to save transaction', isLoading: false });
+        return null;
+      }
+    } catch (err: any) {
+      console.error('[SalesStore] createTransaction error:', err);
+      set({ error: err.message || 'Error creating transaction', isLoading: false });
+      return null;
+    }
+  },
+
+  convertTransaction: async (sourceId, targetType) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await window.api.convertSalesTransaction(sourceId, targetType);
+      if (res.success && res.transaction) {
+        set({ activeDocType: targetType });
+        await get().loadTransactions();
+        await get().loadStats();
+        set({ isLoading: false });
+        return res.transaction;
+      } else {
+        set({ error: res.error || 'Conversion failed', isLoading: false });
+        return null;
+      }
+    } catch (err: any) {
+      console.error('[SalesStore] convertTransaction error:', err);
+      set({ error: err.message || 'Error converting transaction', isLoading: false });
+      return null;
+    }
+  },
+
+  cancelTransaction: async (id) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await window.api.cancelSalesTransaction(id);
+      if (res.success) {
+        await get().loadTransactions();
+        await get().loadStats();
+        set({ isLoading: false });
+        return true;
+      } else {
+        set({ error: res.error || 'Failed to cancel transaction', isLoading: false });
+        return false;
+      }
+    } catch (err: any) {
+      console.error('[SalesStore] cancelTransaction error:', err);
+      set({ error: err.message || 'Error cancelling transaction', isLoading: false });
+      return false;
+    }
+  },
+}));

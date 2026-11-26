@@ -7,6 +7,7 @@ import { registerDatabaseIPC } from '../ipc/db.ipc';
 import { registerPartyIPC } from '../ipc/party.ipc';
 import { registerItemIPC } from '../ipc/item.ipc';
 import { registerTaxIPC } from '../ipc/tax.ipc';
+import { registerSalesIPC } from '../ipc/sales.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -64,6 +65,7 @@ app.whenReady().then(async () => {
   registerPartyIPC();
   registerItemIPC();
   registerTaxIPC();
+  registerSalesIPC();
 
   await createWindow();
 

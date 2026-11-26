@@ -1,0 +1,429 @@
+import { create } from 'zustand';
+import { Item } from '../types/item';
+import {
+  CreateSalesTransactionInput,
+  SalesTransaction,
+  TXN_SUB_TYPE_POS,
+  TXN_TYPE_SALE_INVOICE,
+} from '../types/transaction';
+import { calculateInvoice, calculateLineItem, round2 } from '../utils/gst-calculator';
+
+export interface POSCartItem {
+  id: string; // unique client key
+  item_id?: number;
+  item_name: string;
+  item_code?: string;
+  quantity: number;
+  priceperunit: number;
+  discount_percent: number;
+  tax_rate: number;
+  lineitem_tax_id?: number;
+  lineitem_tax_type: 1 | 2;
+  cess_percent: number;
+  cess_per_unit: number;
+  unit_name?: string;
+  lineitem_unit_id?: number;
+  hsn_sac_code?: string;
+  // Computed live line totals
+  taxableAmount: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface HeldBill {
+  id: string;
+  heldAt: string;
+  customerName: string;
+  customerId: number | null;
+  items: POSCartItem[];
+  grandTotal: number;
+}
+
+interface POSState {
+  cartItems: POSCartItem[];
+  selectedCustomerId: number | null;
+  customerName: string;
+  customerPhone: string;
+  paymentModeId: number; // 1=Cash, 2=UPI, 4=Card
+  tenderedCash: number;
+  heldBills: HeldBill[];
+  isHeldBillsModalOpen: boolean;
+  isCustomerModalOpen: boolean;
+  lastCompletedTxn: SalesTransaction | null;
+  isReceiptModalOpen: boolean;
+  searchQuery: string;
+  isProcessing: boolean;
+  error: string | null;
+
+  // Actions
+  setSearchQuery: (query: string) => void;
+  addItemByBarcodeOrItem: (item: Item, qty?: number) => void;
+  updateItemQty: (index: number, qty: number) => void;
+  updateItemPrice: (index: number, price: number) => void;
+  updateItemDiscount: (index: number, discountPercent: number) => void;
+  removeItem: (index: number) => void;
+  clearCart: () => void;
+  setCustomer: (id: number | null, name: string, phone?: string) => void;
+  setPaymentMode: (modeId: number) => void;
+  setTenderedCash: (amount: number) => void;
+  holdCurrentBill: () => boolean;
+  recallHeldBill: (heldBillId: string) => void;
+  deleteHeldBill: (heldBillId: string) => void;
+  toggleHeldBillsModal: (open?: boolean) => void;
+  toggleCustomerModal: (open?: boolean) => void;
+  closeReceiptModal: () => void;
+  completePOSCheckout: () => Promise<SalesTransaction | null>;
+
+  // Derived calculations
+  getTotals: () => {
+    subtotalTaxable: number;
+    totalTax: number;
+    grandTotal: number;
+    changeDue: number;
+    itemCount: number;
+    totalUnits: number;
+  };
+}
+
+export const usePOSStore = create<POSState>((set, get) => ({
+  cartItems: [],
+  selectedCustomerId: null,
+  customerName: 'Walk-in Customer',
+  customerPhone: '',
+  paymentModeId: 1, // Cash
+  tenderedCash: 0,
+  heldBills: [],
+  isHeldBillsModalOpen: false,
+  isCustomerModalOpen: false,
+  lastCompletedTxn: null,
+  isReceiptModalOpen: false,
+  searchQuery: '',
+  isProcessing: false,
+  error: null,
+
+  setSearchQuery: (query) => set({ searchQuery: query }),
+
+  addItemByBarcodeOrItem: (item: Item, qty = 1) => {
+    const cart = [...get().cartItems];
+    const existingIndex = cart.findIndex((c) => c.item_id === (item.item_id || item.id));
+
+    if (existingIndex >= 0) {
+      // Increment quantity
+      const existing = cart[existingIndex];
+      const newQty = existing.quantity + qty;
+      const calc = calculateLineItem({
+        quantity: newQty,
+        pricePerUnit: existing.priceperunit,
+        discountPercent: existing.discount_percent,
+        taxRatePercent: existing.tax_rate,
+        taxType: existing.lineitem_tax_type,
+        cessPercent: existing.cess_percent,
+        cessPerUnit: existing.cess_per_unit,
+      });
+
+      cart[existingIndex] = {
+        ...existing,
+        quantity: newQty,
+        taxableAmount: calc.taxableAmount,
+        taxAmount: calc.taxAmount,
+        lineTotal: calc.lineTotal,
+      };
+      set({ cartItems: cart });
+    } else {
+      // Add new cart item
+      const taxType = (item.item_tax_type === 2 ? 2 : 1) as 1 | 2;
+      const rate = item.item_sale_unit_price || 0;
+      const taxRate = item.tax_rate || 0;
+
+      const calc = calculateLineItem({
+        quantity: qty,
+        pricePerUnit: rate,
+        discountPercent: 0,
+        taxRatePercent: taxRate,
+        taxType,
+      });
+
+      const newItem: POSCartItem = {
+        id: `${item.item_id || item.id}-${Date.now()}`,
+        item_id: item.item_id || item.id,
+        item_name: item.item_name,
+        item_code: item.item_code,
+        quantity: qty,
+        priceperunit: rate,
+        discount_percent: 0,
+        tax_rate: taxRate,
+        lineitem_tax_id: item.item_tax_id || 1,
+        lineitem_tax_type: taxType,
+        cess_percent: 0,
+        cess_per_unit: 0,
+        unit_name: item.base_unit_name || 'PCS',
+        lineitem_unit_id: item.base_unit_id || 1,
+        hsn_sac_code: item.item_hsn_sac_code || '',
+        taxableAmount: calc.taxableAmount,
+        taxAmount: calc.taxAmount,
+        lineTotal: calc.lineTotal,
+      };
+
+      set({ cartItems: [...cart, newItem] });
+    }
+  },
+
+  updateItemQty: (index, qty) => {
+    const cart = [...get().cartItems];
+    if (!cart[index]) return;
+    const safeQty = Math.max(0.001, qty);
+    const item = cart[index];
+
+    const calc = calculateLineItem({
+      quantity: safeQty,
+      pricePerUnit: item.priceperunit,
+      discountPercent: item.discount_percent,
+      taxRatePercent: item.tax_rate,
+      taxType: item.lineitem_tax_type,
+      cessPercent: item.cess_percent,
+      cessPerUnit: item.cess_per_unit,
+    });
+
+    cart[index] = {
+      ...item,
+      quantity: safeQty,
+      taxableAmount: calc.taxableAmount,
+      taxAmount: calc.taxAmount,
+      lineTotal: calc.lineTotal,
+    };
+    set({ cartItems: cart });
+  },
+
+  updateItemPrice: (index, price) => {
+    const cart = [...get().cartItems];
+    if (!cart[index]) return;
+    const safePrice = Math.max(0, price);
+    const item = cart[index];
+
+    const calc = calculateLineItem({
+      quantity: item.quantity,
+      pricePerUnit: safePrice,
+      discountPercent: item.discount_percent,
+      taxRatePercent: item.tax_rate,
+      taxType: item.lineitem_tax_type,
+      cessPercent: item.cess_percent,
+      cessPerUnit: item.cess_per_unit,
+    });
+
+    cart[index] = {
+      ...item,
+      priceperunit: safePrice,
+      taxableAmount: calc.taxableAmount,
+      taxAmount: calc.taxAmount,
+      lineTotal: calc.lineTotal,
+    };
+    set({ cartItems: cart });
+  },
+
+  updateItemDiscount: (index, discountPercent) => {
+    const cart = [...get().cartItems];
+    if (!cart[index]) return;
+    const safeDisc = Math.min(100, Math.max(0, discountPercent));
+    const item = cart[index];
+
+    const calc = calculateLineItem({
+      quantity: item.quantity,
+      pricePerUnit: item.priceperunit,
+      discountPercent: safeDisc,
+      taxRatePercent: item.tax_rate,
+      taxType: item.lineitem_tax_type,
+      cessPercent: item.cess_percent,
+      cessPerUnit: item.cess_per_unit,
+    });
+
+    cart[index] = {
+      ...item,
+      discount_percent: safeDisc,
+      taxableAmount: calc.taxableAmount,
+      taxAmount: calc.taxAmount,
+      lineTotal: calc.lineTotal,
+    };
+    set({ cartItems: cart });
+  },
+
+  removeItem: (index) => {
+    const cart = [...get().cartItems];
+    cart.splice(index, 1);
+    set({ cartItems: cart });
+  },
+
+  clearCart: () => {
+    set({
+      cartItems: [],
+      selectedCustomerId: null,
+      customerName: 'Walk-in Customer',
+      customerPhone: '',
+      tenderedCash: 0,
+      error: null,
+    });
+  },
+
+  setCustomer: (id, name, phone = '') => {
+    set({
+      selectedCustomerId: id,
+      customerName: name || 'Walk-in Customer',
+      customerPhone: phone || '',
+    });
+  },
+
+  setPaymentMode: (modeId) => {
+    set({ paymentModeId: modeId });
+  },
+
+  setTenderedCash: (amount) => {
+    set({ tenderedCash: Math.max(0, amount) });
+  },
+
+  holdCurrentBill: () => {
+    const { cartItems, customerName, selectedCustomerId, getTotals } = get();
+    if (cartItems.length === 0) return false;
+
+    const totals = getTotals();
+    const newHeld: HeldBill = {
+      id: `hold-${Date.now()}`,
+      heldAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      customerName,
+      customerId: selectedCustomerId,
+      items: [...cartItems],
+      grandTotal: totals.grandTotal,
+    };
+
+    set((state) => ({
+      heldBills: [newHeld, ...state.heldBills],
+      cartItems: [],
+      selectedCustomerId: null,
+      customerName: 'Walk-in Customer',
+      customerPhone: '',
+      tenderedCash: 0,
+    }));
+    return true;
+  },
+
+  recallHeldBill: (heldBillId) => {
+    const { heldBills } = get();
+    const found = heldBills.find((b) => b.id === heldBillId);
+    if (!found) return;
+
+    set({
+      cartItems: found.items,
+      selectedCustomerId: found.customerId,
+      customerName: found.customerName,
+      heldBills: heldBills.filter((b) => b.id !== heldBillId),
+      isHeldBillsModalOpen: false,
+    });
+  },
+
+  deleteHeldBill: (heldBillId) => {
+    set((state) => ({
+      heldBills: state.heldBills.filter((b) => b.id !== heldBillId),
+    }));
+  },
+
+  toggleHeldBillsModal: (open) => {
+    set((state) => ({
+      isHeldBillsModalOpen: open !== undefined ? open : !state.isHeldBillsModalOpen,
+    }));
+  },
+
+  toggleCustomerModal: (open) => {
+    set((state) => ({
+      isCustomerModalOpen: open !== undefined ? open : !state.isCustomerModalOpen,
+    }));
+  },
+
+  closeReceiptModal: () => {
+    set({ isReceiptModalOpen: false, lastCompletedTxn: null });
+  },
+
+  getTotals: () => {
+    const { cartItems, tenderedCash } = get();
+    let subtotalTaxable = 0;
+    let totalTax = 0;
+    let grandTotal = 0;
+    let totalUnits = 0;
+
+    for (const item of cartItems) {
+      subtotalTaxable = round2(subtotalTaxable + item.taxableAmount);
+      totalTax = round2(totalTax + item.taxAmount);
+      grandTotal = round2(grandTotal + item.lineTotal);
+      totalUnits += item.quantity;
+    }
+
+    const roundedFinal = Math.round(grandTotal);
+    const changeDue = Math.max(0, round2(tenderedCash - roundedFinal));
+
+    return {
+      subtotalTaxable,
+      totalTax,
+      grandTotal: roundedFinal,
+      changeDue,
+      itemCount: cartItems.length,
+      totalUnits,
+    };
+  },
+
+  completePOSCheckout: async () => {
+    const { cartItems, selectedCustomerId, customerName, customerPhone, paymentModeId, getTotals } = get();
+    if (cartItems.length === 0) return null;
+
+    set({ isProcessing: true, error: null });
+    const totals = getTotals();
+
+    const payload: CreateSalesTransactionInput = {
+      txn_type: TXN_TYPE_SALE_INVOICE,
+      txn_sub_type: TXN_SUB_TYPE_POS,
+      txn_name_id: selectedCustomerId,
+      customer_name: customerName,
+      customer_phone: customerPhone,
+      txn_date: new Date().toISOString().split('T')[0],
+      txn_due_date: new Date().toISOString().split('T')[0],
+      txn_payment_type_id: paymentModeId,
+      amount_received: totals.grandTotal, // Full paid in POS checkout
+      auto_round_off: true,
+      line_items: cartItems.map((ci) => ({
+        item_id: ci.item_id,
+        item_name: ci.item_name,
+        quantity: ci.quantity,
+        priceperunit: ci.priceperunit,
+        discount_percent: ci.discount_percent,
+        lineitem_tax_id: ci.lineitem_tax_id || 1,
+        tax_rate: ci.tax_rate,
+        lineitem_tax_type: ci.lineitem_tax_type,
+        cess_percent: ci.cess_percent,
+        cess_per_unit: ci.cess_per_unit,
+        unit_name: ci.unit_name,
+        lineitem_unit_id: ci.lineitem_unit_id || 1,
+        hsn_sac_code: ci.hsn_sac_code,
+      })),
+    };
+
+    try {
+      const res = await window.api.createSalesTransaction(payload);
+      if (res.success && res.transaction) {
+        set({
+          lastCompletedTxn: res.transaction,
+          isReceiptModalOpen: true,
+          cartItems: [],
+          selectedCustomerId: null,
+          customerName: 'Walk-in Customer',
+          customerPhone: '',
+          tenderedCash: 0,
+          isProcessing: false,
+        });
+        return res.transaction;
+      } else {
+        set({ error: res.error || 'Checkout failed', isProcessing: false });
+        return null;
+      }
+    } catch (err: any) {
+      console.error('[POSStore] completePOSCheckout error:', err);
+      set({ error: err.message || 'Error processing POS transaction', isProcessing: false });
+      return null;
+    }
+  },
+}));

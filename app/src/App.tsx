@@ -4,8 +4,10 @@ import { DashboardView } from './features/dashboard/DashboardView';
 import { SettingsView } from './features/settings/SettingsView';
 import { PartiesView } from './features/parties/PartiesView';
 import { ItemsView } from './features/items/ItemsView';
+import { SalesListView } from './features/sales/SalesListView';
+import { POSBillingView } from './features/pos/POSBillingView';
 import { useUIStore } from './store/ui.store';
-import { ShoppingCart, ShoppingBag, Landmark, FileBarChart2 } from 'lucide-react';
+import { ShoppingBag, Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
 
 export const App: React.FC = () => {
@@ -22,14 +24,9 @@ export const App: React.FC = () => {
       case 'settings':
         return <SettingsView />;
       case 'sales':
-        return (
-          <PlaceholderView
-            icon={ShoppingCart}
-            title="Sales Invoicing & POS Terminal"
-            phase="Phase 3: Sales Engine & Rapid POS Checkout"
-            description="High-speed barcode checkout, tax calculation parity (inclusive/exclusive), discounts, cess, additional charges, and thermal printing."
-          />
-        );
+        return <SalesListView />;
+      case 'pos':
+        return <POSBillingView />;
       case 'purchases':
         return (
           <PlaceholderView

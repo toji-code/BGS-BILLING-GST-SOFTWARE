@@ -57,6 +57,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 002_master_data_enhancements is already applied.');
     }
+
+    // 4. Check if 003_sales_and_transactions is applied
+    const applied003 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('003_sales_and_transactions');
+
+    if (!applied003) {
+      console.log('[Migration] Applying 003_sales_and_transactions.sql...');
+      this.applySalesAndTransactions();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('003_sales_and_transactions');
+      console.log('[Migration] 003_sales_and_transactions applied successfully.');
+    } else {
+      console.log('[Migration] 003_sales_and_transactions is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -101,6 +117,53 @@ export class MigrationRunner {
       this.ensureColumn('kb_items', 'item_location', "VARCHAR(128) DEFAULT ''");
       this.ensureColumn('kb_items', 'opening_stock_quantity', 'DOUBLE DEFAULT 0.0');
       this.ensureColumn('kb_items', 'opening_stock_price', 'DOUBLE DEFAULT 0.0');
+    });
+  }
+
+  private applySalesAndTransactions(): void {
+    const possiblePaths = [
+      path.join(__dirname, '003_sales_and_transactions.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/003_sales_and_transactions.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/003_sales_and_transactions.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/003_sales_and_transactions.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/003_sales_and_transactions.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 003_sales_and_transactions.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+
+      // Ensure columns in kb_transactions
+      this.ensureColumn('kb_transactions', 'txn_total_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'txn_sub_type', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_transactions', 'converted_from_txn_id', 'INTEGER');
+      this.ensureColumn('kb_transactions', 'txn_cgst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'txn_sgst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'txn_igst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'txn_cess_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'txn_additional_charges_json', "TEXT DEFAULT '[]'");
+      this.ensureColumn('kb_transactions', 'txn_notes', "TEXT DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'txn_terms', "TEXT DEFAULT ''");
+
+      // Ensure columns in kb_lineitems
+      this.ensureColumn('kb_lineitems', 'lineitem_tax_type', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_lineitems', 'lineitem_cgst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_sgst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_igst_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_taxable_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_cess_percent', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_cess_amount', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('kb_lineitems', 'lineitem_hsn_sac_code', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_lineitems', 'lineitem_unit_conversion_rate', 'DOUBLE DEFAULT 1.0');
     });
   }
 

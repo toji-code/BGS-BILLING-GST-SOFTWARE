@@ -6,6 +6,7 @@ export type AppRoute =
   | 'parties'
   | 'items'
   | 'sales'
+  | 'pos'
   | 'purchases'
   | 'banking'
   | 'reports'

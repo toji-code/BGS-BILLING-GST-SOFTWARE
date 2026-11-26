@@ -14,6 +14,12 @@ import {
   UnitConversion,
 } from './item';
 import { TaxBreakdown, TaxCode, TaxMapping } from './tax';
+import {
+  CreateSalesTransactionInput,
+  SalesFilter,
+  SalesSummaryStats,
+  SalesTransaction,
+} from './transaction';
 
 export interface ElectronAPI {
   // Company IPC
@@ -59,6 +65,16 @@ export interface ElectronAPI {
   listTaxCodes: () => Promise<TaxCode[]>;
   listTaxMappings: () => Promise<TaxMapping[]>;
   getTaxBreakdown: (taxId: number, isInterState?: boolean) => Promise<TaxBreakdown | null>;
+
+  // Sales IPC
+  createSalesTransaction: (data: CreateSalesTransactionInput) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;
+  listSalesTransactions: (filter?: SalesFilter) => Promise<SalesTransaction[]>;
+  getSalesTransaction: (id: number) => Promise<SalesTransaction | null>;
+  convertSalesTransaction: (sourceId: number, targetType: number) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;
+  cancelSalesTransaction: (id: number) => Promise<{ success: boolean; error?: string }>;
+  getSalesStats: () => Promise<SalesSummaryStats>;
+  listPaymentTypes: () => Promise<{ payment_type_id: number; payment_type_name: string }[]>;
+  getNextVoucherNumber: (txnType: number) => Promise<{ refNumber: string; prefixVal: string }>;
 }
 
 declare global {

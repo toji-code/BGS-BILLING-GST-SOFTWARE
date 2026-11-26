@@ -47,4 +47,14 @@ contextBridge.exposeInMainWorld('api', {
   listTaxCodes: () => ipcRenderer.invoke('tax:listCodes'),
   listTaxMappings: () => ipcRenderer.invoke('tax:listMappings'),
   getTaxBreakdown: (taxId: number, isInterState = false) => ipcRenderer.invoke('tax:getBreakdown', taxId, isInterState),
+
+  // Sales APIs
+  createSalesTransaction: (data: any) => ipcRenderer.invoke('sales:create', data),
+  listSalesTransactions: (filter?: any) => ipcRenderer.invoke('sales:list', filter),
+  getSalesTransaction: (id: number) => ipcRenderer.invoke('sales:get', id),
+  convertSalesTransaction: (sourceId: number, targetType: number) => ipcRenderer.invoke('sales:convert', sourceId, targetType),
+  cancelSalesTransaction: (id: number) => ipcRenderer.invoke('sales:cancel', id),
+  getSalesStats: () => ipcRenderer.invoke('sales:stats'),
+  listPaymentTypes: () => ipcRenderer.invoke('sales:paymentTypes'),
+  getNextVoucherNumber: (txnType: number) => ipcRenderer.invoke('sales:nextNumber', txnType),
 });
