@@ -57,4 +57,33 @@ contextBridge.exposeInMainWorld('api', {
   getSalesStats: () => ipcRenderer.invoke('sales:stats'),
   listPaymentTypes: () => ipcRenderer.invoke('sales:paymentTypes'),
   getNextVoucherNumber: (txnType: number) => ipcRenderer.invoke('sales:nextNumber', txnType),
+
+  // Purchase APIs
+  createPurchaseTransaction: (data: any) => ipcRenderer.invoke('purchase:create', data),
+  listPurchaseTransactions: (filter?: any) => ipcRenderer.invoke('purchase:list', filter),
+  getPurchaseTransaction: (id: number) => ipcRenderer.invoke('purchase:get', id),
+  convertPurchaseOrder: (poTxnId: number) => ipcRenderer.invoke('purchase:convert', poTxnId),
+  cancelPurchaseTransaction: (id: number) => ipcRenderer.invoke('purchase:cancel', id),
+  getPurchaseStats: () => ipcRenderer.invoke('purchase:stats'),
+  getNextPurchaseNumber: (txnType: number) => ipcRenderer.invoke('purchase:nextNumber', txnType),
+
+  // Inventory & Warehouse APIs
+  listStores: () => ipcRenderer.invoke('inventory:listStores'),
+  createStore: (data: any) => ipcRenderer.invoke('inventory:createStore', data),
+  updateStore: (id: number, data: any) => ipcRenderer.invoke('inventory:updateStore', id, data),
+  getStoreStockSummary: (storeId?: number) => ipcRenderer.invoke('inventory:storeStockSummary', storeId),
+  transferStock: (data: any) => ipcRenderer.invoke('inventory:transferStock', data),
+  listStoreTransfers: () => ipcRenderer.invoke('inventory:listTransfers'),
+  listBatches: (filter?: any) => ipcRenderer.invoke('inventory:listBatches', filter),
+  listSerials: (filter?: any) => ipcRenderer.invoke('inventory:listSerials', filter),
+  lookupSerial: (serialNumber: string) => ipcRenderer.invoke('inventory:lookupSerial', serialNumber),
+
+  // Manufacturing & BOM APIs
+  listBOMs: () => ipcRenderer.invoke('manufacturing:listBOMs'),
+  getBOM: (id: number) => ipcRenderer.invoke('manufacturing:getBOM', id),
+  createBOM: (data: any) => ipcRenderer.invoke('manufacturing:createBOM', data),
+  updateBOM: (id: number, data: any) => ipcRenderer.invoke('manufacturing:updateBOM', id, data),
+  deleteBOM: (id: number) => ipcRenderer.invoke('manufacturing:deleteBOM', id),
+  executeProduction: (data: any) => ipcRenderer.invoke('manufacturing:executeProduction', data),
+  listManufacturingOrders: () => ipcRenderer.invoke('manufacturing:listOrders'),
 });

@@ -550,6 +550,8 @@ export class SalesRepository {
         hsn_sac_code: l.lineitem_hsn_sac_code || '',
         item_code: l.item_code || '',
         conversion_rate: l.lineitem_unit_conversion_rate || 1.0,
+        mrp: l.lineitem_mrp || 0,
+        serial_numbers: [],
       })),
     };
   }

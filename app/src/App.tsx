@@ -6,8 +6,12 @@ import { PartiesView } from './features/parties/PartiesView';
 import { ItemsView } from './features/items/ItemsView';
 import { SalesListView } from './features/sales/SalesListView';
 import { POSBillingView } from './features/pos/POSBillingView';
+import { PurchasesListView } from './features/purchases/PurchasesListView';
+import { WarehousesView } from './features/inventory/WarehousesView';
+import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerView';
+import { ManufacturingView } from './features/manufacturing/ManufacturingView';
 import { useUIStore } from './store/ui.store';
-import { ShoppingBag, Landmark, FileBarChart2 } from 'lucide-react';
+import { Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
 
 export const App: React.FC = () => {
@@ -28,14 +32,13 @@ export const App: React.FC = () => {
       case 'pos':
         return <POSBillingView />;
       case 'purchases':
-        return (
-          <PlaceholderView
-            icon={ShoppingBag}
-            title="Purchases & Procurement"
-            phase="Phase 4: Purchase, Inventory & Manufacturing"
-            description="Purchase bills, purchase orders, debit notes, batch numbers, serial/IMEI tracking, and multi-warehouse stock management."
-          />
-        );
+        return <PurchasesListView />;
+      case 'warehouses':
+        return <WarehousesView />;
+      case 'batch-serial':
+        return <BatchSerialTrackerView />;
+      case 'manufacturing':
+        return <ManufacturingView />;
       case 'banking':
         return (
           <PlaceholderView

@@ -1,0 +1,73 @@
+import { ipcMain } from 'electron';
+import { PurchaseRepository } from '../db/repositories/purchase.repo';
+import { CreatePurchaseTransactionInput, PurchaseFilter } from '../../src/types/purchase';
+
+export function registerPurchaseIPC(): void {
+  const purchaseRepo = new PurchaseRepository();
+
+  ipcMain.handle('purchase:create', async (_event, input: CreatePurchaseTransactionInput) => {
+    try {
+      const transaction = purchaseRepo.createPurchaseTransaction(input);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] purchase:create error:', err);
+      return { success: false, error: err.message || 'Failed to create purchase transaction' };
+    }
+  });
+
+  ipcMain.handle('purchase:list', async (_event, filter?: PurchaseFilter) => {
+    try {
+      return purchaseRepo.listPurchaseTransactions(filter);
+    } catch (err: any) {
+      console.error('[IPC] purchase:list error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('purchase:get', async (_event, txnId: number) => {
+    try {
+      return purchaseRepo.getPurchaseTransactionById(txnId);
+    } catch (err: any) {
+      console.error('[IPC] purchase:get error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('purchase:convert', async (_event, poTxnId: number) => {
+    try {
+      const transaction = purchaseRepo.convertPurchaseOrderToBill(poTxnId);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] purchase:convert error:', err);
+      return { success: false, error: err.message || 'Failed to convert purchase order' };
+    }
+  });
+
+  ipcMain.handle('purchase:cancel', async (_event, txnId: number) => {
+    try {
+      const success = purchaseRepo.cancelPurchaseTransaction(txnId);
+      return { success };
+    } catch (err: any) {
+      console.error('[IPC] purchase:cancel error:', err);
+      return { success: false, error: err.message || 'Failed to cancel purchase transaction' };
+    }
+  });
+
+  ipcMain.handle('purchase:stats', async () => {
+    try {
+      return purchaseRepo.getPurchaseSummaryStats();
+    } catch (err: any) {
+      console.error('[IPC] purchase:stats error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('purchase:nextNumber', async (_event, txnType: number) => {
+    try {
+      return purchaseRepo.getNextVoucherNumber(txnType);
+    } catch (err: any) {
+      console.error('[IPC] purchase:nextNumber error:', err);
+      throw err;
+    }
+  });
+}

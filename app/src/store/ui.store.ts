@@ -8,6 +8,9 @@ export type AppRoute =
   | 'sales'
   | 'pos'
   | 'purchases'
+  | 'warehouses'
+  | 'batch-serial'
+  | 'manufacturing'
   | 'banking'
   | 'reports'
   | 'settings';

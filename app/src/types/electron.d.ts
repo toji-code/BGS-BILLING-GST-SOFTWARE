@@ -20,6 +20,29 @@ import {
   SalesSummaryStats,
   SalesTransaction,
 } from './transaction';
+import {
+  CreatePurchaseTransactionInput,
+  PurchaseFilter,
+  PurchaseSummaryStats,
+  PurchaseTransaction,
+} from './purchase';
+import {
+  BatchFilter,
+  ItemBatch,
+  SerialDetail,
+  SerialFilter,
+  Store,
+  StoreInput,
+  StoreStockSummary,
+  StoreTransfer,
+  StoreTransferInput,
+} from './inventory';
+import {
+  BOMHeaderDetail,
+  CreateBOMInput,
+  ExecuteProductionInput,
+  ManufacturingOrder,
+} from './manufacturing';
 
 export interface ElectronAPI {
   // Company IPC
@@ -75,6 +98,35 @@ export interface ElectronAPI {
   getSalesStats: () => Promise<SalesSummaryStats>;
   listPaymentTypes: () => Promise<{ payment_type_id: number; payment_type_name: string }[]>;
   getNextVoucherNumber: (txnType: number) => Promise<{ refNumber: string; prefixVal: string }>;
+
+  // Purchase APIs
+  createPurchaseTransaction: (data: CreatePurchaseTransactionInput) => Promise<{ success: boolean; transaction?: PurchaseTransaction; error?: string }>;
+  listPurchaseTransactions: (filter?: PurchaseFilter) => Promise<PurchaseTransaction[]>;
+  getPurchaseTransaction: (id: number) => Promise<PurchaseTransaction | null>;
+  convertPurchaseOrder: (poTxnId: number) => Promise<{ success: boolean; transaction?: PurchaseTransaction; error?: string }>;
+  cancelPurchaseTransaction: (id: number) => Promise<{ success: boolean; error?: string }>;
+  getPurchaseStats: () => Promise<PurchaseSummaryStats>;
+  getNextPurchaseNumber: (txnType: number) => Promise<{ refNumber: string; prefixVal: string }>;
+
+  // Inventory & Warehouse APIs
+  listStores: () => Promise<Store[]>;
+  createStore: (data: StoreInput) => Promise<{ success: boolean; store?: Store; error?: string }>;
+  updateStore: (id: number, data: Partial<StoreInput>) => Promise<{ success: boolean; store?: Store; error?: string }>;
+  getStoreStockSummary: (storeId?: number) => Promise<StoreStockSummary[]>;
+  transferStock: (data: StoreTransferInput) => Promise<{ success: boolean; transfer?: StoreTransfer; error?: string }>;
+  listStoreTransfers: () => Promise<StoreTransfer[]>;
+  listBatches: (filter?: BatchFilter) => Promise<ItemBatch[]>;
+  listSerials: (filter?: SerialFilter) => Promise<SerialDetail[]>;
+  lookupSerial: (serialNumber: string) => Promise<SerialDetail | null>;
+
+  // Manufacturing & BOM APIs
+  listBOMs: () => Promise<BOMHeaderDetail[]>;
+  getBOM: (id: number) => Promise<BOMHeaderDetail | null>;
+  createBOM: (data: CreateBOMInput) => Promise<{ success: boolean; bom?: BOMHeaderDetail; error?: string }>;
+  updateBOM: (id: number, data: Partial<CreateBOMInput>) => Promise<{ success: boolean; bom?: BOMHeaderDetail; error?: string }>;
+  deleteBOM: (id: number) => Promise<{ success: boolean; error?: string }>;
+  executeProduction: (data: ExecuteProductionInput) => Promise<{ success: boolean; order?: ManufacturingOrder; error?: string }>;
+  listManufacturingOrders: () => Promise<ManufacturingOrder[]>;
 }
 
 declare global {

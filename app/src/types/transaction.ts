@@ -6,13 +6,18 @@ export const TXN_TYPE_SALE_INVOICE = 1;
 export const TXN_TYPE_PURCHASE_BILL = 2;
 export const TXN_TYPE_PAYMENT_IN = 3;
 export const TXN_TYPE_PAYMENT_OUT = 4;
+export const TXN_TYPE_STOCK_ADD = 11;
+export const TXN_TYPE_STOCK_REDUCE = 12;
 export const TXN_TYPE_SALE_RETURN = 21; // Credit Note
-export const TXN_TYPE_PURCHASE_RETURN = 22; // Debit Note
+export const TXN_TYPE_PURCHASE_RETURN = 23; // Debit Note
 export const TXN_TYPE_SALE_ORDER = 24;
-export const TXN_TYPE_PURCHASE_ORDER = 25;
+export const TXN_TYPE_PURCHASE_ORDER = 28;
 export const TXN_TYPE_ESTIMATE = 27; // Quotation
 export const TXN_TYPE_DELIVERY_CHALLAN = 30;
+export const TXN_TYPE_MANUFACTURING_OUT = 52;
+export const TXN_TYPE_MANUFACTURING_IN = 53;
 export const TXN_TYPE_CANCELLED_INVOICE = 65;
+export const TXN_TYPE_STOCK_TRANSFER = 66;
 export const TXN_TYPE_PROFORMA_INVOICE = 83;
 export const TXN_TYPE_POS_SALE = 101;
 
@@ -44,7 +49,10 @@ export const LineItemSchema = z.object({
   cess_per_unit: z.number().optional().default(0),
   hsn_sac_code: z.string().optional().default(''),
   batch_number: z.string().optional(),
+  mfg_date: z.string().optional(),
   expiry_date: z.string().optional(),
+  mrp: z.number().optional().default(0),
+  serial_numbers: z.array(z.string()).optional().default([]),
   serial_number: z.string().optional(),
   conversion_rate: z.number().optional().default(1.0),
 });

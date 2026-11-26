@@ -73,6 +73,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 003_sales_and_transactions is already applied.');
     }
+
+    // 5. Check if 004_purchases_inventory_bom is applied
+    const applied004 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('004_purchases_inventory_bom');
+
+    if (!applied004) {
+      console.log('[Migration] Applying 004_purchases_inventory_bom.sql...');
+      this.applyPurchasesInventoryBOM();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('004_purchases_inventory_bom');
+      console.log('[Migration] 004_purchases_inventory_bom applied successfully.');
+    } else {
+      console.log('[Migration] 004_purchases_inventory_bom is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -164,6 +180,44 @@ export class MigrationRunner {
       this.ensureColumn('kb_lineitems', 'lineitem_cess_amount', 'DOUBLE DEFAULT 0.0');
       this.ensureColumn('kb_lineitems', 'lineitem_hsn_sac_code', "VARCHAR(32) DEFAULT ''");
       this.ensureColumn('kb_lineitems', 'lineitem_unit_conversion_rate', 'DOUBLE DEFAULT 1.0');
+    });
+  }
+
+  private applyPurchasesInventoryBOM(): void {
+    const possiblePaths = [
+      path.join(__dirname, '004_purchases_inventory_bom.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/004_purchases_inventory_bom.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/004_purchases_inventory_bom.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/004_purchases_inventory_bom.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/004_purchases_inventory_bom.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 004_purchases_inventory_bom.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+
+      // Ensure purchases & ITC columns in kb_transactions
+      this.ensureColumn('kb_transactions', 'txn_itc_applicable', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_transactions', 'supplier_invoice_number', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'supplier_invoice_date', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'store_id', 'INTEGER DEFAULT 1');
+
+      // Ensure batch & serial tracking flags in kb_items
+      this.ensureColumn('kb_items', 'track_batch', 'INTEGER DEFAULT 0');
+      this.ensureColumn('kb_items', 'track_serial', 'INTEGER DEFAULT 0');
+
+      // Ensure lineitem batch & serial fields in kb_lineitems
+      this.ensureColumn('kb_lineitems', 'lineitem_batch_number', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_lineitems', 'lineitem_serial_number', "VARCHAR(256) DEFAULT ''");
     });
   }
 

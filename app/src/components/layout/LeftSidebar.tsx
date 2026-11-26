@@ -6,11 +6,15 @@ import {
   ShoppingCart,
   Barcode,
   ShoppingBag,
+  Warehouse,
+  Boxes,
+  Factory,
   Landmark,
   FileBarChart2,
   Settings,
   ChevronLeft,
   ChevronRight,
+  Zap,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { cn } from '../ui/button';
@@ -27,8 +31,11 @@ const navItems: NavItem[] = [
   { route: 'parties', label: 'Parties', icon: Users },
   { route: 'items', label: 'Items & Stock', icon: Package },
   { route: 'sales', label: 'Sales Hub', icon: ShoppingCart },
-  { route: 'pos', label: 'POS Billing', icon: Barcode, badge: 'POS' },
+  { route: 'pos', label: 'POS Billing', icon: Zap, badge: 'POS' },
   { route: 'purchases', label: 'Purchases', icon: ShoppingBag },
+  { route: 'warehouses', label: 'Warehouses', icon: Warehouse },
+  { route: 'batch-serial', label: 'Batch / Serial', icon: Boxes },
+  { route: 'manufacturing', label: 'Manufacturing', icon: Factory },
   { route: 'banking', label: 'Cash & Bank', icon: Landmark },
   { route: 'reports', label: 'Reports (51)', icon: FileBarChart2 },
   { route: 'settings', label: 'Settings', icon: Settings },

@@ -1,0 +1,95 @@
+import { ipcMain } from 'electron';
+import { InventoryRepository } from '../db/repositories/inventory.repo';
+import { BatchFilter, SerialFilter, StoreInput, StoreTransferInput } from '../../src/types/inventory';
+
+export function registerInventoryIPC(): void {
+  const invRepo = new InventoryRepository();
+
+  // Stores
+  ipcMain.handle('inventory:listStores', async () => {
+    try {
+      return invRepo.listStores();
+    } catch (err: any) {
+      console.error('[IPC] inventory:listStores error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:createStore', async (_event, input: StoreInput) => {
+    try {
+      const store = invRepo.createStore(input);
+      return { success: true, store };
+    } catch (err: any) {
+      console.error('[IPC] inventory:createStore error:', err);
+      return { success: false, error: err.message || 'Failed to create warehouse' };
+    }
+  });
+
+  ipcMain.handle('inventory:updateStore', async (_event, id: number, input: Partial<StoreInput>) => {
+    try {
+      const store = invRepo.updateStore(id, input);
+      return { success: true, store };
+    } catch (err: any) {
+      console.error('[IPC] inventory:updateStore error:', err);
+      return { success: false, error: err.message || 'Failed to update warehouse' };
+    }
+  });
+
+  ipcMain.handle('inventory:storeStockSummary', async (_event, storeId?: number) => {
+    try {
+      return invRepo.getStoreStockSummary(storeId);
+    } catch (err: any) {
+      console.error('[IPC] inventory:storeStockSummary error:', err);
+      throw err;
+    }
+  });
+
+  // Transfers
+  ipcMain.handle('inventory:transferStock', async (_event, input: StoreTransferInput) => {
+    try {
+      const transfer = invRepo.transferStock(input);
+      return { success: true, transfer };
+    } catch (err: any) {
+      console.error('[IPC] inventory:transferStock error:', err);
+      return { success: false, error: err.message || 'Failed to transfer stock' };
+    }
+  });
+
+  ipcMain.handle('inventory:listTransfers', async () => {
+    try {
+      return invRepo.listStoreTransfers();
+    } catch (err: any) {
+      console.error('[IPC] inventory:listTransfers error:', err);
+      throw err;
+    }
+  });
+
+  // Batches
+  ipcMain.handle('inventory:listBatches', async (_event, filter?: BatchFilter) => {
+    try {
+      return invRepo.listBatches(filter);
+    } catch (err: any) {
+      console.error('[IPC] inventory:listBatches error:', err);
+      throw err;
+    }
+  });
+
+  // Serials
+  ipcMain.handle('inventory:listSerials', async (_event, filter?: SerialFilter) => {
+    try {
+      return invRepo.listSerials(filter);
+    } catch (err: any) {
+      console.error('[IPC] inventory:listSerials error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:lookupSerial', async (_event, serialNumber: string) => {
+    try {
+      return invRepo.lookupSerial(serialNumber);
+    } catch (err: any) {
+      console.error('[IPC] inventory:lookupSerial error:', err);
+      throw err;
+    }
+  });
+}

@@ -8,6 +8,9 @@ import { registerPartyIPC } from '../ipc/party.ipc';
 import { registerItemIPC } from '../ipc/item.ipc';
 import { registerTaxIPC } from '../ipc/tax.ipc';
 import { registerSalesIPC } from '../ipc/sales.ipc';
+import { registerPurchaseIPC } from '../ipc/purchase.ipc';
+import { registerInventoryIPC } from '../ipc/inventory.ipc';
+import { registerManufacturingIPC } from '../ipc/manufacturing.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -66,6 +69,9 @@ app.whenReady().then(async () => {
   registerItemIPC();
   registerTaxIPC();
   registerSalesIPC();
+  registerPurchaseIPC();
+  registerInventoryIPC();
+  registerManufacturingIPC();
 
   await createWindow();
 

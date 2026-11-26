@@ -73,7 +73,7 @@ export class SQLiteConnection {
         const stmt = self.db.prepare(sql);
         try {
           if (params.length > 0) {
-            stmt.bind(params);
+            stmt.bind(params.map((p) => (p === undefined ? null : p)));
           }
           const rows: any[] = [];
           while (stmt.step()) {
@@ -88,7 +88,7 @@ export class SQLiteConnection {
         const stmt = self.db.prepare(sql);
         try {
           if (params.length > 0) {
-            stmt.bind(params);
+            stmt.bind(params.map((p) => (p === undefined ? null : p)));
           }
           if (stmt.step()) {
             return stmt.getAsObject();
@@ -102,7 +102,7 @@ export class SQLiteConnection {
         const stmt = self.db.prepare(sql);
         try {
           if (params.length > 0) {
-            stmt.bind(params);
+            stmt.bind(params.map((p) => (p === undefined ? null : p)));
           }
           stmt.step();
           self.isDirty = true;
