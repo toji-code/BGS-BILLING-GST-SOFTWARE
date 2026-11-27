@@ -104,8 +104,17 @@ export const usePOSStore = create<POSState>((set, get) => ({
   setSearchQuery: (query) => set({ searchQuery: query }),
 
   addItemByBarcodeOrItem: (item: Item, qty = 1) => {
+    const stopNegative = localStorage.getItem('setting_app_stop_negative_stock') === '1' || localStorage.getItem('setting_app_stop_negative_stock') === 'true';
     const cart = [...get().cartItems];
     const existingIndex = cart.findIndex((c) => c.item_id === (item.item_id || item.id));
+
+    if (stopNegative && item.item_type !== 2) {
+      const currentCartQty = existingIndex >= 0 ? cart[existingIndex].quantity : 0;
+      if (currentCartQty + qty > item.item_stock_quantity) {
+        alert(`Cannot add "${item.item_name}": Available stock is ${item.item_stock_quantity}, requested ${currentCartQty + qty}. Negative stock is blocked in Settings.`);
+        return;
+      }
+    }
 
     if (existingIndex >= 0) {
       // Increment quantity

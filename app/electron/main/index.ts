@@ -19,6 +19,7 @@ import { registerMigrationIPC } from '../ipc/migration.ipc';
 import { registerUserIPC } from '../ipc/user.ipc';
 import { registerSearchIPC } from '../ipc/search.ipc';
 import { registerPrintIPC } from '../ipc/print.ipc';
+import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -88,6 +89,7 @@ app.whenReady().then(async () => {
   registerUserIPC();
   registerSearchIPC();
   registerPrintIPC();
+  registerUtilitiesIPC();
 
   await createWindow();
 

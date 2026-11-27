@@ -11,5 +11,7 @@ export type AppRoute =
   | 'banking'
   | 'accounting'
   | 'reports'
+  | 'marketing'
+  | 'utilities'
   | 'data-portability'
   | 'settings';

@@ -43,6 +43,13 @@ contextBridge.exposeInMainWorld('api', {
   createCategory: (name: string, description?: string) => ipcRenderer.invoke('item:createCategory', name, description),
   getItemStats: () => ipcRenderer.invoke('item:stats'),
 
+  // Party-wise Item Rates & Bulk Updates
+  getPartyRate: (partyId: number, itemId: number) => ipcRenderer.invoke('item:getPartyRate', partyId, itemId),
+  setPartyRate: (partyId: number, itemId: number, customRate: number) => ipcRenderer.invoke('item:setPartyRate', partyId, itemId, customRate),
+  listPartyRates: (partyId: number) => ipcRenderer.invoke('item:listPartyRates', partyId),
+  deletePartyRate: (partyId: number, itemId: number) => ipcRenderer.invoke('item:deletePartyRate', partyId, itemId),
+  bulkUpdateItems: (payload: any) => ipcRenderer.invoke('item:bulkUpdate', payload),
+
   // Tax APIs
   listTaxCodes: () => ipcRenderer.invoke('tax:listCodes'),
   listTaxMappings: () => ipcRenderer.invoke('tax:listMappings'),
@@ -96,6 +103,16 @@ contextBridge.exposeInMainWorld('api', {
   transferBankToBank: (data: any) => ipcRenderer.invoke('banking:transfer', data),
   listCheques: (filter?: any) => ipcRenderer.invoke('banking:list-cheques', filter),
   updateChequeStatus: (data: any) => ipcRenderer.invoke('banking:update-cheque-status', data),
+
+  // Loan Accounts & Fixed Assets APIs
+  listLoans: () => ipcRenderer.invoke('banking:list-loans'),
+  getLoan: (loanId: number) => ipcRenderer.invoke('banking:get-loan', loanId),
+  createLoan: (data: any) => ipcRenderer.invoke('banking:create-loan', data),
+  recordLoanPayment: (data: any) => ipcRenderer.invoke('banking:record-loan-payment', data),
+  deleteLoan: (loanId: number) => ipcRenderer.invoke('banking:delete-loan', loanId),
+  listFixedAssets: () => ipcRenderer.invoke('banking:list-fixed-assets'),
+  createFixedAsset: (data: any) => ipcRenderer.invoke('banking:create-fixed-asset', data),
+  deleteFixedAsset: (assetId: number) => ipcRenderer.invoke('banking:delete-fixed-asset', assetId),
 
   // Payment & Settlement APIs
   getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') =>
@@ -164,6 +181,16 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('migration:listBackups', companyId),
   exportBackupPackage: (backupId: string, destPath: string) =>
     ipcRenderer.invoke('migration:exportBackup', backupId, destPath),
+
+  // Utilities, Diagnostics & Year-End APIs
+  getRecycleBin: () => ipcRenderer.invoke('utilities:getRecycleBin'),
+  restoreFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) =>
+    ipcRenderer.invoke('utilities:restore', entityType, id),
+  purgeFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) =>
+    ipcRenderer.invoke('utilities:purge', entityType, id),
+  verifyData: () => ipcRenderer.invoke('utilities:verifyData'),
+  autoFixDataIssues: () => ipcRenderer.invoke('utilities:autoFix'),
+  closeFinancialYear: (closingDate: string) => ipcRenderer.invoke('utilities:closeYear', closingDate),
 
   // User & RBAC APIs
   listUsers: () => ipcRenderer.invoke('user:list'),

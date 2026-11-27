@@ -82,6 +82,9 @@ export const SettingsView: React.FC = () => {
     if (window.api) {
       const data = await window.api.getSettings();
       setSettings(data || {});
+      if (data) {
+        Object.entries(data).forEach(([k, v]) => localStorage.setItem('setting_' + k, String(v)));
+      }
     }
   };
 
@@ -98,6 +101,7 @@ export const SettingsView: React.FC = () => {
     const strVal = typeof value === 'boolean' ? (value ? '1' : '0') : value;
     // Optimistic update
     setSettings((prev) => ({ ...prev, [key]: strVal }));
+    localStorage.setItem('setting_' + key, strVal);
 
     if (window.api) {
       await window.api.setSetting(key, strVal);
@@ -164,11 +168,10 @@ export const SettingsView: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveCategory(item.id)}
-                className={`flex items-center justify-between px-4 py-3 text-xs font-semibold tracking-wider transition-all text-left ${
-                  isActive
-                    ? 'bg-blue-600 text-white font-bold border-l-4 border-red-500 shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
+                className={`flex items-center justify-between px-4 py-3 text-xs font-semibold tracking-wider transition-all text-left ${isActive
+                  ? 'bg-blue-600 text-white font-bold border-l-4 border-red-500 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
@@ -403,11 +406,10 @@ export const SettingsView: React.FC = () => {
                             <button
                               key={scale}
                               onClick={() => updateSetting('app_screen_scale', scale)}
-                              className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
-                                getVal('app_screen_scale', '100%') === scale
-                                  ? 'bg-primary text-primary-foreground border-primary font-bold'
-                                  : 'border-border hover:bg-secondary text-foreground'
-                              }`}
+                              className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${getVal('app_screen_scale', '100%') === scale
+                                ? 'bg-primary text-primary-foreground border-primary font-bold'
+                                : 'border-border hover:bg-secondary text-foreground'
+                                }`}
                             >
                               {scale}
                             </button>
@@ -669,21 +671,19 @@ export const SettingsView: React.FC = () => {
                 <div className="flex border-b border-border bg-card rounded-t-lg overflow-hidden">
                   <button
                     onClick={() => setPrintTab('regular')}
-                    className={`flex-1 py-2.5 text-xs font-bold tracking-wider border-b-2 transition-all ${
-                      printTab === 'regular'
-                        ? 'border-primary text-primary bg-primary/5'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
+                    className={`flex-1 py-2.5 text-xs font-bold tracking-wider border-b-2 transition-all ${printTab === 'regular'
+                      ? 'border-primary text-primary bg-primary/5'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                      }`}
                   >
                     REGULAR PRINTER (A4 / A5)
                   </button>
                   <button
                     onClick={() => setPrintTab('thermal')}
-                    className={`flex-1 py-2.5 text-xs font-bold tracking-wider border-b-2 transition-all ${
-                      printTab === 'thermal'
-                        ? 'border-primary text-primary bg-primary/5'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
+                    className={`flex-1 py-2.5 text-xs font-bold tracking-wider border-b-2 transition-all ${printTab === 'thermal'
+                      ? 'border-primary text-primary bg-primary/5'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                      }`}
                   >
                     THERMAL PRINTER (ESC/POS)
                   </button>
@@ -703,11 +703,10 @@ export const SettingsView: React.FC = () => {
                             <button
                               key={t.id}
                               onClick={() => setSelectedInvoiceTheme(t.id)}
-                              className={`p-2.5 rounded-lg border text-center font-medium transition-all ${
-                                selectedInvoiceTheme === t.id
-                                  ? 'border-primary bg-primary/10 text-primary font-bold shadow-sm'
-                                  : 'border-border hover:bg-secondary text-foreground'
-                              }`}
+                              className={`p-2.5 rounded-lg border text-center font-medium transition-all ${selectedInvoiceTheme === t.id
+                                ? 'border-primary bg-primary/10 text-primary font-bold shadow-sm'
+                                : 'border-border hover:bg-secondary text-foreground'
+                                }`}
                             >
                               {t.name}
                             </button>
@@ -801,11 +800,10 @@ export const SettingsView: React.FC = () => {
                             <button
                               key={size.id}
                               onClick={() => setThermalPageSize(size.id as any)}
-                              className={`p-2 rounded-lg border text-center font-medium transition-all ${
-                                thermalPageSize === size.id
-                                  ? 'border-blue-600 bg-blue-600 text-white font-bold'
-                                  : 'border-border hover:bg-secondary text-foreground'
-                              }`}
+                              className={`p-2 rounded-lg border text-center font-medium transition-all ${thermalPageSize === size.id
+                                ? 'border-blue-600 bg-blue-600 text-white font-bold'
+                                : 'border-border hover:bg-secondary text-foreground'
+                                }`}
                             >
                               {size.label}
                             </button>
@@ -1169,11 +1167,10 @@ export const SettingsView: React.FC = () => {
                       <div className="grid grid-cols-2 gap-3">
                         <button
                           onClick={() => setMessageChannel('vyapar')}
-                          className={`p-3 rounded-lg border flex items-center justify-between transition-all ${
-                            messageChannel === 'vyapar'
-                              ? 'border-primary bg-primary/10 text-primary font-bold shadow-sm'
-                              : 'border-border hover:bg-secondary text-foreground'
-                          }`}
+                          className={`p-3 rounded-lg border flex items-center justify-between transition-all ${messageChannel === 'vyapar'
+                            ? 'border-primary bg-primary/10 text-primary font-bold shadow-sm'
+                            : 'border-border hover:bg-secondary text-foreground'
+                            }`}
                         >
                           <div className="flex items-center gap-2">
                             <Send className="w-4 h-4 text-red-500" />
@@ -1184,11 +1181,10 @@ export const SettingsView: React.FC = () => {
 
                         <button
                           onClick={() => setMessageChannel('whatsapp')}
-                          className={`p-3 rounded-lg border flex items-center justify-between transition-all ${
-                            messageChannel === 'whatsapp'
-                              ? 'border-emerald-600 bg-emerald-500/10 text-emerald-600 font-bold shadow-sm'
-                              : 'border-border hover:bg-secondary text-foreground'
-                          }`}
+                          className={`p-3 rounded-lg border flex items-center justify-between transition-all ${messageChannel === 'whatsapp'
+                            ? 'border-emerald-600 bg-emerald-500/10 text-emerald-600 font-bold shadow-sm'
+                            : 'border-border hover:bg-secondary text-foreground'
+                            }`}
                         >
                           <div className="flex items-center gap-2">
                             <MessageSquare className="w-4 h-4 text-emerald-500" />
@@ -1431,8 +1427,8 @@ export const SettingsView: React.FC = () => {
                             {u.role === 'ADMIN'
                               ? 'Unrestricted access to all accounting, settings, and reports'
                               : u.role === 'ACCOUNTANT'
-                              ? 'Access to ledgers, reports, and tax compliance without destructive settings'
-                              : 'Restricted to POS and sales billing only'}
+                                ? 'Access to ledgers, reports, and tax compliance without destructive settings'
+                                : 'Restricted to POS and sales billing only'}
                           </p>
                         </div>
                       </div>

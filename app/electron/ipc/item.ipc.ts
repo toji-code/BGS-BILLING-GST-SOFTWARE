@@ -1,9 +1,11 @@
 import { ipcMain } from 'electron';
 import { ItemRepository } from '../db/repositories/item.repo';
+import { PartyRateRepository, BulkUpdateItemPayload } from '../db/repositories/party_rate.repo';
 import { ItemFilter, ItemInput, ItemSchema, StockAdjustmentInput, StockAdjustmentSchema } from '../../src/types/item';
 
 export function registerItemIPC(): void {
   const repo = new ItemRepository();
+  const partyRateRepo = new PartyRateRepository();
 
   ipcMain.handle('item:list', async (_, filter?: ItemFilter) => {
     try {
@@ -125,6 +127,58 @@ export function registerItemIPC(): void {
         goodsCount: 0,
         servicesCount: 0,
       };
+    }
+  });
+
+  // --- PARTY-WISE ITEM RATES ---
+  ipcMain.handle('item:getPartyRate', async (_, partyId: number, itemId: number) => {
+    try {
+      const customRate = partyRateRepo.getPartyRate(partyId, itemId);
+      return { success: true, customRate };
+    } catch (err: any) {
+      console.error('[IPC] item:getPartyRate error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('item:setPartyRate', async (_, partyId: number, itemId: number, customRate: number) => {
+    try {
+      const ok = partyRateRepo.setPartyRate(partyId, itemId, customRate);
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] item:setPartyRate error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('item:listPartyRates', async (_, partyId: number) => {
+    try {
+      const rates = partyRateRepo.listPartyRates(partyId);
+      return { success: true, rates };
+    } catch (err: any) {
+      console.error('[IPC] item:listPartyRates error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('item:deletePartyRate', async (_, partyId: number, itemId: number) => {
+    try {
+      const ok = partyRateRepo.deletePartyRate(partyId, itemId);
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] item:deletePartyRate error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  // --- BULK UPDATE ITEMS ---
+  ipcMain.handle('item:bulkUpdate', async (_, payload: BulkUpdateItemPayload) => {
+    try {
+      const result = partyRateRepo.bulkUpdateItems(payload);
+      return { success: true, ...result };
+    } catch (err: any) {
+      console.error('[IPC] item:bulkUpdate error:', err);
+      return { success: false, error: err.message || String(err) };
     }
   });
 }

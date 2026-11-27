@@ -19,9 +19,13 @@ import { Item } from '../../types/item';
 import { AddEditItemModal } from './AddEditItemModal';
 import { AdjustStockModal } from './AdjustStockModal';
 import { BarcodeLabelModal } from './BarcodeLabelModal';
+import { BulkUpdateItemsModal } from './BulkUpdateItemsModal';
+import { PartyRatesModal } from './PartyRatesModal';
 
 export const ItemsView: React.FC = () => {
   const [barcodeModalItem, setBarcodeModalItem] = React.useState<Item | null>(null);
+  const [isBulkUpdateOpen, setIsBulkUpdateOpen] = React.useState(false);
+  const [isPartyRatesOpen, setIsPartyRatesOpen] = React.useState(false);
   const {
     items,
     categories,
@@ -105,6 +109,22 @@ export const ItemsView: React.FC = () => {
             title="Refresh Catalog"
           >
             <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setIsPartyRatesOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 bg-secondary hover:bg-secondary/80 text-foreground font-semibold rounded-xl text-xs border border-border shadow-sm transition-all"
+            title="Party-Wise Custom Pricing"
+          >
+            <Tag className="w-3.5 h-3.5 text-primary" />
+            <span>Party Rates</span>
+          </button>
+          <button
+            onClick={() => setIsBulkUpdateOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 bg-secondary hover:bg-secondary/80 text-foreground font-semibold rounded-xl text-xs border border-border shadow-sm transition-all"
+            title="Bulk Update Item Taxes, Categories, Prices"
+          >
+            <Layers className="w-3.5 h-3.5 text-primary" />
+            <span>Bulk Update</span>
           </button>
           <button
             onClick={openCreateModal}
@@ -515,6 +535,22 @@ export const ItemsView: React.FC = () => {
         item={barcodeModalItem}
         isOpen={Boolean(barcodeModalItem)}
         onClose={() => setBarcodeModalItem(null)}
+      />
+      <BulkUpdateItemsModal
+        isOpen={isBulkUpdateOpen}
+        onClose={() => setIsBulkUpdateOpen(false)}
+        items={items}
+        categories={categories}
+        taxes={[]}
+        onUpdated={() => {
+          loadItems();
+          loadStats();
+        }}
+      />
+      <PartyRatesModal
+        isOpen={isPartyRatesOpen}
+        onClose={() => setIsPartyRatesOpen(false)}
+        items={items}
       />
     </div>
   );

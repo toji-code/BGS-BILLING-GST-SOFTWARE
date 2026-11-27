@@ -60,8 +60,64 @@ export const CashBankView: React.FC = () => {
 
   const { parties, loadParties } = usePartyStore();
 
-  const [activeTab, setActiveTab] = useState<'accounts' | 'payments' | 'cheques' | 'expenses'>('accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'payments' | 'cheques' | 'expenses' | 'loans' | 'assets'>('accounts');
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Loans & Assets State
+  const [loans, setLoans] = useState<any[]>([]);
+  const [fixedAssets, setFixedAssets] = useState<any[]>([]);
+  const [isAddLoanOpen, setIsAddLoanOpen] = useState(false);
+  const [isRepaymentOpen, setIsRepaymentOpen] = useState(false);
+  const [selectedLoan, setSelectedLoan] = useState<any | null>(null);
+  const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
+
+  const [loanForm, setLoanForm] = useState({
+    account_name: '',
+    lender_borrower_name: '',
+    loan_type: 'BORROWED' as 'BORROWED' | 'LENT',
+    principal_amount: 0,
+    interest_rate: 0,
+    term_months: 12,
+    account_number: '',
+    notes: '',
+  });
+
+  const [repaymentForm, setRepaymentForm] = useState({
+    payment_date: new Date().toISOString().split('T')[0],
+    principal_paid: 0,
+    interest_paid: 0,
+    payment_mode: 'BANK' as 'BANK' | 'CASH' | 'UPI',
+    ref_no: '',
+    notes: '',
+  });
+
+  const [assetForm, setAssetForm] = useState({
+    asset_name: '',
+    purchase_date: new Date().toISOString().split('T')[0],
+    purchase_cost: 0,
+    current_value: 0,
+    depreciation_rate: 10,
+    depreciation_method: 'SLM',
+    notes: '',
+  });
+
+  const loadLoans = async () => {
+    try {
+      const res = await window.api.listLoans();
+      if (res.success && res.loans) setLoans(res.loans);
+    } catch (err) {
+      console.error('Load loans error:', err);
+    }
+  };
+
+  const loadFixedAssets = async () => {
+    try {
+      const res = await window.api.listFixedAssets();
+      if (res.success && res.assets) setFixedAssets(res.assets);
+    } catch (err) {
+      console.error('Load assets error:', err);
+    }
+  };
 
   // Modals
   const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
@@ -152,6 +208,8 @@ export const CashBankView: React.FC = () => {
     loadExpenses();
     loadExpenseCategories();
     loadParties();
+    loadLoans();
+    loadFixedAssets();
   }, []);
 
   const openAddAccount = (account?: BankAccount) => {
@@ -317,6 +375,99 @@ export const CashBankView: React.FC = () => {
     setActiveChequeAction(null);
   };
 
+  const handleSaveLoan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loanForm.account_name || loanForm.principal_amount <= 0) return;
+    try {
+      const res = await window.api.createLoan(loanForm);
+      if (res.success) {
+        setIsAddLoanOpen(false);
+        setLoanForm({
+          account_name: '',
+          lender_borrower_name: '',
+          loan_type: 'BORROWED',
+          principal_amount: 0,
+          interest_rate: 0,
+          term_months: 12,
+          account_number: '',
+          notes: '',
+        });
+        await loadLoans();
+      }
+    } catch (err) {
+      console.error('Save loan error:', err);
+    }
+  };
+
+  const handleSaveRepayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedLoan || repaymentForm.principal_paid <= 0) return;
+    try {
+      const res = await window.api.recordLoanPayment({
+        ...repaymentForm,
+        loan_id: selectedLoan.loan_id,
+      });
+      if (res.success) {
+        setIsRepaymentOpen(false);
+        setSelectedLoan(null);
+        setRepaymentForm({
+          payment_date: new Date().toISOString().split('T')[0],
+          principal_paid: 0,
+          interest_paid: 0,
+          payment_mode: 'BANK',
+          ref_no: '',
+          notes: '',
+        });
+        await loadLoans();
+      }
+    } catch (err) {
+      console.error('Save repayment error:', err);
+    }
+  };
+
+  const handleDeleteLoan = async (loanId: number) => {
+    if (!window.confirm('Delete this loan account and all its transaction history?')) return;
+    try {
+      await window.api.deleteLoan(loanId);
+      await loadLoans();
+    } catch (err) {
+      console.error('Delete loan error:', err);
+    }
+  };
+
+  const handleSaveAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assetForm.asset_name || assetForm.purchase_cost <= 0) return;
+    try {
+      const res = await window.api.createFixedAsset(assetForm);
+      if (res.success) {
+        setIsAddAssetOpen(false);
+        setAssetForm({
+          asset_name: '',
+          purchase_date: new Date().toISOString().split('T')[0],
+          purchase_cost: 0,
+          current_value: 0,
+          depreciation_rate: 10,
+          depreciation_method: 'SLM',
+          notes: '',
+        });
+        await loadFixedAssets();
+      }
+    } catch (err) {
+      console.error('Save asset error:', err);
+    }
+  };
+
+  const handleDeleteAsset = async (assetId: number) => {
+    if (!window.confirm('Delete this fixed asset record?')) return;
+    try {
+      await window.api.deleteFixedAsset(assetId);
+      await loadFixedAssets();
+    } catch (err) {
+      console.error('Delete asset error:', err);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-background text-foreground overflow-y-auto">
       {/* Top Header */}
@@ -474,6 +625,26 @@ export const CashBankView: React.FC = () => {
             }`}
           >
             Expenses ({expenses.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('loans')}
+            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition ${
+              activeTab === 'loans'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Loan Accounts ({loans.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('assets')}
+            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition ${
+              activeTab === 'assets'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Fixed Assets ({fixedAssets.length})
           </button>
         </div>
       </div>
@@ -845,6 +1016,159 @@ export const CashBankView: React.FC = () => {
                         <td className="py-3 px-4 text-muted-foreground">{e.notes || '-'}</td>
                         <td className="py-3 px-4 text-right font-bold text-sm text-foreground">
                           ₹{e.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: LOAN ACCOUNTS */}
+        {activeTab === 'loans' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Loan & Liability Accounts</h3>
+                <p className="text-xs text-muted-foreground">Manage borrowed business loans, lent advances, and monthly EMI repayments</p>
+              </div>
+              <button
+                onClick={() => setIsAddLoanOpen(true)}
+                className="px-3.5 py-2 text-xs font-bold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                + Add Loan Account
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border overflow-hidden bg-card/40">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Account Name</th>
+                    <th className="py-3 px-4 font-semibold">Lender / Borrower</th>
+                    <th className="py-3 px-4 font-semibold text-center">Type</th>
+                    <th className="py-3 px-4 font-semibold text-right">Principal</th>
+                    <th className="py-3 px-4 font-semibold text-right">Interest Rate</th>
+                    <th className="py-3 px-4 font-semibold text-right">Remaining Balance</th>
+                    <th className="py-3 px-4 font-semibold text-center">Status</th>
+                    <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {loans.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                        No loan accounts recorded. Click <strong>+ Add Loan Account</strong> above.
+                      </td>
+                    </tr>
+                  ) : (
+                    loans.map((l) => (
+                      <tr key={l.loan_id} className="hover:bg-secondary/20 transition">
+                        <td className="py-3 px-4 font-bold text-foreground">{l.account_name}</td>
+                        <td className="py-3 px-4 text-muted-foreground">{l.lender_borrower_name}</td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            l.loan_type === 'BORROWED' ? 'bg-rose-500/10 text-rose-500' : 'bg-emerald-500/10 text-emerald-500'
+                          }`}>
+                            {l.loan_type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-medium">₹{Number(l.principal_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                        <td className="py-3 px-4 text-right font-mono">{l.interest_rate}% p.a.</td>
+                        <td className="py-3 px-4 text-right font-bold font-mono text-sm text-foreground">
+                          ₹{Number(l.remaining_balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            l.is_closed === 1 ? 'bg-secondary text-muted-foreground' : 'bg-emerald-500/10 text-emerald-600'
+                          }`}>
+                            {l.is_closed === 1 ? 'CLOSED' : 'ACTIVE'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2">
+                          {l.is_closed !== 1 && (
+                            <button
+                              onClick={() => {
+                                setSelectedLoan(l);
+                                setIsRepaymentOpen(true);
+                              }}
+                              className="px-2.5 py-1 text-xs rounded bg-primary/10 text-primary hover:bg-primary/20 font-semibold transition"
+                            >
+                              Repay / EMI
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDeleteLoan(l.loan_id)}
+                            className="p-1 rounded text-muted-foreground hover:text-rose-500 transition"
+                            title="Delete Loan"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: FIXED ASSETS */}
+        {activeTab === 'assets' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Fixed Assets & Equipment</h3>
+                <p className="text-xs text-muted-foreground">Property, machinery, vehicles, and long-term business assets</p>
+              </div>
+              <button
+                onClick={() => setIsAddAssetOpen(true)}
+                className="px-3.5 py-2 text-xs font-bold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                + Add Fixed Asset
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-border overflow-hidden bg-card/40">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Asset Name</th>
+                    <th className="py-3 px-4 font-semibold">Purchase Date</th>
+                    <th className="py-3 px-4 font-semibold text-right">Purchase Cost</th>
+                    <th className="py-3 px-4 font-semibold text-right">Current Book Value</th>
+                    <th className="py-3 px-4 font-semibold text-right">Depreciation</th>
+                    <th className="py-3 px-4 font-semibold text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {fixedAssets.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                        No fixed assets recorded. Click <strong>+ Add Fixed Asset</strong> above.
+                      </td>
+                    </tr>
+                  ) : (
+                    fixedAssets.map((a) => (
+                      <tr key={a.asset_id} className="hover:bg-secondary/20 transition">
+                        <td className="py-3 px-4 font-bold text-foreground">{a.asset_name}</td>
+                        <td className="py-3 px-4 font-mono">{a.purchase_date}</td>
+                        <td className="py-3 px-4 text-right font-mono">₹{Number(a.purchase_cost).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                        <td className="py-3 px-4 text-right font-bold font-mono text-sm">₹{Number(a.current_value).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                        <td className="py-3 px-4 text-right font-mono">{a.depreciation_rate}% ({a.depreciation_method})</td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            onClick={() => handleDeleteAsset(a.asset_id)}
+                            className="p-1 rounded text-muted-foreground hover:text-rose-500 transition"
+                            title="Delete Asset"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -1671,6 +1995,281 @@ export const CashBankView: React.FC = () => {
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 8: ADD LOAN ACCOUNT */}
+      {isAddLoanOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h3 className="text-lg font-bold">Add Loan Account</h3>
+            <form onSubmit={handleSaveLoan} className="space-y-3 mt-4 text-xs">
+              <div>
+                <label className="block text-muted-foreground font-semibold mb-1">Loan Account Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. SBI Business Term Loan"
+                  value={loanForm.account_name}
+                  onChange={(e) => setLoanForm({ ...loanForm, account_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                />
+              </div>
+
+              <div>
+                <label className="block text-muted-foreground font-semibold mb-1">Lender / Borrower Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. State Bank of India / Director Loan"
+                  value={loanForm.lender_borrower_name}
+                  onChange={(e) => setLoanForm({ ...loanForm, lender_borrower_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Loan Type</label>
+                  <select
+                    value={loanForm.loan_type}
+                    onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value as any })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  >
+                    <option value="BORROWED">Borrowed (Liability)</option>
+                    <option value="LENT">Lent (Asset)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Principal Amount (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    placeholder="0.00"
+                    value={loanForm.principal_amount || ''}
+                    onChange={(e) => setLoanForm({ ...loanForm, principal_amount: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Interest Rate (% p.a.)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    placeholder="e.g. 9.5"
+                    value={loanForm.interest_rate || ''}
+                    onChange={(e) => setLoanForm({ ...loanForm, interest_rate: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Term (Months)</label>
+                  <input
+                    type="number"
+                    value={loanForm.term_months || ''}
+                    onChange={(e) => setLoanForm({ ...loanForm, term_months: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsAddLoanOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
+                >
+                  Save Loan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 9: RECORD LOAN REPAYMENT */}
+      {isRepaymentOpen && selectedLoan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h3 className="text-lg font-bold">Record Loan Repayment / EMI</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Account: <strong>{selectedLoan.account_name}</strong> | Balance: <strong>₹{Number(selectedLoan.remaining_balance).toFixed(2)}</strong>
+            </p>
+
+            <form onSubmit={handleSaveRepayment} className="space-y-3 mt-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Payment Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={repaymentForm.payment_date}
+                    onChange={(e) => setRepaymentForm({ ...repaymentForm, payment_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Payment Mode</label>
+                  <select
+                    value={repaymentForm.payment_mode}
+                    onChange={(e) => setRepaymentForm({ ...repaymentForm, payment_mode: e.target.value as any })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  >
+                    <option value="BANK">Bank Transfer</option>
+                    <option value="CASH">Cash</option>
+                    <option value="UPI">UPI</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Principal Paid (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="0.00"
+                    value={repaymentForm.principal_paid || ''}
+                    onChange={(e) => setRepaymentForm({ ...repaymentForm, principal_paid: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Interest Paid (₹)</label>
+                  <input
+                    type="number"
+                    placeholder="0.00"
+                    value={repaymentForm.interest_paid || ''}
+                    onChange={(e) => setRepaymentForm({ ...repaymentForm, interest_paid: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-muted-foreground font-semibold mb-1">Reference / Cheque #</label>
+                <input
+                  type="text"
+                  placeholder="e.g. UTR / Ref No"
+                  value={repaymentForm.ref_no}
+                  onChange={(e) => setRepaymentForm({ ...repaymentForm, ref_no: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsRepaymentOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
+                >
+                  Save Repayment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 10: ADD FIXED ASSET */}
+      {isAddAssetOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h3 className="text-lg font-bold">Add Fixed Asset</h3>
+            <form onSubmit={handleSaveAsset} className="space-y-3 mt-4 text-xs">
+              <div>
+                <label className="block text-muted-foreground font-semibold mb-1">Asset Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Dell XPS Server / Office Furniture"
+                  value={assetForm.asset_name}
+                  onChange={(e) => setAssetForm({ ...assetForm, asset_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Purchase Date</label>
+                  <input
+                    type="date"
+                    value={assetForm.purchase_date}
+                    onChange={(e) => setAssetForm({ ...assetForm, purchase_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Purchase Cost (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    placeholder="0.00"
+                    value={assetForm.purchase_cost || ''}
+                    onChange={(e) => setAssetForm({ ...assetForm, purchase_cost: Number(e.target.value), current_value: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Depreciation Rate (%)</label>
+                  <input
+                    type="number"
+                    placeholder="e.g. 15"
+                    value={assetForm.depreciation_rate || ''}
+                    onChange={(e) => setAssetForm({ ...assetForm, depreciation_rate: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-muted-foreground font-semibold mb-1">Depreciation Method</label>
+                  <select
+                    value={assetForm.depreciation_method}
+                    onChange={(e) => setAssetForm({ ...assetForm, depreciation_method: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  >
+                    <option value="SLM">Straight Line (SLM)</option>
+                    <option value="WDV">Written Down Value (WDV)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsAddAssetOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
+                >
+                  Save Asset
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

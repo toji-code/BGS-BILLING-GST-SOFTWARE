@@ -21,6 +21,8 @@ import {
   Factory,
   Crown,
   Building2,
+  Sparkles,
+  Wrench,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
@@ -370,7 +372,37 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && <span className="truncate">Reports (51)</span>}
         </button>
 
-        {/* 10. Sync, Share & Backup */}
+        {/* 10. Grow Your Business */}
+        <button
+          onClick={() => navigate('marketing')}
+          className={cn(
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            currentRoute === 'marketing'
+              ? 'bg-red-600 text-white font-bold shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+          )}
+          title={sidebarCollapsed ? 'WhatsApp Marketing & Store' : undefined}
+        >
+          <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
+          {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
+        </button>
+
+        {/* 11. Utilities */}
+        <button
+          onClick={() => navigate('utilities')}
+          className={cn(
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            currentRoute === 'utilities'
+              ? 'bg-red-600 text-white font-bold shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+          )}
+          title={sidebarCollapsed ? 'Utilities, Verify & Recycle Bin' : undefined}
+        >
+          <Wrench className="w-4 h-4 shrink-0 text-emerald-400" />
+          {!sidebarCollapsed && <span className="truncate">Utilities</span>}
+        </button>
+
+        {/* 12. Sync, Share & Backup */}
         <button
           onClick={() => navigate('data-portability')}
           className={cn(
@@ -385,7 +417,7 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && <span className="truncate">Sync & Backup</span>}
         </button>
 
-        {/* 11. Settings */}
+        {/* 13. Settings */}
         <button
           onClick={() => navigate('settings')}
           className={cn(

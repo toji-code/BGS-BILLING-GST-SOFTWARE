@@ -142,6 +142,11 @@ export interface ElectronAPI {
   listCategories: () => Promise<ItemCategory[]>;
   createCategory: (name: string, description?: string) => Promise<{ success: boolean; category?: ItemCategory; error?: string }>;
   getItemStats: () => Promise<InventorySummaryStats>;
+  getPartyRate: (partyId: number, itemId: number) => Promise<{ success: boolean; customRate?: number | null; error?: string }>;
+  setPartyRate: (partyId: number, itemId: number, customRate: number) => Promise<{ success: boolean; error?: string }>;
+  listPartyRates: (partyId: number) => Promise<{ success: boolean; rates?: any[]; error?: string }>;
+  deletePartyRate: (partyId: number, itemId: number) => Promise<{ success: boolean; error?: string }>;
+  bulkUpdateItems: (payload: any) => Promise<{ success: boolean; updated_count?: number; error?: string }>;
 
   // Tax IPC
   listTaxCodes: () => Promise<TaxCode[]>;
@@ -196,6 +201,14 @@ export interface ElectronAPI {
   transferBankToBank: (data: BankTransferInput) => Promise<{ success: boolean; txn_id?: number; ref_number?: string; error?: string }>;
   listCheques: (filter?: any) => Promise<{ success: boolean; cheques?: ChequeRecord[]; error?: string }>;
   updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<{ success: boolean; error?: string }>;
+  listLoans: () => Promise<{ success: boolean; loans?: any[]; error?: string }>;
+  getLoan: (loanId: number) => Promise<{ success: boolean; loan?: any; error?: string }>;
+  createLoan: (data: any) => Promise<{ success: boolean; loan?: any; error?: string }>;
+  recordLoanPayment: (data: any) => Promise<{ success: boolean; loan?: any; error?: string }>;
+  deleteLoan: (loanId: number) => Promise<{ success: boolean; error?: string }>;
+  listFixedAssets: () => Promise<{ success: boolean; assets?: any[]; error?: string }>;
+  createFixedAsset: (data: any) => Promise<{ success: boolean; asset?: any; error?: string }>;
+  deleteFixedAsset: (assetId: number) => Promise<{ success: boolean; error?: string }>;
 
   // Payment & Settlement APIs
   getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') => Promise<{ success: boolean; invoices?: UnpaidInvoice[]; error?: string }>;
@@ -251,6 +264,14 @@ export interface ElectronAPI {
   restoreEncryptedBackup: (options: RestoreBackupOptions) => Promise<RestoreBackupResult>;
   listBackupVersions: (companyId?: string) => Promise<{ success: boolean; backups: BackupVersionMeta[]; error?: string }>;
   exportBackupPackage: (backupId: string, destPath: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+
+  // Utilities, Diagnostics & Year-End APIs
+  getRecycleBin: () => Promise<{ success: boolean; data?: { transactions: any[]; items: any[]; parties: any[] }; error?: string }>;
+  restoreFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) => Promise<{ success: boolean; error?: string }>;
+  purgeFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) => Promise<{ success: boolean; error?: string }>;
+  verifyData: () => Promise<{ success: boolean; report?: any; error?: string }>;
+  autoFixDataIssues: () => Promise<{ success: boolean; fixed_negative_stock?: number; fixed_hsn?: number; error?: string }>;
+  closeFinancialYear: (closingDate: string) => Promise<{ success: boolean; status?: string; net_profit?: number; closing_entry_id?: number; error?: string }>;
 
   // User & RBAC APIs
   listUsers: () => Promise<{ success: boolean; users?: User[]; error?: string }>;

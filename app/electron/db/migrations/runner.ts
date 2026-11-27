@@ -137,6 +137,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 008_roles_and_polish is already applied.');
     }
+
+    // 9. Check if 009_vyapar_gap_closure is applied
+    const applied009 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('009_vyapar_gap_closure');
+
+    if (!applied009) {
+      console.log('[Migration] Applying 009_vyapar_gap_closure.sql...');
+      this.applyVyaparGapClosure();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('009_vyapar_gap_closure');
+      console.log('[Migration] 009_vyapar_gap_closure applied successfully.');
+    } else {
+      console.log('[Migration] 009_vyapar_gap_closure is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -379,6 +395,30 @@ export class MigrationRunner {
     }
     if (!sqlContent) {
       throw new Error(`Cannot locate 008_roles_and_polish.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private applyVyaparGapClosure(): void {
+    const possiblePaths = [
+      path.join(__dirname, '009_vyapar_gap_closure.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/009_vyapar_gap_closure.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/009_vyapar_gap_closure.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/009_vyapar_gap_closure.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/009_vyapar_gap_closure.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 009_vyapar_gap_closure.sql in any of: ${possiblePaths.join(', ')}`);
     }
 
     this.db.transaction(() => {
