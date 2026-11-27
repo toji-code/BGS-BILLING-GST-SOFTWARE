@@ -15,7 +15,7 @@ interface AppShellProps {
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { fetchCompanies, setCreateModalOpen } = useCompanyStore();
-  const { fetchDbHealth, setSearchOpen } = useUIStore();
+  const { fetchDbHealth, setSearchOpen, setCurrentRoute } = useUIStore();
 
   useEffect(() => {
     fetchCompanies();
@@ -31,12 +31,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       // Alt+S -> Sale
       if (e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        alert('Quick Action: Add Sale (Alt+S)');
+        setCurrentRoute('sales');
       }
       // Alt+P -> Purchase
       if (e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
-        alert('Quick Action: Add Purchase (Alt+P)');
+        setCurrentRoute('purchases');
+      }
+      // Alt+Z -> POS
+      if (e.altKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        setCurrentRoute('pos');
+      }
+      // Shift+1 -> Settings
+      if (e.shiftKey && e.key === '!') {
+        e.preventDefault();
+        setCurrentRoute('settings');
       }
       // Alt+N -> Create Company
       if (e.altKey && e.key.toLowerCase() === 'n') {

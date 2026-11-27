@@ -20,7 +20,7 @@ interface UIState {
 }
 
 export const useUIStore = create<UIState>((set) => ({
-  theme: (localStorage.getItem('billing_theme') as 'dark' | 'light') || 'dark',
+  theme: (localStorage.getItem('billing_theme_v2') as 'dark' | 'light') || 'light',
   sidebarCollapsed: false,
   currentRoute: 'dashboard',
   isSearchOpen: false,
@@ -29,7 +29,7 @@ export const useUIStore = create<UIState>((set) => ({
   toggleTheme: () =>
     set((state) => {
       const next = state.theme === 'dark' ? 'light' : 'dark';
-      localStorage.setItem('billing_theme', next);
+      localStorage.setItem('billing_theme_v2', next);
       if (next === 'dark') {
         document.documentElement.classList.add('dark');
       } else {
@@ -39,7 +39,7 @@ export const useUIStore = create<UIState>((set) => ({
     }),
 
   setTheme: (theme: 'dark' | 'light') => {
-    localStorage.setItem('billing_theme', theme);
+    localStorage.setItem('billing_theme_v2', theme);
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {

@@ -13,6 +13,7 @@ import {
   Lock,
   UserCheck,
   KeyRound,
+  Keyboard,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
@@ -20,6 +21,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
+import { ShortcutsModal } from './ShortcutsModal';
 
 export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, backupCompany } =
@@ -29,6 +31,7 @@ export const TopHeader: React.FC = () => {
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
 
   const [promptPinUser, setPromptPinUser] = useState<User | null>(null);
@@ -355,6 +358,16 @@ export const TopHeader: React.FC = () => {
         <Button
           variant="ghost"
           size="sm"
+          onClick={() => setIsShortcutsOpen(true)}
+          title="Keyboard Shortcuts Reference"
+          className="w-9 h-9 p-0"
+        >
+          <Keyboard className="w-4 h-4" />
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           className="w-9 h-9 p-0"
@@ -372,6 +385,8 @@ export const TopHeader: React.FC = () => {
           <Settings className="w-4 h-4" />
         </Button>
       </div>
+
+      <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
     </header>
   );
 };
