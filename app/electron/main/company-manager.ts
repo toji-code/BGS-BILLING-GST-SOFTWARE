@@ -60,6 +60,18 @@ export class CompanyManager {
     return this.registry;
   }
 
+  public getBackupsDir(): string {
+    return this.backupsDir;
+  }
+
+  public getCompaniesDir(): string {
+    return this.companiesDir;
+  }
+
+  public getBaseDir(): string {
+    return this.baseDir;
+  }
+
   public listCompanies(): CompanyMeta[] {
     return this.registry.companies;
   }

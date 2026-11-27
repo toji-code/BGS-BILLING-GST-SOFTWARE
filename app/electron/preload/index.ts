@@ -137,4 +137,31 @@ contextBridge.exposeInMainWorld('api', {
   generateEInvoicePayload: (txnId: number) => ipcRenderer.invoke('gst:generateEInvoicePayload', txnId),
   updateEWayBill: (payload: any) => ipcRenderer.invoke('gst:updateEWayBill', payload),
   updateEInvoice: (payload: any) => ipcRenderer.invoke('gst:updateEInvoice', payload),
+
+  // Data Portability, Migration & Backup APIs
+  openFileDialog: (filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak') =>
+    ipcRenderer.invoke('migration:openFileDialog', filterType),
+  saveFileDialog: (defaultName: string, ext: string) =>
+    ipcRenderer.invoke('migration:saveFileDialog', defaultName, ext),
+  inspectVyp: (filePath: string) => ipcRenderer.invoke('migration:inspectVyp', filePath),
+  importVyp: (options: any) => ipcRenderer.invoke('migration:importVyp', options),
+  exportTallyXml: (options: any) => ipcRenderer.invoke('migration:exportTallyXml', options),
+  importTallyXml: (xmlContent: string) => ipcRenderer.invoke('migration:importTallyXml', xmlContent),
+  importTallyXmlFile: (filePath: string) => ipcRenderer.invoke('migration:importTallyXmlFile', filePath),
+  saveTallyExportToFile: (filePath: string, xmlContent: string) =>
+    ipcRenderer.invoke('migration:saveTallyExportToFile', filePath, xmlContent),
+  downloadExcelTemplate: (entityType: 'items' | 'parties', savePath: string) =>
+    ipcRenderer.invoke('migration:downloadExcelTemplate', entityType, savePath),
+  previewExcel: (filePath: string, entityType: 'items' | 'parties') =>
+    ipcRenderer.invoke('migration:previewExcel', filePath, entityType),
+  commitExcel: (validRows: any[], entityType: 'items' | 'parties') =>
+    ipcRenderer.invoke('migration:commitExcel', validRows, entityType),
+  createEncryptedBackup: (options: any) =>
+    ipcRenderer.invoke('migration:createBackup', options),
+  restoreEncryptedBackup: (options: any) =>
+    ipcRenderer.invoke('migration:restoreBackup', options),
+  listBackupVersions: (companyId?: string) =>
+    ipcRenderer.invoke('migration:listBackups', companyId),
+  exportBackupPackage: (backupId: string, destPath: string) =>
+    ipcRenderer.invoke('migration:exportBackup', backupId, destPath),
 });

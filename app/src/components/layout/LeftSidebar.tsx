@@ -13,6 +13,7 @@ import {
   BookOpen,
   FileBarChart2,
   Settings,
+  ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
   Zap,
@@ -40,6 +41,7 @@ const navItems: NavItem[] = [
   { route: 'banking', label: 'Cash & Bank', icon: Landmark },
   { route: 'accounting', label: 'Accounting & Ledger', icon: BookOpen },
   { route: 'reports', label: 'Reports (51)', icon: FileBarChart2 },
+  { route: 'data-portability', label: 'Data & Migration', icon: ArrowLeftRight },
   { route: 'settings', label: 'Settings', icon: Settings },
 ];
 

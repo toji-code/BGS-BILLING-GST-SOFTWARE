@@ -16,7 +16,11 @@ release/
 *.sqlite-shm
 *.db
 *.bak
+*.bgsbak
+*.enc
 companies/
+.tmp-test/
+app/.tmp-test/
 
 # Reverse-Engineering Extracted Artifacts & Screenshots
 # Keep rea_tools/*.py inspection scripts; exclude heavy/extracted data

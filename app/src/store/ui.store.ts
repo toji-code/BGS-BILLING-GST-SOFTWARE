@@ -14,6 +14,7 @@ export type AppRoute =
   | 'banking'
   | 'accounting'
   | 'reports'
+  | 'data-portability'
   | 'settings';
 
 interface UIState {

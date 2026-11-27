@@ -13,6 +13,7 @@ import { ManufacturingView } from './features/manufacturing/ManufacturingView';
 import { CashBankView } from './features/banking/CashBankView';
 import { AccountingView } from './features/accounting/AccountingView';
 import { ReportsView } from './features/reports/ReportsView';
+import { DataPortabilityView } from './features/data-portability/DataPortabilityView';
 import { useUIStore } from './store/ui.store';
 import { Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
@@ -48,6 +49,8 @@ export const App: React.FC = () => {
         return <AccountingView />;
       case 'reports':
         return <ReportsView />;
+      case 'data-portability':
+        return <DataPortabilityView />;
       default:
         return <DashboardView />;
     }
