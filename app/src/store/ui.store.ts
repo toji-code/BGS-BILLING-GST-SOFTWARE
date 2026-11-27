@@ -1,21 +1,8 @@
 import { create } from 'zustand';
 import { DatabaseHealth } from '../types/database';
+import { AppRoute } from '../types/route';
 
-export type AppRoute =
-  | 'dashboard'
-  | 'parties'
-  | 'items'
-  | 'sales'
-  | 'pos'
-  | 'purchases'
-  | 'warehouses'
-  | 'batch-serial'
-  | 'manufacturing'
-  | 'banking'
-  | 'accounting'
-  | 'reports'
-  | 'data-portability'
-  | 'settings';
+export type { AppRoute };
 
 interface UIState {
   theme: 'dark' | 'light';

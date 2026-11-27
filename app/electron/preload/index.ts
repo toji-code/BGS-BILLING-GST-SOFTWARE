@@ -164,4 +164,18 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('migration:listBackups', companyId),
   exportBackupPackage: (backupId: string, destPath: string) =>
     ipcRenderer.invoke('migration:exportBackup', backupId, destPath),
+
+  // User & RBAC APIs
+  listUsers: () => ipcRenderer.invoke('user:list'),
+  verifyUserPin: (userId: number, pin: string) => ipcRenderer.invoke('user:verifyPin', userId, pin),
+  setUserPin: (userId: number, pin: string | null) => ipcRenderer.invoke('user:setPin', userId, pin),
+  createUser: (input: any) => ipcRenderer.invoke('user:create', input),
+  updateUser: (userId: number, input: any) => ipcRenderer.invoke('user:update', userId, input),
+
+  // Universal Global Search APIs
+  searchQuery: (query: string) => ipcRenderer.invoke('search:query', query),
+
+  // Native Print Bridge APIs
+  listPrinters: () => ipcRenderer.invoke('print:listPrinters'),
+  printHtml: (htmlContent: string, options?: any) => ipcRenderer.invoke('print:html', htmlContent, options),
 });

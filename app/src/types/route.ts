@@ -1,0 +1,15 @@
+export type AppRoute =
+  | 'dashboard'
+  | 'parties'
+  | 'items'
+  | 'sales'
+  | 'pos'
+  | 'purchases'
+  | 'warehouses'
+  | 'batch-serial'
+  | 'manufacturing'
+  | 'banking'
+  | 'accounting'
+  | 'reports'
+  | 'data-portability'
+  | 'settings';

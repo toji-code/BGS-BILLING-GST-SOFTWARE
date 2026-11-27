@@ -3,10 +3,19 @@ node_modules/
 app/node_modules/
 dist/
 app/dist/
+dist-electron/
 app/dist-electron/
 release/
+app/release/
 .vite/
 *.tsbuildinfo
+*.exe
+*.blockmap
+*.zip
+*.msi
+*.rpm
+*.deb
+*.AppImage
 
 # Local Databases & Business Data (CRITICAL - Never commit company data)
 *.vyp

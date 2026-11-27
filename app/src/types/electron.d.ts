@@ -100,6 +100,8 @@ import {
   RestoreBackupOptions,
   RestoreBackupResult,
 } from './migration';
+import { User, CreateUserInput } from './user';
+import { SearchResultItem } from './search';
 
 export interface ElectronAPI {
   // Company IPC
@@ -249,6 +251,20 @@ export interface ElectronAPI {
   restoreEncryptedBackup: (options: RestoreBackupOptions) => Promise<RestoreBackupResult>;
   listBackupVersions: (companyId?: string) => Promise<{ success: boolean; backups: BackupVersionMeta[]; error?: string }>;
   exportBackupPackage: (backupId: string, destPath: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+
+  // User & RBAC APIs
+  listUsers: () => Promise<{ success: boolean; users?: User[]; error?: string }>;
+  verifyUserPin: (userId: number, pin: string) => Promise<{ success: boolean; isValid: boolean; error?: string }>;
+  setUserPin: (userId: number, pin: string | null) => Promise<{ success: boolean; error?: string }>;
+  createUser: (input: CreateUserInput) => Promise<{ success: boolean; user?: User; error?: string }>;
+  updateUser: (userId: number, input: Partial<CreateUserInput>) => Promise<{ success: boolean; user?: User; error?: string }>;
+
+  // Universal Global Search APIs
+  searchQuery: (query: string) => Promise<{ success: boolean; results: SearchResultItem[]; error?: string }>;
+
+  // Native Print Bridge APIs
+  listPrinters: () => Promise<{ success: boolean; printers: any[]; error?: string }>;
+  printHtml: (htmlContent: string, options?: { silent?: boolean; deviceName?: string; isThermal?: boolean; copies?: number }) => Promise<{ success: boolean; error?: string }>;
 }
 
 declare global {

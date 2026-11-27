@@ -18,8 +18,10 @@ import { useItemStore } from '../../store/item.store';
 import { Item } from '../../types/item';
 import { AddEditItemModal } from './AddEditItemModal';
 import { AdjustStockModal } from './AdjustStockModal';
+import { BarcodeLabelModal } from './BarcodeLabelModal';
 
 export const ItemsView: React.FC = () => {
+  const [barcodeModalItem, setBarcodeModalItem] = React.useState<Item | null>(null);
   const {
     items,
     categories,
@@ -469,6 +471,18 @@ export const ItemsView: React.FC = () => {
                               <span>Adjust</span>
                             </button>
                           )}
+                          {item.item_type === 1 && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBarcodeModalItem(item);
+                              }}
+                              className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                              title="Print Barcode Label"
+                            >
+                              <Barcode className="w-3.5 h-3.5 text-primary" />
+                            </button>
+                          )}
                           <button
                             onClick={(e) => handleOpenEdit(item, e)}
                             className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
@@ -497,6 +511,11 @@ export const ItemsView: React.FC = () => {
       {/* Modals */}
       <AddEditItemModal />
       <AdjustStockModal />
+      <BarcodeLabelModal
+        item={barcodeModalItem}
+        isOpen={Boolean(barcodeModalItem)}
+        onClose={() => setBarcodeModalItem(null)}
+      />
     </div>
   );
 };

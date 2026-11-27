@@ -17,8 +17,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Zap,
+  Lock,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
 import { cn } from '../ui/button';
 
 interface NavItem {
@@ -47,6 +49,7 @@ const navItems: NavItem[] = [
 
 export const LeftSidebar: React.FC = () => {
   const { currentRoute, setCurrentRoute, sidebarCollapsed, toggleSidebar } = useUIStore();
+  const { canAccessRoute } = useAuthStore();
 
   return (
     <aside
@@ -59,25 +62,36 @@ export const LeftSidebar: React.FC = () => {
       <div className="flex flex-col py-3 px-2 gap-1 overflow-y-auto">
         {navItems.map((item) => {
           const isActive = currentRoute === item.route;
+          const hasAccess = canAccessRoute(item.route);
           const Icon = item.icon;
 
           return (
             <button
               key={item.route}
-              onClick={() => setCurrentRoute(item.route)}
-              title={sidebarCollapsed ? item.label : undefined}
+              disabled={!hasAccess}
+              onClick={() => hasAccess && setCurrentRoute(item.route)}
+              title={
+                !hasAccess
+                  ? `${item.label} (Access restricted for role)`
+                  : sidebarCollapsed
+                  ? item.label
+                  : undefined
+              }
               className={cn(
                 'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all group relative text-left',
-                isActive
-                  ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                !hasAccess && 'opacity-40 cursor-not-allowed hover:bg-transparent',
+                hasAccess && isActive && 'bg-primary text-primary-foreground shadow-sm shadow-primary/20',
+                hasAccess && !isActive && 'text-muted-foreground hover:bg-secondary hover:text-foreground'
               )}
             >
               <Icon className={cn('w-4 h-4 shrink-0 transition-transform group-hover:scale-110', isActive && 'scale-105')} />
               {!sidebarCollapsed && (
                 <span className="truncate tracking-tight flex-1">{item.label}</span>
               )}
-              {!sidebarCollapsed && item.badge && (
+              {!sidebarCollapsed && !hasAccess && (
+                <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
+              )}
+              {!sidebarCollapsed && hasAccess && item.badge && (
                 <span
                   className={cn(
                     'text-[10px] px-1.5 py-0.2 rounded-full font-mono',

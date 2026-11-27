@@ -121,6 +121,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 006_reports_and_gst_compliance is already applied.');
     }
+
+    // 8. Check if 008_roles_and_polish is applied
+    const applied008 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('008_roles_and_polish');
+
+    if (!applied008) {
+      console.log('[Migration] Applying 008_roles_and_polish.sql...');
+      this.applyRolesAndPolish();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('008_roles_and_polish');
+      console.log('[Migration] 008_roles_and_polish applied successfully.');
+    } else {
+      console.log('[Migration] 008_roles_and_polish is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -343,6 +359,30 @@ export class MigrationRunner {
       this.ensureColumn('kb_transactions', 'txn_ack_number', "VARCHAR(64) DEFAULT ''");
       this.ensureColumn('kb_transactions', 'txn_ack_date', "VARCHAR(32) DEFAULT ''");
       this.ensureColumn('kb_transactions', 'txn_einvoice_qr', "TEXT DEFAULT ''");
+    });
+  }
+
+  private applyRolesAndPolish(): void {
+    const possiblePaths = [
+      path.join(__dirname, '008_roles_and_polish.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/008_roles_and_polish.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/008_roles_and_polish.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/008_roles_and_polish.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/008_roles_and_polish.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 008_roles_and_polish.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
     });
   }
 

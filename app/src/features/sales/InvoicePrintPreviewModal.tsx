@@ -32,6 +32,7 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
   onClose,
 }) => {
   const [printFormat, setPrintFormat] = useState<'a4' | 'thermal'>('a4');
+  const [isPrinting, setIsPrinting] = useState(false);
   const { activeCompany } = useCompanyStore();
 
   if (!isOpen || !transaction) return null;
@@ -54,8 +55,65 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    setIsPrinting(true);
+    try {
+      const isThermal = printFormat === 'thermal';
+      const containerId = isThermal ? 'printable-thermal' : 'printable-invoice';
+      const container = document.getElementById(containerId);
+
+      if (container && window.api?.printHtml) {
+        const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+          .map((el) => el.outerHTML)
+          .join('\n');
+
+        const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${getDocTitle(transaction.txn_type)} - ${transaction.txn_ref_number_char}</title>
+  ${styles}
+  <style>
+    @page {
+      size: ${isThermal ? '80mm auto' : 'A4'};
+      margin: ${isThermal ? '0' : '8mm'};
+    }
+    body {
+      margin: 0;
+      padding: ${isThermal ? '2mm' : '0'};
+      background-color: #ffffff !important;
+      color: #000000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      display: flex;
+      justify-content: center;
+    }
+    #printable-invoice, #printable-thermal {
+      box-shadow: none !important;
+      border: ${isThermal ? 'none' : '1px solid #e2e8f0'} !important;
+      margin: 0 !important;
+      width: 100% !important;
+    }
+  </style>
+</head>
+<body>
+  ${container.outerHTML}
+</body>
+</html>`;
+
+        await window.api.printHtml(html, {
+          isThermal,
+          silent: false,
+        });
+      } else {
+        window.print();
+      }
+    } catch (err) {
+      console.error('[InvoicePrintPreview] Native print failed, falling back to window.print:', err);
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   const isInterState = (transaction.txn_igst_amount || 0) > 0;
@@ -111,10 +169,11 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
 
             <button
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-xl shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+              disabled={isPrinting}
+              className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-xl shadow-md shadow-primary/20 hover:bg-primary/90 disabled:opacity-50 transition-all"
             >
               <Printer className="w-4 h-4" />
-              <span>Print</span>
+              <span>{isPrinting ? 'Printing...' : 'Print'}</span>
             </button>
 
             <button

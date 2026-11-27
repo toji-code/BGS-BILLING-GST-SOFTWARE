@@ -16,6 +16,9 @@ import { registerPaymentIPC } from '../ipc/payment.ipc';
 import { registerLedgerIPC } from '../ipc/ledger.ipc';
 import { registerReportsIPC } from '../ipc/reports.ipc';
 import { registerMigrationIPC } from '../ipc/migration.ipc';
+import { registerUserIPC } from '../ipc/user.ipc';
+import { registerSearchIPC } from '../ipc/search.ipc';
+import { registerPrintIPC } from '../ipc/print.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -82,6 +85,9 @@ app.whenReady().then(async () => {
   registerLedgerIPC();
   registerReportsIPC();
   registerMigrationIPC(companyManager);
+  registerUserIPC();
+  registerSearchIPC();
+  registerPrintIPC();
 
   await createWindow();
 

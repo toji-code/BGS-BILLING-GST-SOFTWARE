@@ -29,6 +29,7 @@ export const PurchasePrintPreviewModal: React.FC<PurchasePrintPreviewModalProps>
   onClose,
 }) => {
   const [printFormat, setPrintFormat] = useState<'a4' | 'thermal'>('a4');
+  const [isPrinting, setIsPrinting] = useState(false);
   const { activeCompany } = useCompanyStore();
 
   if (!isOpen || !transaction) return null;
@@ -45,8 +46,65 @@ export const PurchasePrintPreviewModal: React.FC<PurchasePrintPreviewModalProps>
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    setIsPrinting(true);
+    try {
+      const isThermal = printFormat === 'thermal';
+      const containerId = isThermal ? 'printable-thermal-doc' : 'printable-document';
+      const container = document.getElementById(containerId);
+
+      if (container && window.api?.printHtml) {
+        const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+          .map((el) => el.outerHTML)
+          .join('\n');
+
+        const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${getDocTitle(transaction.txn_type)} - ${transaction.txn_ref_number_char}</title>
+  ${styles}
+  <style>
+    @page {
+      size: ${isThermal ? '80mm auto' : 'A4'};
+      margin: ${isThermal ? '0' : '8mm'};
+    }
+    body {
+      margin: 0;
+      padding: ${isThermal ? '2mm' : '0'};
+      background-color: #ffffff !important;
+      color: #000000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      display: flex;
+      justify-content: center;
+    }
+    #printable-document, #printable-thermal-doc {
+      box-shadow: none !important;
+      border: ${isThermal ? 'none' : '1px solid #cbd5e1'} !important;
+      margin: 0 !important;
+      width: 100% !important;
+    }
+  </style>
+</head>
+<body>
+  ${container.outerHTML}
+</body>
+</html>`;
+
+        await window.api.printHtml(html, {
+          isThermal,
+          silent: false,
+        });
+      } else {
+        window.print();
+      }
+    } catch (err) {
+      console.error('[PurchasePrintPreview] Native print failed, falling back to window.print:', err);
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   const isInterState = (transaction.txn_igst_amount || 0) > 0;
@@ -98,10 +156,11 @@ export const PurchasePrintPreviewModal: React.FC<PurchasePrintPreviewModalProps>
 
             <button
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary/90 shadow-sm transition-all"
+              disabled={isPrinting}
+              className="flex items-center gap-1.5 px-4 py-1.5 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary/90 disabled:opacity-50 shadow-sm transition-all"
             >
               <Printer className="w-4 h-4" />
-              Print
+              {isPrinting ? 'Printing...' : 'Print'}
             </button>
             <button
               onClick={onClose}
@@ -435,7 +494,7 @@ export const PurchasePrintPreviewModal: React.FC<PurchasePrintPreviewModalProps>
           ) : (
             /* Thermal (3-inch) Template */
             <div
-              id="printable-document"
+              id="printable-thermal-doc"
               className="w-[80mm] mx-auto bg-white text-slate-900 border border-slate-300 shadow-md p-4 text-[11px] font-mono rounded-sm"
             >
               <div className="text-center pb-2 border-b border-dashed border-slate-400">

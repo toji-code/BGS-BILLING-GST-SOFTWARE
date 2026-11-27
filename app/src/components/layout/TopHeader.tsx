@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   ChevronDown,
@@ -9,18 +9,72 @@ import {
   Sun,
   Settings,
   Check,
+  Shield,
+  Lock,
+  UserCheck,
+  KeyRound,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
+import { User } from '../../types/user';
 
 export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, backupCompany } =
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
+  const { currentUser, users, loadUsers, switchUser, lockScreen, setUserPin } = useAuthStore();
+
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
+
+  const [promptPinUser, setPromptPinUser] = useState<User | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState(false);
+
+  const [isSettingPin, setIsSettingPin] = useState(false);
+  const [newPinInput, setNewPinInput] = useState('');
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  const handleSwitchUser = async (targetUser: User) => {
+    if (targetUser.has_pin) {
+      setPromptPinUser(targetUser);
+      setPinInput('');
+      setPinError(false);
+    } else {
+      await switchUser(targetUser);
+      setIsUserDropdownOpen(false);
+    }
+  };
+
+  const handleConfirmPinSwitch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!promptPinUser) return;
+    const ok = await switchUser(promptPinUser, pinInput);
+    if (ok) {
+      setPromptPinUser(null);
+      setIsUserDropdownOpen(false);
+      setPinInput('');
+      setPinError(false);
+    } else {
+      setPinError(true);
+    }
+  };
+
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    await setUserPin(currentUser.user_id, newPinInput.trim() || null);
+    setIsSettingPin(false);
+    setNewPinInput('');
+    setIsUserDropdownOpen(false);
+  };
 
   const handleSwitch = async (id: string) => {
     setIsDropdownOpen(false);
@@ -146,13 +200,157 @@ export const TopHeader: React.FC = () => {
         </button>
       </div>
 
-      {/* Right: Actions, Theme Toggle, Settings */}
+      {/* Right: User Switcher, Actions, Theme Toggle, Settings */}
       <div className="flex items-center gap-2">
         {backupStatus && (
           <span className="text-xs text-emerald-500 font-medium px-2 py-0.5 bg-emerald-500/10 rounded-md">
             {backupStatus}
           </span>
         )}
+
+        {/* User Role Switcher Dropdown */}
+        <div className="relative">
+          <button
+            onClick={() => setIsUserDropdownOpen(!isUserDropdownOpen)}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-background/80 hover:bg-secondary/70 transition-all text-left shadow-sm group"
+          >
+            <div className="w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">
+              <Shield className="w-3.5 h-3.5" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold text-foreground leading-none">
+                {currentUser?.username || 'User'}
+              </span>
+              <span className="text-[10px] text-muted-foreground font-mono leading-none mt-0.5">
+                {currentUser?.role || 'ADMIN'}
+              </span>
+            </div>
+            <ChevronDown className="w-3 h-3 text-muted-foreground group-hover:text-foreground" />
+          </button>
+
+          {isUserDropdownOpen && (
+            <div
+              className="absolute right-0 top-full mt-1.5 w-64 rounded-xl border border-border bg-card shadow-xl p-1.5 flex flex-col gap-1 z-50 animate-in fade-in zoom-in-95 duration-100"
+              onMouseLeave={() => {
+                if (!promptPinUser && !isSettingPin) setIsUserDropdownOpen(false);
+              }}
+            >
+              <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+                <span>Switch User Role</span>
+                <span className="text-[10px] font-mono text-primary font-bold">RBAC</span>
+              </div>
+
+              {promptPinUser ? (
+                <form onSubmit={handleConfirmPinSwitch} className="p-2 space-y-2">
+                  <p className="text-xs font-semibold text-foreground">
+                    Enter PIN for {promptPinUser.username}:
+                  </p>
+                  <input
+                    type="password"
+                    maxLength={8}
+                    autoFocus
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    placeholder="PIN"
+                    className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
+                  />
+                  {pinError && <p className="text-[10px] text-destructive">Incorrect PIN!</p>}
+                  <div className="flex justify-end gap-1.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setPromptPinUser(null)}
+                      className="text-xs h-7"
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" className="text-xs h-7">
+                      Unlock
+                    </Button>
+                  </div>
+                </form>
+              ) : isSettingPin ? (
+                <form onSubmit={handleSavePin} className="p-2 space-y-2">
+                  <p className="text-xs font-semibold text-foreground">Set PIN for current session:</p>
+                  <input
+                    type="password"
+                    maxLength={8}
+                    autoFocus
+                    value={newPinInput}
+                    onChange={(e) => setNewPinInput(e.target.value)}
+                    placeholder="4-digit PIN (leave empty to remove)"
+                    className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
+                  />
+                  <div className="flex justify-end gap-1.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setIsSettingPin(false)}
+                      className="text-xs h-7"
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" className="text-xs h-7">
+                      Save PIN
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
+                    {users.map((u) => {
+                      const isActive = u.user_id === currentUser?.user_id;
+                      return (
+                        <button
+                          key={u.user_id}
+                          onClick={() => handleSwitchUser(u)}
+                          className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left ${
+                            isActive
+                              ? 'bg-primary/10 text-primary font-medium'
+                              : 'hover:bg-secondary text-foreground'
+                          }`}
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-semibold">{u.username}</span>
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                              Role: {u.role} {u.has_pin ? '🔒' : ''}
+                            </span>
+                          </div>
+                          {isActive && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="border-t border-border mt-1 pt-1 flex flex-col gap-0.5">
+                    <button
+                      onClick={() => {
+                        setIsSettingPin(true);
+                        setNewPinInput('');
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{currentUser?.has_pin ? 'Change / Remove PIN' : 'Set User PIN'}</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsUserDropdownOpen(false);
+                        lockScreen();
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-primary" />
+                      <span>Lock Terminal Now</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
 
         <Button
           variant="ghost"

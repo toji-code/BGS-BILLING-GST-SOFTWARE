@@ -6,6 +6,8 @@ import { BottomStatusBar } from './BottomStatusBar';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { CreateCompanyModal } from '../../features/company/CreateCompanyModal';
+import { GlobalSearchModal } from './GlobalSearchModal';
+import { LockScreenOverlay } from './LockScreenOverlay';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -65,8 +67,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* 3. Bottom Status Bar */}
       <BottomStatusBar />
 
-      {/* Modals */}
+      {/* Modals & Overlays */}
       <CreateCompanyModal />
+      <GlobalSearchModal />
+      <LockScreenOverlay />
     </div>
   );
 };
