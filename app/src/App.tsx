@@ -12,6 +12,7 @@ import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerV
 import { ManufacturingView } from './features/manufacturing/ManufacturingView';
 import { CashBankView } from './features/banking/CashBankView';
 import { AccountingView } from './features/accounting/AccountingView';
+import { ReportsView } from './features/reports/ReportsView';
 import { useUIStore } from './store/ui.store';
 import { Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
@@ -46,14 +47,7 @@ export const App: React.FC = () => {
       case 'accounting':
         return <AccountingView />;
       case 'reports':
-        return (
-          <PlaceholderView
-            icon={FileBarChart2}
-            title="Business & Statutory Reports (51 Reports)"
-            phase="Phase 6: GST Compliance & Reports Suite"
-            description="GSTR-1, GSTR-2, GSTR-3B, Profit & Loss, Balance Sheet, Day Book, Stock Summary, and Excel/PDF export engine."
-          />
-        );
+        return <ReportsView />;
       default:
         return <DashboardView />;
     }

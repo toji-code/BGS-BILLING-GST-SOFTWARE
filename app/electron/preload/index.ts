@@ -117,4 +117,24 @@ contextBridge.exposeInMainWorld('api', {
   getDayBook: (dateRange?: any) => ipcRenderer.invoke('ledger:get-day-book', dateRange),
   getAccountLedger: (accountId: number, dateRange?: any) =>
     ipcRenderer.invoke('ledger:get-account-ledger', accountId, dateRange),
+
+  // Reports & Analytics APIs
+  getProfitAndLoss: (filter?: any) => ipcRenderer.invoke('reports:getProfitAndLoss', filter),
+  getBalanceSheet: (asOfDate?: string) => ipcRenderer.invoke('reports:getBalanceSheet', asOfDate),
+  getCashFlowStatement: (filter?: any) => ipcRenderer.invoke('reports:getCashFlowStatement', filter),
+  getBillWiseProfit: (filter?: any) => ipcRenderer.invoke('reports:getBillWiseProfit', filter),
+  getStockSummaryReport: (filter?: any) => ipcRenderer.invoke('reports:getStockSummary', filter),
+  getItemStockDetailLedger: (payload: any) => ipcRenderer.invoke('reports:getItemStockDetailLedger', payload),
+  getPartyStatement: (payload: any) => ipcRenderer.invoke('reports:getPartyStatement', payload),
+  getPartyAgingReport: (payload: any) => ipcRenderer.invoke('reports:getPartyAging', payload),
+  getDashboardMetrics: () => ipcRenderer.invoke('reports:getDashboardMetrics'),
+
+  // Statutory GST Compliance APIs
+  getGSTR1Report: (filter?: any) => ipcRenderer.invoke('gst:getGSTR1', filter),
+  getGSTR2Report: (filter?: any) => ipcRenderer.invoke('gst:getGSTR2', filter),
+  getGSTR3BSummary: (filter?: any) => ipcRenderer.invoke('gst:getGSTR3B', filter),
+  generateEWayBillJson: (txnId: number) => ipcRenderer.invoke('gst:generateEWayBillJson', txnId),
+  generateEInvoicePayload: (txnId: number) => ipcRenderer.invoke('gst:generateEInvoicePayload', txnId),
+  updateEWayBill: (payload: any) => ipcRenderer.invoke('gst:updateEWayBill', payload),
+  updateEInvoice: (payload: any) => ipcRenderer.invoke('gst:updateEInvoice', payload),
 });

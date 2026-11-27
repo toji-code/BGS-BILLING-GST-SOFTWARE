@@ -105,6 +105,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 005_banking_settlement_ledger is already applied.');
     }
+
+    // 7. Check if 006_reports_and_gst_compliance is applied
+    const applied006 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('006_reports_and_gst_compliance');
+
+    if (!applied006) {
+      console.log('[Migration] Applying 006_reports_and_gst_compliance.sql...');
+      this.applyReportsAndGstCompliance();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('006_reports_and_gst_compliance');
+      console.log('[Migration] 006_reports_and_gst_compliance applied successfully.');
+    } else {
+      console.log('[Migration] 006_reports_and_gst_compliance is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -290,6 +306,43 @@ export class MigrationRunner {
             allocated_amount = linked_amount 
         WHERE payment_txn_id = 0 AND source_txn_id IS NOT NULL;
       `);
+    });
+  }
+
+  private applyReportsAndGstCompliance(): void {
+    const possiblePaths = [
+      path.join(__dirname, '006_reports_and_gst_compliance.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/006_reports_and_gst_compliance.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/006_reports_and_gst_compliance.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/006_reports_and_gst_compliance.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/006_reports_and_gst_compliance.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 006_reports_and_gst_compliance.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+
+      // Ensure E-Way Bill & E-Invoice fields in kb_transactions
+      this.ensureColumn('kb_transactions', 'txn_eway_bill_number', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'txn_eway_bill_date', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'transporter_name', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'transporter_id', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'vehicle_number', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'transport_distance_km', 'REAL DEFAULT 0.0');
+      this.ensureColumn('kb_transactions', 'transport_mode', "VARCHAR(32) DEFAULT 'Road'");
+      this.ensureColumn('kb_transactions', 'txn_irn_number', "VARCHAR(256) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'txn_ack_number', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'txn_ack_date', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'txn_einvoice_qr', "TEXT DEFAULT ''");
     });
   }
 

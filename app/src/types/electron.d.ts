@@ -70,6 +70,22 @@ import {
   TrialBalanceResult,
   DayBookItem,
 } from './ledger';
+import {
+  ProfitAndLossReport,
+  BalanceSheetReport,
+  CashFlowStatement,
+  BillWiseProfitItem,
+  StockSummaryItem,
+  ItemStockDetailLedger,
+  PartyStatement,
+  PartyAgingReport,
+  DashboardMetrics,
+  GSTR1Report,
+  GSTR2Report,
+  GSTR3BSummary,
+  EWayBillPayload,
+  EInvoicePayload,
+} from './reports';
 
 export interface ElectronAPI {
   // Company IPC
@@ -182,6 +198,26 @@ export interface ElectronAPI {
   getTrialBalance: (asOfDate?: string) => Promise<{ success: boolean; trialBalance?: TrialBalanceResult; error?: string }>;
   getDayBook: (dateRange?: any) => Promise<{ success: boolean; items?: DayBookItem[]; error?: string }>;
   getAccountLedger: (accountId: number, dateRange?: any) => Promise<{ success: boolean; ledger?: { account: ChartOfAccount; openingBalance: number; lines: any[]; closingBalance: number }; error?: string }>;
+
+  // Reports & Analytics APIs
+  getProfitAndLoss: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: ProfitAndLossReport; error?: string }>;
+  getBalanceSheet: (asOfDate?: string) => Promise<{ success: boolean; data?: BalanceSheetReport; error?: string }>;
+  getCashFlowStatement: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: CashFlowStatement; error?: string }>;
+  getBillWiseProfit: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: BillWiseProfitItem[]; error?: string }>;
+  getStockSummaryReport: (filter?: { startDate?: string; endDate?: string; categoryId?: number }) => Promise<{ success: boolean; data?: StockSummaryItem[]; error?: string }>;
+  getItemStockDetailLedger: (payload: { itemId: number; startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: ItemStockDetailLedger; error?: string }>;
+  getPartyStatement: (payload: { partyId: number; startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: PartyStatement; error?: string }>;
+  getPartyAgingReport: (payload: { type: 'RECEIVABLE' | 'PAYABLE'; asOfDate?: string }) => Promise<{ success: boolean; data?: PartyAgingReport; error?: string }>;
+  getDashboardMetrics: () => Promise<{ success: boolean; data?: DashboardMetrics; error?: string }>;
+
+  // Statutory GST Compliance APIs
+  getGSTR1Report: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: GSTR1Report; error?: string }>;
+  getGSTR2Report: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: GSTR2Report; error?: string }>;
+  getGSTR3BSummary: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: GSTR3BSummary; error?: string }>;
+  generateEWayBillJson: (txnId: number) => Promise<{ success: boolean; data?: EWayBillPayload; error?: string }>;
+  generateEInvoicePayload: (txnId: number) => Promise<{ success: boolean; data?: EInvoicePayload; error?: string }>;
+  updateEWayBill: (payload: { txnId: number; details: any }) => Promise<{ success: boolean; error?: string }>;
+  updateEInvoice: (payload: { txnId: number; details: any }) => Promise<{ success: boolean; error?: string }>;
 }
 
 declare global {

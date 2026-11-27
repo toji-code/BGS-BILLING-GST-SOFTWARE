@@ -1,0 +1,177 @@
+import { ipcMain } from 'electron';
+import { SQLiteConnection } from '../db/connection';
+import { ReportsRepository } from '../db/repositories/reports.repo';
+import { GstComplianceRepository } from '../db/repositories/gst-compliance.repo';
+
+export function registerReportsIPC(db?: SQLiteConnection): void {
+  const reportsRepo = new ReportsRepository(db);
+  const gstRepo = new GstComplianceRepository(db);
+
+  // -------------------------------------------------------------
+  // FINANCIAL STATEMENTS & INVENTORY/PARTY ANALYTICS
+  // -------------------------------------------------------------
+
+  ipcMain.handle('reports:getProfitAndLoss', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getProfitAndLoss(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getProfitAndLoss error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getBalanceSheet', async (_event, asOfDate?: string) => {
+    try {
+      const data = reportsRepo.getBalanceSheet(asOfDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getBalanceSheet error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getCashFlowStatement', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getCashFlowStatement(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getCashFlowStatement error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getBillWiseProfit', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getBillWiseProfit(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getBillWiseProfit error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getStockSummary', async (_event, filter?: { startDate?: string; endDate?: string; categoryId?: number }) => {
+    try {
+      const data = reportsRepo.getStockSummaryReport(filter?.startDate, filter?.endDate, filter?.categoryId);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getStockSummary error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getItemStockDetailLedger', async (_event, payload: { itemId: number; startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getItemStockDetailLedger(payload.itemId, payload.startDate, payload.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getItemStockDetailLedger error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getPartyStatement', async (_event, payload: { partyId: number; startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getPartyStatement(payload.partyId, payload.startDate, payload.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getPartyStatement error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getPartyAging', async (_event, payload: { type: 'RECEIVABLE' | 'PAYABLE'; asOfDate?: string }) => {
+    try {
+      const data = reportsRepo.getPartyAgingReport(payload.type, payload.asOfDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getPartyAging error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('reports:getDashboardMetrics', async () => {
+    try {
+      const data = reportsRepo.getDashboardMetrics();
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getDashboardMetrics error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  // -------------------------------------------------------------
+  // STATUTORY GST COMPLIANCE & NIC PAYLOADS
+  // -------------------------------------------------------------
+
+  ipcMain.handle('gst:getGSTR1', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = gstRepo.getGSTR1Report(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] gst:getGSTR1 error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:getGSTR2', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = gstRepo.getGSTR2Report(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] gst:getGSTR2 error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:getGSTR3B', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = gstRepo.getGSTR3BSummary(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] gst:getGSTR3B error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:generateEWayBillJson', async (_event, txnId: number) => {
+    try {
+      const data = gstRepo.generateEWayBillJson(txnId);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] gst:generateEWayBillJson error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:generateEInvoicePayload', async (_event, txnId: number) => {
+    try {
+      const data = gstRepo.generateEInvoiceIrnPayload(txnId);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] gst:generateEInvoicePayload error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:updateEWayBill', async (_event, payload: { txnId: number; details: any }) => {
+    try {
+      const result = gstRepo.updateEWayBillDetails(payload.txnId, payload.details);
+      return { ...result };
+    } catch (err: any) {
+      console.error('[IPC] gst:updateEWayBill error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('gst:updateEInvoice', async (_event, payload: { txnId: number; details: any }) => {
+    try {
+      const result = gstRepo.updateEInvoiceDetails(payload.txnId, payload.details);
+      return { ...result };
+    } catch (err: any) {
+      console.error('[IPC] gst:updateEInvoice error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+}
