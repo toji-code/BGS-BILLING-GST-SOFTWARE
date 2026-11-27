@@ -43,6 +43,33 @@ import {
   ExecuteProductionInput,
   ManufacturingOrder,
 } from './manufacturing';
+import {
+  BankAccount,
+  CreateBankAccountInput,
+  UpdateBankAccountInput,
+  CashRegisterSummary,
+  CashAdjustment,
+  AdjustCashInput,
+  BankTransferInput,
+  ChequeRecord,
+  UpdateChequeStatusInput,
+} from './banking';
+import {
+  UnpaidInvoice,
+  CreatePaymentInput,
+  PaymentTransaction,
+  CreateExpenseInput,
+  ExpenseTransaction,
+  ExpenseCategory,
+} from './payment';
+import {
+  ChartOfAccount,
+  CreateAccountInput,
+  CreateJournalEntryInput,
+  JournalEntry,
+  TrialBalanceResult,
+  DayBookItem,
+} from './ledger';
 
 export interface ElectronAPI {
   // Company IPC
@@ -127,6 +154,34 @@ export interface ElectronAPI {
   deleteBOM: (id: number) => Promise<{ success: boolean; error?: string }>;
   executeProduction: (data: ExecuteProductionInput) => Promise<{ success: boolean; order?: ManufacturingOrder; error?: string }>;
   listManufacturingOrders: () => Promise<ManufacturingOrder[]>;
+
+  // Banking & Cash APIs
+  listBankAccounts: () => Promise<{ success: boolean; accounts?: BankAccount[]; error?: string }>;
+  createBankAccount: (data: CreateBankAccountInput) => Promise<{ success: boolean; account?: BankAccount; error?: string }>;
+  updateBankAccount: (id: number, data: UpdateBankAccountInput) => Promise<{ success: boolean; account?: BankAccount; error?: string }>;
+  getCashRegisterSummary: () => Promise<{ success: boolean; summary?: CashRegisterSummary; error?: string }>;
+  adjustCash: (data: AdjustCashInput) => Promise<{ success: boolean; adjustment?: CashAdjustment; error?: string }>;
+  transferBankToBank: (data: BankTransferInput) => Promise<{ success: boolean; txn_id?: number; ref_number?: string; error?: string }>;
+  listCheques: (filter?: any) => Promise<{ success: boolean; cheques?: ChequeRecord[]; error?: string }>;
+  updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<{ success: boolean; error?: string }>;
+
+  // Payment & Settlement APIs
+  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') => Promise<{ success: boolean; invoices?: UnpaidInvoice[]; error?: string }>;
+  recordPayment: (data: CreatePaymentInput) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
+  deletePayment: (txnId: number) => Promise<{ success: boolean; error?: string }>;
+  listPayments: (filter?: any) => Promise<{ success: boolean; payments?: PaymentTransaction[]; error?: string }>;
+  recordExpense: (data: CreateExpenseInput) => Promise<{ success: boolean; expense?: ExpenseTransaction; error?: string }>;
+  listExpenses: (filter?: any) => Promise<{ success: boolean; expenses?: ExpenseTransaction[]; error?: string }>;
+  listExpenseCategories: () => Promise<{ success: boolean; categories?: ExpenseCategory[]; error?: string }>;
+  createExpenseCategory: (name: string, description?: string) => Promise<{ success: boolean; category?: ExpenseCategory; error?: string }>;
+
+  // Ledger & Accounting APIs
+  listChartOfAccounts: () => Promise<{ success: boolean; accounts?: ChartOfAccount[]; error?: string }>;
+  createAccount: (data: CreateAccountInput) => Promise<{ success: boolean; account?: ChartOfAccount; error?: string }>;
+  createManualJournalEntry: (data: CreateJournalEntryInput) => Promise<{ success: boolean; entry?: JournalEntry; error?: string }>;
+  getTrialBalance: (asOfDate?: string) => Promise<{ success: boolean; trialBalance?: TrialBalanceResult; error?: string }>;
+  getDayBook: (dateRange?: any) => Promise<{ success: boolean; items?: DayBookItem[]; error?: string }>;
+  getAccountLedger: (accountId: number, dateRange?: any) => Promise<{ success: boolean; ledger?: { account: ChartOfAccount; openingBalance: number; lines: any[]; closingBalance: number }; error?: string }>;
 }
 
 declare global {

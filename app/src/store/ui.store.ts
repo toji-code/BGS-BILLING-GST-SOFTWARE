@@ -12,6 +12,7 @@ export type AppRoute =
   | 'batch-serial'
   | 'manufacturing'
   | 'banking'
+  | 'accounting'
   | 'reports'
   | 'settings';
 

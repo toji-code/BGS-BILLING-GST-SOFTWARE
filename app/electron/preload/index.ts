@@ -86,4 +86,35 @@ contextBridge.exposeInMainWorld('api', {
   deleteBOM: (id: number) => ipcRenderer.invoke('manufacturing:deleteBOM', id),
   executeProduction: (data: any) => ipcRenderer.invoke('manufacturing:executeProduction', data),
   listManufacturingOrders: () => ipcRenderer.invoke('manufacturing:listOrders'),
+
+  // Banking & Cash APIs
+  listBankAccounts: () => ipcRenderer.invoke('banking:list-accounts'),
+  createBankAccount: (data: any) => ipcRenderer.invoke('banking:create-account', data),
+  updateBankAccount: (id: number, data: any) => ipcRenderer.invoke('banking:update-account', id, data),
+  getCashRegisterSummary: () => ipcRenderer.invoke('banking:get-cash-summary'),
+  adjustCash: (data: any) => ipcRenderer.invoke('banking:adjust-cash', data),
+  transferBankToBank: (data: any) => ipcRenderer.invoke('banking:transfer', data),
+  listCheques: (filter?: any) => ipcRenderer.invoke('banking:list-cheques', filter),
+  updateChequeStatus: (data: any) => ipcRenderer.invoke('banking:update-cheque-status', data),
+
+  // Payment & Settlement APIs
+  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') =>
+    ipcRenderer.invoke('payment:get-unpaid-invoices', partyId, direction),
+  recordPayment: (data: any) => ipcRenderer.invoke('payment:record', data),
+  deletePayment: (txnId: number) => ipcRenderer.invoke('payment:delete', txnId),
+  listPayments: (filter?: any) => ipcRenderer.invoke('payment:list', filter),
+  recordExpense: (data: any) => ipcRenderer.invoke('payment:record-expense', data),
+  listExpenses: (filter?: any) => ipcRenderer.invoke('payment:list-expenses', filter),
+  listExpenseCategories: () => ipcRenderer.invoke('payment:list-expense-categories'),
+  createExpenseCategory: (name: string, description?: string) =>
+    ipcRenderer.invoke('payment:create-expense-category', name, description),
+
+  // Ledger & Accounting APIs
+  listChartOfAccounts: () => ipcRenderer.invoke('ledger:list-accounts'),
+  createAccount: (data: any) => ipcRenderer.invoke('ledger:create-account', data),
+  createManualJournalEntry: (data: any) => ipcRenderer.invoke('ledger:create-journal', data),
+  getTrialBalance: (asOfDate?: string) => ipcRenderer.invoke('ledger:get-trial-balance', asOfDate),
+  getDayBook: (dateRange?: any) => ipcRenderer.invoke('ledger:get-day-book', dateRange),
+  getAccountLedger: (accountId: number, dateRange?: any) =>
+    ipcRenderer.invoke('ledger:get-account-ledger', accountId, dateRange),
 });

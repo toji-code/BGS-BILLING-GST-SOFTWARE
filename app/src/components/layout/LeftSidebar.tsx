@@ -10,6 +10,7 @@ import {
   Boxes,
   Factory,
   Landmark,
+  BookOpen,
   FileBarChart2,
   Settings,
   ChevronLeft,
@@ -37,6 +38,7 @@ const navItems: NavItem[] = [
   { route: 'batch-serial', label: 'Batch / Serial', icon: Boxes },
   { route: 'manufacturing', label: 'Manufacturing', icon: Factory },
   { route: 'banking', label: 'Cash & Bank', icon: Landmark },
+  { route: 'accounting', label: 'Accounting & Ledger', icon: BookOpen },
   { route: 'reports', label: 'Reports (51)', icon: FileBarChart2 },
   { route: 'settings', label: 'Settings', icon: Settings },
 ];

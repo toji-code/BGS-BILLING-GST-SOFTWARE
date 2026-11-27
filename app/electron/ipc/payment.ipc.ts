@@ -1,0 +1,87 @@
+import { ipcMain } from 'electron';
+import { PaymentRepository } from '../db/repositories/payment.repo';
+import { CreatePaymentInput, CreateExpenseInput } from '../../src/types/payment';
+
+export function registerPaymentIPC(): void {
+  const paymentRepo = new PaymentRepository();
+
+  ipcMain.handle('payment:get-unpaid-invoices', async (_event, partyId: number, direction: 'SALE' | 'PURCHASE') => {
+    try {
+      const invoices = paymentRepo.getUnpaidInvoicesForParty(partyId, direction);
+      return { success: true, invoices };
+    } catch (err: any) {
+      console.error('[IPC] payment:get-unpaid-invoices error:', err);
+      return { success: false, error: err.message || 'Failed to get unpaid invoices' };
+    }
+  });
+
+  ipcMain.handle('payment:record', async (_event, input: CreatePaymentInput) => {
+    try {
+      const transaction = paymentRepo.recordPayment(input);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] payment:record error:', err);
+      return { success: false, error: err.message || 'Failed to record payment' };
+    }
+  });
+
+  ipcMain.handle('payment:delete', async (_event, txnId: number) => {
+    try {
+      const ok = paymentRepo.deletePayment(txnId);
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] payment:delete error:', err);
+      return { success: false, error: err.message || 'Failed to delete payment' };
+    }
+  });
+
+  ipcMain.handle('payment:list', async (_event, filter?: any) => {
+    try {
+      const payments = paymentRepo.listPayments(filter);
+      return { success: true, payments };
+    } catch (err: any) {
+      console.error('[IPC] payment:list error:', err);
+      return { success: false, error: err.message || 'Failed to list payments' };
+    }
+  });
+
+  ipcMain.handle('payment:record-expense', async (_event, input: CreateExpenseInput) => {
+    try {
+      const expense = paymentRepo.recordExpense(input);
+      return { success: true, expense };
+    } catch (err: any) {
+      console.error('[IPC] payment:record-expense error:', err);
+      return { success: false, error: err.message || 'Failed to record expense' };
+    }
+  });
+
+  ipcMain.handle('payment:list-expenses', async (_event, filter?: any) => {
+    try {
+      const expenses = paymentRepo.listExpenses(filter);
+      return { success: true, expenses };
+    } catch (err: any) {
+      console.error('[IPC] payment:list-expenses error:', err);
+      return { success: false, error: err.message || 'Failed to list expenses' };
+    }
+  });
+
+  ipcMain.handle('payment:list-expense-categories', async () => {
+    try {
+      const categories = paymentRepo.listExpenseCategories();
+      return { success: true, categories };
+    } catch (err: any) {
+      console.error('[IPC] payment:list-expense-categories error:', err);
+      return { success: false, error: err.message || 'Failed to list expense categories' };
+    }
+  });
+
+  ipcMain.handle('payment:create-expense-category', async (_event, name: string, description?: string) => {
+    try {
+      const category = paymentRepo.createExpenseCategory(name, description);
+      return { success: true, category };
+    } catch (err: any) {
+      console.error('[IPC] payment:create-expense-category error:', err);
+      return { success: false, error: err.message || 'Failed to create expense category' };
+    }
+  });
+}

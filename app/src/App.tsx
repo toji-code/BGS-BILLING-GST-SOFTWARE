@@ -10,6 +10,8 @@ import { PurchasesListView } from './features/purchases/PurchasesListView';
 import { WarehousesView } from './features/inventory/WarehousesView';
 import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerView';
 import { ManufacturingView } from './features/manufacturing/ManufacturingView';
+import { CashBankView } from './features/banking/CashBankView';
+import { AccountingView } from './features/accounting/AccountingView';
 import { useUIStore } from './store/ui.store';
 import { Landmark, FileBarChart2 } from 'lucide-react';
 import { Card, CardContent } from './components/ui/card';
@@ -40,14 +42,9 @@ export const App: React.FC = () => {
       case 'manufacturing':
         return <ManufacturingView />;
       case 'banking':
-        return (
-          <PlaceholderView
-            icon={Landmark}
-            title="Cash & Banking Ledger"
-            phase="Phase 5: Banking, Cash & Payment Settlement"
-            description="Payment-in/out vouchers, bill-by-bill FIFO allocation, bank-to-bank transfers, cheque clearing, and dynamic UPI QR codes."
-          />
-        );
+        return <CashBankView />;
+      case 'accounting':
+        return <AccountingView />;
       case 'reports':
         return (
           <PlaceholderView

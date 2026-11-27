@@ -89,6 +89,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 004_purchases_inventory_bom is already applied.');
     }
+
+    // 6. Check if 005_banking_settlement_ledger is applied
+    const applied005 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('005_banking_settlement_ledger');
+
+    if (!applied005) {
+      console.log('[Migration] Applying 005_banking_settlement_ledger.sql...');
+      this.applyBankingSettlementLedger();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('005_banking_settlement_ledger');
+      console.log('[Migration] 005_banking_settlement_ledger applied successfully.');
+    } else {
+      console.log('[Migration] 005_banking_settlement_ledger is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -218,6 +234,62 @@ export class MigrationRunner {
       // Ensure lineitem batch & serial fields in kb_lineitems
       this.ensureColumn('kb_lineitems', 'lineitem_batch_number', "VARCHAR(64) DEFAULT ''");
       this.ensureColumn('kb_lineitems', 'lineitem_serial_number', "VARCHAR(256) DEFAULT ''");
+    });
+  }
+
+  private applyBankingSettlementLedger(): void {
+    const possiblePaths = [
+      path.join(__dirname, '005_banking_settlement_ledger.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/005_banking_settlement_ledger.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/005_banking_settlement_ledger.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/005_banking_settlement_ledger.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/005_banking_settlement_ledger.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 005_banking_settlement_ledger.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.db.exec(sqlContent);
+
+      // Ensure bank accounts columns
+      this.ensureColumn('kb_bank_accounts', 'account_name', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('kb_bank_accounts', 'upi_id', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('kb_bank_accounts', 'is_default', 'INTEGER DEFAULT 0');
+
+      // Populate account_name from account_display_name if empty
+      this.db.exec(`
+        UPDATE kb_bank_accounts 
+        SET account_name = account_display_name 
+        WHERE (account_name IS NULL OR account_name = '') AND account_display_name IS NOT NULL;
+      `);
+
+      // Ensure transaction bank, payment mode, and expense columns
+      this.ensureColumn('kb_transactions', 'bank_account_id', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_transactions', 'cheque_number', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'cheque_date', "VARCHAR(32) DEFAULT ''");
+      this.ensureColumn('kb_transactions', 'expense_category_id', 'INTEGER DEFAULT NULL');
+
+      // Ensure linked transaction fields for bill-by-bill settlement
+      this.ensureColumn('kb_linked_transactions', 'payment_txn_id', 'INTEGER DEFAULT 0');
+      this.ensureColumn('kb_linked_transactions', 'invoice_txn_id', 'INTEGER DEFAULT 0');
+      this.ensureColumn('kb_linked_transactions', 'allocated_amount', 'DOUBLE DEFAULT 0.0');
+
+      // Sync existing links if any
+      this.db.exec(`
+        UPDATE kb_linked_transactions 
+        SET payment_txn_id = source_txn_id, 
+            invoice_txn_id = target_txn_id, 
+            allocated_amount = linked_amount 
+        WHERE payment_txn_id = 0 AND source_txn_id IS NOT NULL;
+      `);
     });
   }
 

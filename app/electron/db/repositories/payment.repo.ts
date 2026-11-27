@@ -1,0 +1,652 @@
+import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import {
+  CreatePaymentInput,
+  CreatePaymentSchema,
+  CreateExpenseInput,
+  CreateExpenseSchema,
+  PaymentTransaction,
+  ExpenseTransaction,
+  ExpenseCategory,
+  UnpaidInvoice,
+} from '../../../src/types/payment';
+import {
+  TXN_TYPE_PAYMENT_IN,
+  TXN_TYPE_PAYMENT_OUT,
+  TXN_TYPE_EXPENSE,
+  TXN_TYPE_SALE_INVOICE,
+  TXN_TYPE_POS_SALE,
+  TXN_TYPE_PURCHASE_BILL,
+  TXN_STATUS_PAID,
+  TXN_STATUS_PARTIAL,
+  TXN_STATUS_UNPAID,
+  TXN_STATUS_CANCELLED,
+} from '../../../src/types/transaction';
+import { CHEQUE_STATUS_PENDING } from '../../../src/types/banking';
+
+export class PaymentRepository {
+  private db?: SQLiteConnection;
+
+  constructor(db?: SQLiteConnection) {
+    this.db = db;
+  }
+
+  private getConn(): SQLiteConnection {
+    return this.db || getDatabaseConnection();
+  }
+
+  public getUnpaidInvoicesForParty(partyId: number, direction: 'SALE' | 'PURCHASE'): UnpaidInvoice[] {
+    const conn = this.getConn();
+    const typeFilter =
+      direction === 'SALE'
+        ? `t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE})`
+        : `t.txn_type = ${TXN_TYPE_PURCHASE_BILL}`;
+
+    const query = `
+      SELECT 
+        t.txn_id,
+        t.txn_ref_number_char,
+        t.txn_date,
+        t.txn_due_date,
+        t.txn_type,
+        t.txn_total_amount,
+        t.txn_balance_amount,
+        t.txn_status
+      FROM kb_transactions t
+      WHERE t.txn_name_id = ?
+        AND ${typeFilter}
+        AND t.txn_balance_amount > 0.001
+        AND t.txn_status IN (${TXN_STATUS_UNPAID}, ${TXN_STATUS_PARTIAL})
+      ORDER BY t.txn_date ASC, t.txn_id ASC
+    `;
+
+    const rows = conn.prepare(query).all(partyId) as any[];
+    return rows.map((r) => ({
+      txn_id: r.txn_id,
+      txn_ref_number_char: r.txn_ref_number_char || `TXN-${r.txn_id}`,
+      txn_date: r.txn_date,
+      txn_due_date: r.txn_due_date,
+      txn_type: r.txn_type,
+      txn_total_amount: Number(r.txn_total_amount || 0),
+      txn_balance_amount: Number(r.txn_balance_amount || 0),
+      txn_status: Number(r.txn_status || 1),
+    }));
+  }
+
+  public recordPayment(rawInput: CreatePaymentInput): PaymentTransaction {
+    const input = CreatePaymentSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      // 1. Voucher sequence
+      const prefixType = input.txn_type;
+      let prefixRow = conn
+        .prepare('SELECT prefix_val, sequence_num FROM kb_prefix WHERE voucher_type = ?')
+        .get(prefixType) as any;
+
+      if (!prefixRow) {
+        const defaultPrefix = input.txn_type === TXN_TYPE_PAYMENT_IN ? 'RCPT-' : 'PAY-';
+        conn
+          .prepare('INSERT INTO kb_prefix (voucher_type, prefix_val, sequence_num) VALUES (?, ?, 1)')
+          .run(prefixType, defaultPrefix);
+        prefixRow = { prefix_val: defaultPrefix, sequence_num: 1 };
+      }
+
+      const refNumber = `${prefixRow.prefix_val}${String(prefixRow.sequence_num || 1).padStart(4, '0')}`;
+      conn
+        .prepare('UPDATE kb_prefix SET sequence_num = sequence_num + 1 WHERE voucher_type = ?')
+        .run(prefixType);
+
+      // 2. Insert payment into kb_transactions
+      const desc =
+        input.notes ||
+        (input.txn_type === TXN_TYPE_PAYMENT_IN
+          ? `Receipt ${refNumber} via ${input.payment_mode}`
+          : `Payment ${refNumber} via ${input.payment_mode}`);
+
+      const bankAccountId = input.bank_account_id || 1;
+      const insTxn = conn
+        .prepare(`
+          INSERT INTO kb_transactions (
+            txn_type, txn_name_id, txn_date, txn_cash_amount, txn_total_amount,
+            txn_balance_amount, txn_ref_number_char, txn_status, bank_account_id,
+            cheque_number, cheque_date, txn_description, txn_firm_id
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1)
+        `)
+        .run(
+          input.txn_type,
+          input.party_id,
+          input.payment_date,
+          input.total_amount,
+          input.total_amount,
+          refNumber,
+          TXN_STATUS_PAID,
+          bankAccountId,
+          input.cheque_number || '',
+          input.cheque_date || '',
+          desc
+        );
+
+      const paymentTxnId = Number(insTxn.lastInsertRowid);
+
+      // 3. Bill-by-Bill Allocation
+      let allocationsToProcess: Array<{ invoice_txn_id: number; allocated_amount: number }> = [];
+
+      if (input.allocations && input.allocations.length > 0 && !input.auto_allocate_fifo) {
+        allocationsToProcess = input.allocations;
+      } else if (input.auto_allocate_fifo) {
+        const direction = input.txn_type === TXN_TYPE_PAYMENT_IN ? 'SALE' : 'PURCHASE';
+        const openInvoices = this.getUnpaidInvoicesForParty(input.party_id, direction);
+
+        let remaining = input.total_amount;
+        for (const inv of openInvoices) {
+          if (remaining <= 0.001) break;
+          const alloc = Math.min(remaining, inv.txn_balance_amount);
+          allocationsToProcess.push({
+            invoice_txn_id: inv.txn_id,
+            allocated_amount: alloc,
+          });
+          remaining -= alloc;
+        }
+      }
+
+      // Execute allocations
+      const allocatedSummary: Array<{ invoice_txn_id: number; invoice_ref: string; allocated_amount: number }> = [];
+      for (const alloc of allocationsToProcess) {
+        if (alloc.allocated_amount <= 0) continue;
+
+        const inv = conn
+          .prepare(`
+            SELECT txn_id, txn_ref_number_char, txn_balance_amount, txn_cash_amount, txn_total_amount
+            FROM kb_transactions WHERE txn_id = ?
+          `)
+          .get(alloc.invoice_txn_id) as any;
+
+        if (inv) {
+          const currentBal = Number(inv.txn_balance_amount || 0);
+          const currentPaid = Number(inv.txn_cash_amount || 0);
+          const totalAmt = Number(inv.txn_total_amount || 0);
+
+          const newBal = Math.max(0, currentBal - alloc.allocated_amount);
+          const newPaid = currentPaid + alloc.allocated_amount;
+          const newStatus = newBal <= 0.001 ? TXN_STATUS_PAID : TXN_STATUS_PARTIAL;
+
+          conn
+            .prepare(`
+              UPDATE kb_transactions 
+              SET txn_balance_amount = ?, txn_cash_amount = ?, txn_status = ? 
+              WHERE txn_id = ?
+            `)
+            .run(newBal, newPaid, newStatus, inv.txn_id);
+
+          conn
+            .prepare(`
+              INSERT INTO kb_linked_transactions (
+                source_txn_id, target_txn_id, linked_amount, 
+                payment_txn_id, invoice_txn_id, allocated_amount
+              ) VALUES (?, ?, ?, ?, ?, ?)
+            `)
+            .run(paymentTxnId, inv.txn_id, alloc.allocated_amount, paymentTxnId, inv.txn_id, alloc.allocated_amount);
+
+          allocatedSummary.push({
+            invoice_txn_id: inv.txn_id,
+            invoice_ref: inv.txn_ref_number_char || `INV-${inv.txn_id}`,
+            allocated_amount: alloc.allocated_amount,
+          });
+        }
+      }
+
+      // 4. Update Party Balance (kb_names.amount)
+      // Convention: + = Customer Receivable, - = Supplier Payable
+      if (input.txn_type === TXN_TYPE_PAYMENT_IN) {
+        // Customer paid -> reduces receivable
+        conn.prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?').run(input.total_amount, input.party_id);
+      } else {
+        // We paid supplier -> reduces payable (amount moves closer to 0)
+        conn.prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?').run(input.total_amount, input.party_id);
+      }
+
+      // 5. Account or Cheque Register Update
+      if (input.payment_mode === 'CHEQUE') {
+        conn
+          .prepare(`
+            INSERT INTO kb_cheque_register (
+              txn_id, party_id, cheque_number, cheque_date, bank_name,
+              direction, amount, status, target_bank_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            paymentTxnId,
+            input.party_id,
+            input.cheque_number || 'CHQ-UNKNOWN',
+            input.cheque_date || input.payment_date,
+            input.cheque_bank_name || '',
+            input.txn_type === TXN_TYPE_PAYMENT_IN ? 'INWARD' : 'OUTWARD',
+            input.total_amount,
+            CHEQUE_STATUS_PENDING,
+            bankAccountId
+          );
+      } else {
+        // Cash, Bank Transfer, or UPI -> Adjust bank account balance immediately
+        if (input.txn_type === TXN_TYPE_PAYMENT_IN) {
+          conn
+            .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?')
+            .run(input.total_amount, bankAccountId);
+        } else {
+          conn
+            .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
+            .run(input.total_amount, bankAccountId);
+        }
+      }
+
+      // 6. Double-Entry Posting
+      const jvRes = conn
+        .prepare(`
+          INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
+          VALUES (?, ?, ?, ?, ?)
+        `)
+        .run(`JV-${refNumber}`, input.payment_date, refNumber, paymentTxnId, desc);
+
+      const jvId = Number(jvRes.lastInsertRowid);
+      const bankOrCashAccountId = bankAccountId === 1 ? 1 : 2; // 1010 Cash or 1020 Bank
+
+      if (input.txn_type === TXN_TYPE_PAYMENT_IN) {
+        // Debit Cash/Bank, Credit Accounts Receivable (1030)
+        conn
+          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
+          .run(jvId, bankOrCashAccountId, input.total_amount, `Received in ${input.payment_mode}`);
+        conn
+          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
+          .run(jvId, 3, input.total_amount, 'Settled Accounts Receivable');
+      } else {
+        // Debit Accounts Payable (2010), Credit Cash/Bank
+        conn
+          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
+          .run(jvId, 6, input.total_amount, 'Settled Accounts Payable');
+        conn
+          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
+          .run(jvId, bankOrCashAccountId, input.total_amount, `Paid via ${input.payment_mode}`);
+      }
+
+      // Fetch party info for return
+      const party = conn.prepare('SELECT full_name, phone_number FROM kb_names WHERE name_id = ?').get(input.party_id) as any;
+      const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
+
+      return {
+        txn_id: paymentTxnId,
+        txn_ref_number_char: refNumber,
+        txn_type: input.txn_type,
+        txn_date: input.payment_date,
+        party_id: input.party_id,
+        party_name: party?.full_name || 'Party',
+        party_phone: party?.phone_number || '',
+        total_amount: input.total_amount,
+        payment_mode: input.payment_mode,
+        bank_account_id: bankAccountId,
+        bank_account_name: bank?.account_name || 'Cash-in-Hand',
+        cheque_number: input.cheque_number,
+        cheque_date: input.cheque_date,
+        reference_number: input.reference_number,
+        notes: input.notes,
+        allocated_invoices: allocatedSummary,
+      };
+    });
+  }
+
+  public deletePayment(txnId: number): boolean {
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const p = conn
+        .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_type IN (?, ?)')
+        .get(txnId, TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT) as any;
+      if (!p || p.txn_status === TXN_STATUS_CANCELLED) {
+        return false;
+      }
+
+      const totalAmt = Number(p.txn_total_amount || p.txn_cash_amount || 0);
+      const partyId = p.txn_name_id;
+      const bankAccountId = p.bank_account_id || 1;
+
+      // 1. Rollback linked invoices
+      const links = conn
+        .prepare('SELECT invoice_txn_id, allocated_amount FROM kb_linked_transactions WHERE payment_txn_id = ?')
+        .all(txnId) as any[];
+
+      for (const l of links) {
+        const inv = conn
+          .prepare('SELECT txn_balance_amount, txn_cash_amount, txn_total_amount FROM kb_transactions WHERE txn_id = ?')
+          .get(l.invoice_txn_id) as any;
+
+        if (inv) {
+          const restoredBal = Number(inv.txn_balance_amount || 0) + Number(l.allocated_amount || 0);
+          const restoredPaid = Math.max(0, Number(inv.txn_cash_amount || 0) - Number(l.allocated_amount || 0));
+          const restoredStatus = restoredBal >= Number(inv.txn_total_amount || 0) ? TXN_STATUS_UNPAID : TXN_STATUS_PARTIAL;
+
+          conn
+            .prepare('UPDATE kb_transactions SET txn_balance_amount = ?, txn_cash_amount = ?, txn_status = ? WHERE txn_id = ?')
+            .run(restoredBal, restoredPaid, restoredStatus, l.invoice_txn_id);
+        }
+      }
+
+      // Delete linked entries
+      conn.prepare('DELETE FROM kb_linked_transactions WHERE payment_txn_id = ?').run(txnId);
+
+      // 2. Rollback party balance
+      if (partyId) {
+        if (p.txn_type === TXN_TYPE_PAYMENT_IN) {
+          // Deleting Payment-In adds receivable back
+          conn.prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?').run(totalAmt, partyId);
+        } else {
+          // Deleting Payment-Out decreases supplier balance back into negative/payable
+          conn.prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?').run(totalAmt, partyId);
+        }
+      }
+
+      // 3. Rollback bank / cash balance (if not an uncleared cheque)
+      const cheque = conn.prepare('SELECT status FROM kb_cheque_register WHERE txn_id = ?').get(txnId) as any;
+      if (!cheque || cheque.status === 3) {
+        // Cleared or direct cash/bank
+        if (p.txn_type === TXN_TYPE_PAYMENT_IN) {
+          conn.prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?').run(totalAmt, bankAccountId);
+        } else {
+          conn.prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?').run(totalAmt, bankAccountId);
+        }
+      }
+
+      // Delete cheque record if any
+      conn.prepare('DELETE FROM kb_cheque_register WHERE txn_id = ?').run(txnId);
+
+      // 4. Delete journal entries
+      const jv = conn.prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?').get(txnId) as any;
+      if (jv) {
+        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jv.entry_id);
+        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jv.entry_id);
+      }
+
+      // 5. Mark payment transaction as cancelled
+      conn.prepare('UPDATE kb_transactions SET txn_status = ?, txn_description = txn_description || " [CANCELLED]" WHERE txn_id = ?').run(TXN_STATUS_CANCELLED, txnId);
+
+      return true;
+    });
+  }
+
+  public recordExpense(rawInput: CreateExpenseInput): ExpenseTransaction {
+    const input = CreateExpenseSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      // 1. Voucher sequence for EXP-
+      let prefixRow = conn
+        .prepare('SELECT prefix_val, sequence_num FROM kb_prefix WHERE voucher_type = 7')
+        .get() as any;
+
+      if (!prefixRow) {
+        conn.prepare('INSERT INTO kb_prefix (voucher_type, prefix_val, sequence_num) VALUES (7, ?, 1)').run('EXP-');
+        prefixRow = { prefix_val: 'EXP-', sequence_num: 1 };
+      }
+
+      const refNumber = `${prefixRow.prefix_val}${String(prefixRow.sequence_num || 1).padStart(4, '0')}`;
+      conn.prepare('UPDATE kb_prefix SET sequence_num = sequence_num + 1 WHERE voucher_type = 7').run();
+
+      // 2. Tax calculations if applicable
+      const taxRate = input.tax_rate || 0;
+      let taxableAmount = input.amount;
+      let taxAmount = 0;
+
+      if (taxRate > 0) {
+        if (input.is_tax_inclusive) {
+          taxableAmount = Math.round((input.amount / (1 + taxRate / 100)) * 100) / 100;
+          taxAmount = Math.round((input.amount - taxableAmount) * 100) / 100;
+        } else {
+          taxableAmount = input.amount;
+          taxAmount = Math.round(input.amount * (taxRate / 100) * 100) / 100;
+        }
+      }
+
+      const totalExpenseAmount = taxableAmount + taxAmount;
+      const bankAccountId = input.bank_account_id || 1;
+
+      // 3. Insert into kb_transactions
+      const desc = input.notes || `Expense ${refNumber} - ${input.vendor_name || 'Direct'}`;
+      const insTxn = conn
+        .prepare(`
+          INSERT INTO kb_transactions (
+            txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
+            txn_ref_number_char, txn_status, bank_account_id, expense_category_id,
+            txn_description, txn_firm_id
+          ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)
+        `)
+        .run(
+          TXN_TYPE_EXPENSE,
+          input.expense_date,
+          totalExpenseAmount,
+          totalExpenseAmount,
+          refNumber,
+          TXN_STATUS_PAID,
+          bankAccountId,
+          input.category_id,
+          desc
+        );
+
+      const txnId = Number(insTxn.lastInsertRowid);
+
+      // 4. Deduct from Cash / Bank
+      conn
+        .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
+        .run(totalExpenseAmount, bankAccountId);
+
+      // 5. Double-Entry Posting
+      const jvRes = conn
+        .prepare(`
+          INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
+          VALUES (?, ?, ?, ?, ?)
+        `)
+        .run(`JV-${refNumber}`, input.expense_date, refNumber, txnId, desc);
+
+      const jvId = Number(jvRes.lastInsertRowid);
+      const bankOrCashAccId = bankAccountId === 1 ? 1 : 2;
+
+      // Debit Operating Expenses (5020 / account_id 13)
+      conn
+        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 13, ?, 0, ?)')
+        .run(jvId, taxableAmount, 'Operating Expense');
+
+      // Debit Input GST Credit (1050 / account_id 5) if tax applied
+      if (taxAmount > 0) {
+        conn
+          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 5, ?, 0, ?)')
+          .run(jvId, taxAmount, 'Input GST on Expense');
+      }
+
+      // Credit Bank / Cash
+      conn
+        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
+        .run(jvId, bankOrCashAccId, totalExpenseAmount, `Payment via ${input.payment_mode}`);
+
+      const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
+      const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
+
+      return {
+        txn_id: txnId,
+        txn_ref_number_char: refNumber,
+        txn_date: input.expense_date,
+        category_id: input.category_id,
+        category_name: cat?.category_name || 'General Expense',
+        amount: totalExpenseAmount,
+        taxable_amount: taxableAmount,
+        tax_amount: taxAmount,
+        tax_rate: taxRate,
+        payment_mode: input.payment_mode,
+        bank_account_id: bankAccountId,
+        bank_account_name: bank?.account_name || 'Cash-in-Hand',
+        vendor_name: input.vendor_name,
+        vendor_gstin: input.vendor_gstin,
+        reference_number: input.reference_number,
+        notes: input.notes,
+      };
+    });
+  }
+
+  public listPayments(filter?: { txn_type?: number; party_id?: number; start_date?: string; end_date?: string }): PaymentTransaction[] {
+    const conn = this.getConn();
+    const where: string[] = [`t.txn_type IN (${TXN_TYPE_PAYMENT_IN}, ${TXN_TYPE_PAYMENT_OUT})`, 't.txn_status != 4'];
+    const params: any[] = [];
+
+    if (filter?.txn_type) {
+      where.push('t.txn_type = ?');
+      params.push(filter.txn_type);
+    }
+    if (filter?.party_id) {
+      where.push('t.txn_name_id = ?');
+      params.push(filter.party_id);
+    }
+    if (filter?.start_date) {
+      where.push('t.txn_date >= ?');
+      params.push(filter.start_date);
+    }
+    if (filter?.end_date) {
+      where.push('t.txn_date <= ?');
+      params.push(filter.end_date);
+    }
+
+    const query = `
+      SELECT 
+        t.txn_id,
+        t.txn_ref_number_char,
+        t.txn_type,
+        t.txn_date,
+        t.txn_name_id as party_id,
+        n.full_name as party_name,
+        n.phone_number as party_phone,
+        t.txn_total_amount as total_amount,
+        t.bank_account_id,
+        b.account_name as bank_account_name,
+        t.cheque_number,
+        t.cheque_date,
+        t.txn_description as notes
+      FROM kb_transactions t
+      LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+      LEFT JOIN kb_bank_accounts b ON t.bank_account_id = b.account_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY t.txn_date DESC, t.txn_id DESC
+    `;
+
+    const rows = conn.prepare(query).all(...params) as any[];
+    return rows.map((r) => {
+      // Find allocated invoices
+      const links = conn
+        .prepare(`
+          SELECT l.invoice_txn_id, l.allocated_amount, inv.txn_ref_number_char as invoice_ref
+          FROM kb_linked_transactions l
+          LEFT JOIN kb_transactions inv ON l.invoice_txn_id = inv.txn_id
+          WHERE l.payment_txn_id = ?
+        `)
+        .all(r.txn_id) as any[];
+
+      return {
+        txn_id: r.txn_id,
+        txn_ref_number_char: r.txn_ref_number_char || `TXN-${r.txn_id}`,
+        txn_type: r.txn_type,
+        txn_date: r.txn_date,
+        party_id: r.party_id,
+        party_name: r.party_name || 'Party',
+        party_phone: r.party_phone || '',
+        total_amount: Number(r.total_amount || 0),
+        payment_mode: r.cheque_number ? 'CHEQUE' : r.bank_account_id === 1 ? 'CASH' : 'BANK',
+        bank_account_id: r.bank_account_id || 1,
+        bank_account_name: r.bank_account_name || 'Cash-in-Hand',
+        cheque_number: r.cheque_number,
+        cheque_date: r.cheque_date,
+        notes: r.notes || '',
+        allocated_invoices: links.map((l) => ({
+          invoice_txn_id: l.invoice_txn_id,
+          invoice_ref: l.invoice_ref || `INV-${l.invoice_txn_id}`,
+          allocated_amount: Number(l.allocated_amount || 0),
+        })),
+      };
+    });
+  }
+
+  public listExpenses(filter?: { category_id?: number; start_date?: string; end_date?: string }): ExpenseTransaction[] {
+    const conn = this.getConn();
+    const where: string[] = [`t.txn_type = ${TXN_TYPE_EXPENSE}`, 't.txn_status != 4'];
+    const params: any[] = [];
+
+    if (filter?.category_id) {
+      where.push('t.expense_category_id = ?');
+      params.push(filter.category_id);
+    }
+    if (filter?.start_date) {
+      where.push('t.txn_date >= ?');
+      params.push(filter.start_date);
+    }
+    if (filter?.end_date) {
+      where.push('t.txn_date <= ?');
+      params.push(filter.end_date);
+    }
+
+    const query = `
+      SELECT 
+        t.txn_id,
+        t.txn_ref_number_char,
+        t.txn_date,
+        t.expense_category_id as category_id,
+        c.category_name,
+        t.txn_total_amount as amount,
+        t.bank_account_id,
+        b.account_name as bank_account_name,
+        t.txn_description as notes
+      FROM kb_transactions t
+      LEFT JOIN kb_expense_categories c ON t.expense_category_id = c.category_id
+      LEFT JOIN kb_bank_accounts b ON t.bank_account_id = b.account_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY t.txn_date DESC, t.txn_id DESC
+    `;
+
+    const rows = conn.prepare(query).all(...params) as any[];
+    return rows.map((r) => ({
+      txn_id: r.txn_id,
+      txn_ref_number_char: r.txn_ref_number_char || `EXP-${r.txn_id}`,
+      txn_date: r.txn_date,
+      category_id: r.category_id || 1,
+      category_name: r.category_name || 'General Expense',
+      amount: Number(r.amount || 0),
+      taxable_amount: Number(r.amount || 0),
+      tax_amount: 0,
+      tax_rate: 0,
+      payment_mode: r.bank_account_id === 1 ? 'CASH' : 'BANK',
+      bank_account_id: r.bank_account_id || 1,
+      bank_account_name: r.bank_account_name || 'Cash-in-Hand',
+      notes: r.notes || '',
+    }));
+  }
+
+  public listExpenseCategories(): ExpenseCategory[] {
+    const conn = this.getConn();
+    const rows = conn
+      .prepare('SELECT category_id, category_name, description, is_active FROM kb_expense_categories WHERE is_active = 1 ORDER BY category_name ASC')
+      .all() as any[];
+
+    return rows.map((r) => ({
+      category_id: r.category_id,
+      category_name: r.category_name,
+      description: r.description || '',
+      is_active: Number(r.is_active || 1),
+    }));
+  }
+
+  public createExpenseCategory(categoryName: string, description?: string): ExpenseCategory {
+    const conn = this.getConn();
+    const res = conn
+      .prepare('INSERT INTO kb_expense_categories (category_name, description, is_active) VALUES (?, ?, 1)')
+      .run(categoryName.trim(), description || '');
+
+    const id = Number(res.lastInsertRowid);
+    return {
+      category_id: id,
+      category_name: categoryName.trim(),
+      description: description || '',
+      is_active: 1,
+    };
+  }
+}
