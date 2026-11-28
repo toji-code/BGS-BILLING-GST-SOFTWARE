@@ -44,8 +44,9 @@ export class SalesRepository {
       .get(txnType) as any;
 
     if (!prefixRow) {
-      let defaultPrefix = 'INV-';
-      if (txnType === TXN_TYPE_ESTIMATE) defaultPrefix = 'EST-';
+      let defaultPrefix = '';
+      if (txnType === TXN_TYPE_SALE_INVOICE) defaultPrefix = '';
+      else if (txnType === TXN_TYPE_ESTIMATE) defaultPrefix = 'EST-';
       else if (txnType === TXN_TYPE_SALE_ORDER) defaultPrefix = 'SO-';
       else if (txnType === TXN_TYPE_DELIVERY_CHALLAN) defaultPrefix = 'DC-';
       else if (txnType === TXN_TYPE_SALE_RETURN) defaultPrefix = 'CN-';
@@ -58,8 +59,11 @@ export class SalesRepository {
       prefixRow = { prefix_val: defaultPrefix, sequence_num: 1 };
     }
 
-    const refNumber = `${prefixRow.prefix_val}${String(prefixRow.sequence_num).padStart(4, '0')}`;
-    return { refNumber, prefixVal: prefixRow.prefix_val };
+    // Vyapar 5-digit zero-padded sequential auto-increment: 00001, 00002, 00003...
+    const seq = prefixRow.sequence_num || 1;
+    const padded = String(seq).padStart(5, '0');
+    const refNumber = prefixRow.prefix_val ? `${prefixRow.prefix_val}${padded}` : padded;
+    return { refNumber, prefixVal: prefixRow.prefix_val || '' };
   }
 
   private incrementVoucherSequence(txnType: number): void {
@@ -103,8 +107,15 @@ export class SalesRepository {
       });
 
       // 2. Generate Reference Voucher Number
-      const { refNumber } = this.getNextVoucherNumber(input.txn_type);
-      this.incrementVoucherSequence(input.txn_type);
+      let refNumber = (input.txn_ref_number_char || '').trim();
+      if (!refNumber) {
+        const nextVoucher = this.getNextVoucherNumber(input.txn_type);
+        refNumber = nextVoucher.refNumber;
+        this.incrementVoucherSequence(input.txn_type);
+      } else {
+        // If a number was explicitly provided, update sequence so next bill stays sequential
+        this.incrementVoucherSequence(input.txn_type);
+      }
 
       // 3. Insert Header into kb_transactions
       const insertTxnStmt = conn.prepare(`

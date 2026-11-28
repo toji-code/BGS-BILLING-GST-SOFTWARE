@@ -456,8 +456,22 @@ export interface DashboardMetrics {
   totalPurchases: number;
   receivables: number;
   payables: number;
+  partyCountReceivable?: number;
+  partyCountPayable?: number;
   cashInHand: number;
   bankBalances: number;
+  stockValue?: number;
+  openSaleOrdersCount?: number;
+  openSaleOrdersValue?: number;
+  openChallansCount?: number;
+  openChallansValue?: number;
+  salesGrowthPercentage?: number;
+  bankAccountsList?: {
+    account_id: number;
+    account_display_name: string;
+    current_balance: number;
+    bank_name?: string;
+  }[];
   monthlyTrend: {
     month: string;
     sales: number;

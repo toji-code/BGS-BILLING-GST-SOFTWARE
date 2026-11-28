@@ -70,4 +70,13 @@ export function registerPurchaseIPC(): void {
       throw err;
     }
   });
+
+  ipcMain.handle('purchase:checkDuplicateBillNumber', async (_event, supplierId: number, billNumber: string) => {
+    try {
+      return purchaseRepo.checkDuplicateBillNumber(supplierId, billNumber);
+    } catch (err: any) {
+      console.error('[IPC] purchase:checkDuplicateBillNumber error:', err);
+      throw err;
+    }
+  });
 }

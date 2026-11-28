@@ -64,11 +64,49 @@ export class PurchaseRepository {
       .run(txnType);
   }
 
+  public checkDuplicateBillNumber(supplierId: number, billNumber: string): boolean {
+    const conn = this.getConn();
+    const cleanNum = billNumber.trim();
+    if (!cleanNum || !supplierId) return false;
+    const existing = conn
+      .prepare(`
+        SELECT txn_id
+        FROM kb_transactions
+        WHERE txn_type = 2 AND txn_name_id = ? AND txn_status != 4
+          AND (supplier_invoice_number = ? OR txn_ref_number_char = ?)
+        LIMIT 1
+      `)
+      .get(supplierId, cleanNum, cleanNum);
+    return !!existing;
+  }
+
   public createPurchaseTransaction(rawInput: CreatePurchaseTransactionInput): PurchaseTransaction {
     const input = CreatePurchaseTransactionSchema.parse(rawInput);
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      // Validate unique Purchase Bill Number per Supplier
+      if (input.txn_type === TXN_TYPE_PURCHASE_BILL && input.txn_name_id) {
+        const billNumToCheck = (input.supplier_invoice_number || input.txn_ref_number_char || '').trim();
+        if (billNumToCheck) {
+          const existing = conn
+            .prepare(`
+              SELECT txn_id, txn_ref_number_char, supplier_invoice_number
+              FROM kb_transactions
+              WHERE txn_type = ? AND txn_name_id = ? AND txn_status != 4
+                AND (supplier_invoice_number = ? OR txn_ref_number_char = ?)
+              LIMIT 1
+            `)
+            .get(input.txn_type, input.txn_name_id, billNumToCheck, billNumToCheck) as any;
+
+          if (existing) {
+            throw new Error(
+              `Duplicate Bill Number: Supplier already has a Purchase Bill with number "${billNumToCheck}".`
+            );
+          }
+        }
+      }
+
       const companyState = this.getCompanyState();
       const placeOfSupply = input.txn_place_of_supply || input.supplier_state || companyState;
       const isInterState =

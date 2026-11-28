@@ -68,6 +68,7 @@ export type CreateLineItemInput = z.input<typeof LineItemSchema>;
 export const CreateSalesTransactionSchema = z.object({
   txn_type: z.number().default(TXN_TYPE_SALE_INVOICE),
   txn_sub_type: z.number().default(TXN_SUB_TYPE_STANDARD),
+  txn_ref_number_char: z.string().optional(),
   txn_name_id: z.number().nullable().optional(),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),

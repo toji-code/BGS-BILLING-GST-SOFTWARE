@@ -171,6 +171,7 @@ export interface ElectronAPI {
   cancelPurchaseTransaction: (id: number) => Promise<{ success: boolean; error?: string }>;
   getPurchaseStats: () => Promise<PurchaseSummaryStats>;
   getNextPurchaseNumber: (txnType: number) => Promise<{ refNumber: string; prefixVal: string }>;
+  checkDuplicatePurchaseBillNumber: (supplierId: number, billNumber: string) => Promise<{ isDuplicate: boolean; existingTxnId?: number }>;
 
   // Inventory & Warehouse APIs
   listStores: () => Promise<Store[]>;
@@ -286,6 +287,15 @@ export interface ElectronAPI {
   // Native Print Bridge APIs
   listPrinters: () => Promise<{ success: boolean; printers: any[]; error?: string }>;
   printHtml: (htmlContent: string, options?: { silent?: boolean; deviceName?: string; isThermal?: boolean; copies?: number }) => Promise<{ success: boolean; error?: string }>;
+
+  // Google Cloud & Drive Backup APIs
+  getGoogleCloudStatus: () => Promise<{ isConnected: boolean; user?: any; error?: string }>;
+  requestGoogleOtp: (email: string) => Promise<{ success: boolean; message: string; simulatedOtp?: string; error?: string }>;
+  verifyGoogleOtp: (email: string, otp: string) => Promise<{ success: boolean; user?: any; error?: string }>;
+  logoutGoogle: () => Promise<{ success: boolean; error?: string }>;
+  createGoogleCloudBackup: (passphrase?: string) => Promise<{ success: boolean; backup?: any; error?: string }>;
+  listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
+  restoreGoogleCloudBackup: (fileName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
 }
 
 declare global {

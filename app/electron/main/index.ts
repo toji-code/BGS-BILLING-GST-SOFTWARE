@@ -20,6 +20,7 @@ import { registerUserIPC } from '../ipc/user.ipc';
 import { registerSearchIPC } from '../ipc/search.ipc';
 import { registerPrintIPC } from '../ipc/print.ipc';
 import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
+import { registerGoogleIPC } from '../ipc/google.ipc';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -90,6 +91,7 @@ app.whenReady().then(async () => {
   registerSearchIPC();
   registerPrintIPC();
   registerUtilitiesIPC();
+  registerGoogleIPC(companyManager);
 
   await createWindow();
 

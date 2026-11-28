@@ -350,25 +350,23 @@ export const ReportsView: React.FC = () => {
           <p className="text-xs text-muted-foreground mt-0.5">Statutory GST & Financials</p>
         </div>
 
-        {/* Categories & Sub-reports */}
+        {/* Categories & Sub-reports matching Vyapar 9 Categories (Screenshots 175950.png, 180000.png, 180009.png) */}
         <div className="p-3 space-y-4">
-          {/* Group 1: Financial Statements */}
+          {/* Category 1: Transaction Reports */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Financial Statements</span>
+              <FileText className="w-3.5 h-3.5 text-blue-500" />
+              <span>Transaction Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
-                { id: 'pnl', label: 'Profit & Loss (P&L)' },
-                { id: 'balance_sheet', label: 'Balance Sheet' },
-                { id: 'cash_flow', label: 'Cash Flow Statement' },
-                { id: 'bill_wise_profit', label: 'Bill-Wise Profit' },
+                { id: 'bill_wise_profit', label: 'Bill-Wise Profit', cat: 'FINANCIALS' },
+                { id: 'cash_flow', label: 'Cash Flow Statement', cat: 'FINANCIALS' },
               ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setCategory('FINANCIALS');
+                    setCategory(item.cat as ReportCategory);
                     setReport(item.id as ReportType);
                   }}
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
@@ -382,7 +380,36 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Group 2: GST & Statutory */}
+          {/* Category 2: Party Reports */}
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-purple-500" />
+              <span>Party Reports</span>
+            </div>
+            <div className="space-y-0.5">
+              {[
+                { id: 'party_statement', label: 'Party Statement (Ledger)' },
+                { id: 'receivables_aging', label: 'Receivables Aging (Debtors)' },
+                { id: 'payables_aging', label: 'Payables Aging (Creditors)' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCategory('PARTY');
+                    setReport(item.id as ReportType);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
+                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category 3: GST & Statutory */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
@@ -412,16 +439,16 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Group 3: Inventory Reports */}
+          {/* Category 4: Item & Stock Reports */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
               <Package className="w-3.5 h-3.5 text-amber-500" />
-              <span>Inventory Analytics</span>
+              <span>Item & Stock Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
                 { id: 'stock_summary', label: 'Stock Summary' },
-                { id: 'stock_ledger', label: 'Item Stock Ledger' },
+                { id: 'stock_ledger', label: 'Item Stock Movement Ledger' },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -440,22 +467,21 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Group 4: Party & Credit */}
+          {/* Category 5: Business Status */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-purple-500" />
-              <span>Party & Credit</span>
+              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Business Status</span>
             </div>
             <div className="space-y-0.5">
               {[
-                { id: 'party_statement', label: 'Party Statement (Ledger)' },
-                { id: 'receivables_aging', label: 'Receivables Aging (Debtors)' },
-                { id: 'payables_aging', label: 'Payables Aging (Creditors)' },
+                { id: 'balance_sheet', label: 'Balance Sheet', cat: 'FINANCIALS' },
+                { id: 'pnl', label: 'Profit & Loss (P&L)', cat: 'FINANCIALS' },
               ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setCategory('PARTY');
+                    setCategory(item.cat as ReportCategory);
                     setReport(item.id as ReportType);
                   }}
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${

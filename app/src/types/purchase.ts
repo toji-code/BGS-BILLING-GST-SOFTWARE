@@ -29,6 +29,7 @@ export const CreatePurchaseTransactionSchema = z.object({
       z.literal(TXN_TYPE_PURCHASE_RETURN),
     ])
     .default(TXN_TYPE_PURCHASE_BILL),
+  txn_ref_number_char: z.string().optional(),
   txn_name_id: z.number().nullable().optional(),
   supplier_name: z.string().nullable().optional(),
   supplier_phone: z.string().nullable().optional(),

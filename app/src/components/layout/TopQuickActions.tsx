@@ -9,15 +9,46 @@ import {
   ArrowUpRight,
   Truck,
   FileText,
-  PhoneCall,
-  Headphones,
+  DollarSign,
+  ArrowLeftRight,
+  ClipboardList,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useUIStore } from '../../store/ui.store';
+import { useSalesStore } from '../../store/sales.store';
+import { usePurchaseStore } from '../../store/purchase.store';
+import {
+  TXN_TYPE_DELIVERY_CHALLAN,
+  TXN_TYPE_ESTIMATE,
+  TXN_TYPE_PROFORMA_INVOICE,
+  TXN_TYPE_SALE_INVOICE,
+  TXN_TYPE_SALE_ORDER,
+  TXN_TYPE_SALE_RETURN,
+} from '../../types/transaction';
+import {
+  TXN_TYPE_PURCHASE_BILL,
+  TXN_TYPE_PURCHASE_ORDER,
+  TXN_TYPE_PURCHASE_RETURN,
+} from '../../types/purchase';
 
 export const TopQuickActions: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const { setCurrentRoute } = useUIStore();
+  const { openCreateEditor: openSaleEditor } = useSalesStore();
+  const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
+
+  const handleAddSale = (docType: number = TXN_TYPE_SALE_INVOICE) => {
+    openSaleEditor(docType);
+    setCurrentRoute('sales');
+    setIsMoreOpen(false);
+  };
+
+  const handleAddPurchase = (docType: number = TXN_TYPE_PURCHASE_BILL) => {
+    openPurchaseEditor(docType);
+    setCurrentRoute('purchases');
+    setIsMoreOpen(false);
+  };
 
   return (
     <div className="h-11 border-b border-border bg-card/60 backdrop-blur-sm px-4 flex items-center justify-between gap-3 select-none">
@@ -27,7 +58,7 @@ export const TopQuickActions: React.FC = () => {
           size="sm"
           className="bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
           title="Add New Sale Invoice (Alt+S)"
-          onClick={() => setCurrentRoute('sales')}
+          onClick={() => handleAddSale(TXN_TYPE_SALE_INVOICE)}
         >
           <ShoppingCart className="w-3.5 h-3.5" />
           <span>+ Add Sale</span>
@@ -39,92 +70,157 @@ export const TopQuickActions: React.FC = () => {
           size="sm"
           className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
           title="Add New Purchase Bill (Alt+P)"
-          onClick={() => setCurrentRoute('purchases')}
+          onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_BILL)}
         >
           <ShoppingBag className="w-3.5 h-3.5" />
           <span>+ Add Purchase</span>
           <kbd className="ml-1 text-[10px] bg-blue-800/80 px-1 py-0.5 rounded font-mono">Alt+P</kbd>
         </Button>
 
-        {/* + Add More (Alt+M) */}
+        {/* + Add More (Alt+M) -> 3-Column Flyout (Screenshot 174052.png) */}
         <div className="relative">
           <Button
             size="sm"
             variant="outline"
-            className="font-medium gap-1 h-8 text-xs border-border"
+            className="font-medium gap-1 h-8 text-xs border-border bg-white hover:bg-slate-50 text-slate-700"
             onClick={() => setIsMoreOpen(!isMoreOpen)}
           >
             <Plus className="w-3.5 h-3.5 text-primary" />
             <span>Add More</span>
-            <ChevronDown className="w-3 h-3 text-muted-foreground" />
+            <ChevronDown className="w-3 h-3 text-slate-400" />
           </Button>
 
           {isMoreOpen && (
             <div
-              className="absolute left-0 top-full mt-1 w-52 rounded-lg border border-border bg-card shadow-xl p-1 flex flex-col gap-0.5 z-40 animate-in fade-in zoom-in-95"
+              className="absolute left-0 top-full mt-1.5 w-[580px] rounded-2xl border border-slate-200 bg-white shadow-2xl p-4 grid grid-cols-3 gap-4 z-50 animate-in fade-in zoom-in-95"
               onMouseLeave={() => setIsMoreOpen(false)}
             >
-              <button
-                onClick={() => {
-                  setIsMoreOpen(false);
-                  setCurrentRoute('sales');
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs hover:bg-secondary text-foreground text-left"
-              >
-                <FileText className="w-3.5 h-3.5 text-amber-500" />
-                <span>Estimate / Quotation</span>
-              </button>
-              <button
-                onClick={() => {
-                  setIsMoreOpen(false);
-                  setCurrentRoute('sales');
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs hover:bg-secondary text-foreground text-left"
-              >
-                <Receipt className="w-3.5 h-3.5 text-cyan-500" />
-                <span>Proforma Invoice</span>
-              </button>
-              <button
-                onClick={() => {
-                  setIsMoreOpen(false);
-                  setCurrentRoute('banking');
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs hover:bg-secondary text-foreground text-left"
-              >
-                <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Payment-In (Receipt)</span>
-              </button>
-              <button
-                onClick={() => {
-                  setIsMoreOpen(false);
-                  setCurrentRoute('banking');
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs hover:bg-secondary text-foreground text-left"
-              >
-                <ArrowUpRight className="w-3.5 h-3.5 text-rose-500" />
-                <span>Payment-Out</span>
-              </button>
-              <button
-                onClick={() => {
-                  setIsMoreOpen(false);
-                  setCurrentRoute('sales');
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs hover:bg-secondary text-foreground text-left"
-              >
-                <Truck className="w-3.5 h-3.5 text-blue-500" />
-                <span>Delivery Challan</span>
-              </button>
+              {/* Column 1: Sale */}
+              <div className="space-y-1 border-r border-slate-100 pr-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-red-600 block px-2 pb-1">
+                  Sale Transactions
+                </span>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_SALE_INVOICE)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5 text-red-500" />
+                  <span>Sale Invoice</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setCurrentRoute('banking');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Payment-In</span>
+                </button>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_SALE_RETURN)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Sale Return</span>
+                </button>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_SALE_ORDER)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ClipboardList className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Sale Order</span>
+                </button>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_ESTIMATE)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <FileText className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Estimate / Quotation</span>
+                </button>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_PROFORMA_INVOICE)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Proforma Invoice</span>
+                </button>
+                <button
+                  onClick={() => handleAddSale(TXN_TYPE_DELIVERY_CHALLAN)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <Truck className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Delivery Challan</span>
+                </button>
+              </div>
+
+              {/* Column 2: Purchase */}
+              <div className="space-y-1 border-r border-slate-100 pr-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 block px-2 pb-1">
+                  Purchase Transactions
+                </span>
+                <button
+                  onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_BILL)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Purchase Bill</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setCurrentRoute('banking');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Payment-Out</span>
+                </button>
+                <button
+                  onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_RETURN)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-purple-500" />
+                  <span>Purchase Return</span>
+                </button>
+                <button
+                  onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_ORDER)}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ClipboardList className="w-3.5 h-3.5 text-teal-500" />
+                  <span>Purchase Order</span>
+                </button>
+              </div>
+
+              {/* Column 3: Others */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block px-2 pb-1">
+                  Other Entries
+                </span>
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setCurrentRoute('purchase-expenses');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Business Expenses</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setCurrentRoute('banking');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-600" />
+                  <span>Bank-to-Bank Transfer</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
-      </div>
-
-      {/* Right: Support hotline info badge from Vyapar header */}
-      <div className="text-xs text-muted-foreground hidden lg:flex items-center gap-2">
-        <Headphones className="w-3.5 h-3.5 text-emerald-600" />
-        <span className="text-[11px]">
-          Customer Support: <span className="font-semibold text-foreground">+91-9333911911 +917795687633</span>
-        </span>
       </div>
     </div>
   );

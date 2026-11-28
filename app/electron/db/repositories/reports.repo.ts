@@ -796,34 +796,76 @@ export class ReportsRepository {
       .get() as any;
     const totalPurchases = Math.round((purchaseRow?.total_purchases || 0) * 100) / 100;
 
-    // 3. Receivables & Payables
+    // 3. Receivables & Payables + Counts
     const partyBalances = this.getConn()
       .prepare(`
         SELECT 
           COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0.0) as receivables,
-          COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0.0) as payables
+          COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0.0) as payables,
+          COUNT(CASE WHEN amount > 0 THEN 1 END) as party_count_rec,
+          COUNT(CASE WHEN amount < 0 THEN 1 END) as party_count_pay
         FROM kb_names
         WHERE name_is_active = 1
       `)
       .get() as any;
     const receivables = Math.round((partyBalances?.receivables || 0) * 100) / 100;
     const payables = Math.round((partyBalances?.payables || 0) * 100) / 100;
+    const partyCountReceivable = Number(partyBalances?.party_count_rec || 0);
+    const partyCountPayable = Number(partyBalances?.party_count_pay || 0);
 
     // 4. Cash & Bank
     const bankRows = this.getConn()
-      .prepare(`SELECT account_id, current_balance FROM kb_bank_accounts`)
+      .prepare(`SELECT account_id, account_display_name, current_balance, bank_name FROM kb_bank_accounts`)
       .all() as any[];
     let cashInHand = 0.0;
     let bankBalances = 0.0;
+    const bankAccountsList: any[] = [];
     for (const b of bankRows) {
       if (b.account_id === 1) {
         cashInHand += b.current_balance;
       } else {
         bankBalances += b.current_balance;
+        bankAccountsList.push({
+          account_id: b.account_id,
+          account_display_name: b.account_display_name,
+          current_balance: Math.round(b.current_balance * 100) / 100,
+          bank_name: b.bank_name,
+        });
       }
     }
     cashInHand = Math.round(cashInHand * 100) / 100;
     bankBalances = Math.round(bankBalances * 100) / 100;
+
+    // Stock Valuation
+    const stockRow = this.getConn()
+      .prepare(`
+        SELECT COALESCE(SUM(item_stock_quantity * item_purchase_unit_price), 0.0) as stock_val
+        FROM kb_items
+        WHERE item_is_active = 1
+      `)
+      .get() as any;
+    const stockValue = Math.round((stockRow?.stock_val || 0) * 100) / 100;
+
+    // Open Orders & Challans
+    const openOrdersRow = this.getConn()
+      .prepare(`
+        SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
+        FROM kb_transactions
+        WHERE txn_type = 6 AND txn_status != 4
+      `)
+      .get() as any;
+    const openSaleOrdersCount = Number(openOrdersRow?.cnt || 0);
+    const openSaleOrdersValue = Math.round((openOrdersRow?.val || 0) * 100) / 100;
+
+    const openChallansRow = this.getConn()
+      .prepare(`
+        SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
+        FROM kb_transactions
+        WHERE txn_type = 8 AND txn_status != 4
+      `)
+      .get() as any;
+    const openChallansCount = Number(openChallansRow?.cnt || 0);
+    const openChallansValue = Math.round((openChallansRow?.val || 0) * 100) / 100;
 
     // 5. Monthly Trend (last 6 months)
     const trendRows = this.getConn()
@@ -844,6 +886,17 @@ export class ReportsRepository {
       sales: Math.round(r.sales * 100) / 100,
       purchases: Math.round(r.purchases * 100) / 100,
     }));
+
+    let salesGrowthPercentage = 0;
+    if (monthlyTrend.length >= 2) {
+      const currentMonthSales = monthlyTrend[monthlyTrend.length - 1].sales;
+      const prevMonthSales = monthlyTrend[monthlyTrend.length - 2].sales;
+      if (prevMonthSales > 0) {
+        salesGrowthPercentage = Math.round(((currentMonthSales - prevMonthSales) / prevMonthSales) * 100);
+      } else if (currentMonthSales > 0) {
+        salesGrowthPercentage = 100;
+      }
+    }
 
     // 6. Low stock items
     const lowStockRows = this.getConn()
@@ -915,8 +968,17 @@ export class ReportsRepository {
       totalPurchases,
       receivables,
       payables,
+      partyCountReceivable,
+      partyCountPayable,
       cashInHand,
       bankBalances,
+      stockValue,
+      openSaleOrdersCount,
+      openSaleOrdersValue,
+      openChallansCount,
+      openChallansValue,
+      salesGrowthPercentage,
+      bankAccountsList,
       monthlyTrend,
       lowStockItems,
       recentTransactions,

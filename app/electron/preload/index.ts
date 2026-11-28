@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('api', {
   cancelPurchaseTransaction: (id: number) => ipcRenderer.invoke('purchase:cancel', id),
   getPurchaseStats: () => ipcRenderer.invoke('purchase:stats'),
   getNextPurchaseNumber: (txnType: number) => ipcRenderer.invoke('purchase:nextNumber', txnType),
+  checkDuplicatePurchaseBillNumber: (supplierId: number, billNumber: string) =>
+    ipcRenderer.invoke('purchase:checkDuplicateBillNumber', supplierId, billNumber),
 
   // Inventory & Warehouse APIs
   listStores: () => ipcRenderer.invoke('inventory:listStores'),
@@ -205,4 +207,14 @@ contextBridge.exposeInMainWorld('api', {
   // Native Print Bridge APIs
   listPrinters: () => ipcRenderer.invoke('print:listPrinters'),
   printHtml: (htmlContent: string, options?: any) => ipcRenderer.invoke('print:html', htmlContent, options),
+
+  // Google Cloud & Drive Backup APIs
+  getGoogleCloudStatus: () => ipcRenderer.invoke('google:getStatus'),
+  requestGoogleOtp: (email: string) => ipcRenderer.invoke('google:requestOtp', email),
+  verifyGoogleOtp: (email: string, otp: string) => ipcRenderer.invoke('google:verifyOtp', email, otp),
+  logoutGoogle: () => ipcRenderer.invoke('google:logout'),
+  createGoogleCloudBackup: (passphrase?: string) => ipcRenderer.invoke('google:createBackup', passphrase),
+  listGoogleCloudBackups: () => ipcRenderer.invoke('google:listBackups'),
+  restoreGoogleCloudBackup: (fileName: string, passphrase?: string) =>
+    ipcRenderer.invoke('google:restoreBackup', fileName, passphrase),
 });

@@ -104,7 +104,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     if (role === 'BILLER') {
       // Biller is restricted to retail / POS billing and catalog operations
-      const allowed: AppRoute[] = [
+      const allowedPrefixes = [
         'dashboard',
         'pos',
         'sales',
@@ -114,7 +114,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         'warehouses',
         'batch-serial',
       ];
-      return allowed.includes(route);
+      return allowedPrefixes.some((p) => route === p || route.startsWith(`${p}-`));
     }
 
     return false;
