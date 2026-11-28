@@ -107,6 +107,8 @@ export interface ElectronAPI {
   // Company IPC
   listCompanies: () => Promise<CompanyMeta[]>;
   getActiveCompany: () => Promise<CompanyMeta | null>;
+  getCompanyProfile: () => Promise<{ success: boolean; profile?: CompanyProfile | null; error?: string }>;
+  updateCompanyProfile: (profile: CompanyProfile) => Promise<{ success: boolean; profile?: CompanyProfile; error?: string }>;
   createCompany: (profile: CompanyProfile) => Promise<{ success: boolean; company: CompanyMeta; error?: string }>;
   switchCompany: (companyId: string) => Promise<{ success: boolean; company: CompanyMeta; error?: string }>;
   backupCompany: (companyId?: string) => Promise<{ success: boolean; backupPath: string; error?: string }>;

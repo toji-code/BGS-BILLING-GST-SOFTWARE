@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { DashboardView } from './features/dashboard/DashboardView';
+import { SalesAnalyticsView } from './features/dashboard/SalesAnalyticsView';
 import { SettingsView } from './features/settings/SettingsView';
 import { PartiesView } from './features/parties/PartiesView';
 import { ItemsView } from './features/items/ItemsView';
@@ -27,6 +28,8 @@ export const App: React.FC = () => {
     switch (currentRoute) {
       case 'dashboard':
         return <DashboardView />;
+      case 'sales-analytics':
+        return <SalesAnalyticsView />;
       case 'parties':
         return <PartiesView />;
       case 'items':

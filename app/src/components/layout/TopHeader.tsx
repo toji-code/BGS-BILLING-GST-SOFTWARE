@@ -98,7 +98,7 @@ export const TopHeader: React.FC = () => {
   };
 
   return (
-    <header className="h-14 border-b border-border bg-card/50 backdrop-blur-md px-4 flex items-center justify-between gap-4 select-none z-30">
+    <header className="h-14 border-b border-[#CBD5E1] dark:border-border bg-[#F1F5F9] dark:bg-card/90 backdrop-blur-md px-4 flex items-center justify-between gap-4 select-none z-30 shadow-xs">
       {/* Left: Company Switcher Dropdown */}
       <div className="relative">
         <button

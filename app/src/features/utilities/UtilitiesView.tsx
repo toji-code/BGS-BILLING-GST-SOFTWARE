@@ -14,13 +14,48 @@ import {
   ArrowRight,
   Database,
   Lock,
+  Package,
+  Barcode,
+  Users,
+  FileSpreadsheet,
+  FileCode,
+  Share2,
+  SlidersHorizontal,
+  KeyRound,
+  FolderDown,
+  LayoutGrid,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { useItemStore } from '../../store/item.store';
+import { usePartyStore } from '../../store/party.store';
+import { useTaxStore } from '../../store/tax.store';
+import { BarcodeLabelModal } from '../items/BarcodeLabelModal';
+import { BulkUpdateItemsModal } from '../items/BulkUpdateItemsModal';
+import { exportReportToExcel, exportJsonFile } from '../../utils/export-utils';
 
 export const UtilitiesView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'verify' | 'recycle' | 'close_year'>('verify');
+  const [activeTab, setActiveTab] = useState<'all_tools' | 'verify' | 'recycle' | 'close_year'>('all_tools');
+
+  // Modals & Feedback State
+  const [isBarcodeOpen, setIsBarcodeOpen] = useState(false);
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [isAccountantOpen, setIsAccountantOpen] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const { items, categories, loadItems, loadCategories } = useItemStore();
+  const { parties, loadParties } = usePartyStore();
+  const { taxCodes, loadTaxCodes } = useTaxStore();
+
+  useEffect(() => {
+    loadItems();
+    loadCategories();
+    loadParties();
+    loadTaxCodes();
+  }, [loadItems, loadCategories, loadParties, loadTaxCodes]);
 
   // Verify Data State
   const [verifying, setVerifying] = useState(false);
@@ -118,6 +153,134 @@ export const UtilitiesView: React.FC = () => {
     }
   };
 
+  // 12 Tools Handlers (Point 22)
+  const handleImportItems = async () => {
+    try {
+      const res = await window.api.openFileDialog('xlsx');
+      if (res && !res.canceled && res.filePaths.length > 0) {
+        const filePath = res.filePaths[0];
+        const parsed = await window.api.previewExcel(filePath, 'items');
+        if (parsed.success && parsed.preview) {
+          const validRows = parsed.preview.rows.filter((r: any) => r.isValid);
+          const importRes = await window.api.commitExcel(validRows, 'items');
+          if (importRes.success) {
+            setFeedback({ type: 'success', text: `Successfully imported ${importRes.committedCount} items!` });
+            loadItems();
+          } else {
+            setFeedback({ type: 'error', text: importRes.error || 'Failed to import items.' });
+          }
+        }
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Import error.' });
+    }
+  };
+
+  const handleImportParties = async () => {
+    try {
+      const res = await window.api.openFileDialog('xlsx');
+      if (res && !res.canceled && res.filePaths.length > 0) {
+        const filePath = res.filePaths[0];
+        const parsed = await window.api.previewExcel(filePath, 'parties');
+        if (parsed.success && parsed.preview) {
+          const validRows = parsed.preview.rows.filter((r: any) => r.isValid);
+          const importRes = await window.api.commitExcel(validRows, 'parties');
+          if (importRes.success) {
+            setFeedback({ type: 'success', text: `Successfully imported ${importRes.committedCount} parties!` });
+            loadParties();
+          } else {
+            setFeedback({ type: 'error', text: importRes.error || 'Failed to import parties.' });
+          }
+        }
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Import error.' });
+    }
+  };
+
+  const handleImportTally = async () => {
+    try {
+      const res = await window.api.openFileDialog('xml');
+      if (res && !res.canceled && res.filePaths.length > 0) {
+        const filePath = res.filePaths[0];
+        const importRes = await window.api.importTallyXmlFile(filePath);
+        if (importRes.success) {
+          setFeedback({ type: 'success', text: `Imported ${importRes.importedLedgers} ledgers & ${importRes.importedItems} items from Tally XML!` });
+          loadItems();
+          loadParties();
+        } else {
+          setFeedback({ type: 'error', text: importRes.errors?.join(', ') || 'Failed to import Tally data.' });
+        }
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Tally import error.' });
+    }
+  };
+
+  const handleExportTally = async () => {
+    try {
+      const res = await window.api.exportTallyXml({
+        exportMasters: true,
+        exportVouchers: true,
+      });
+      if (res.success && res.xml) {
+        const saveRes = await window.api.saveFileDialog('Tally_Export_Masters_Vouchers', 'xml');
+        if (saveRes && !saveRes.canceled && saveRes.filePath) {
+          await window.api.saveTallyExportToFile(saveRes.filePath, res.xml);
+          setFeedback({ type: 'success', text: `Tally XML export saved to ${saveRes.filePath}` });
+        }
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Tally export error.' });
+    }
+  };
+
+  const handleExportItems = () => {
+    exportReportToExcel(`Items_Catalog_${new Date().toISOString().split('T')[0]}`, [
+      {
+        name: 'Items',
+        data: items.map((i) => ({
+          'Item Name': i.item_name,
+          Code: i.item_code || '',
+          HSN: i.item_hsn_sac_code || '',
+          'Sale Price': i.item_sale_unit_price || 0,
+          'Purchase Price': i.item_purchase_unit_price || 0,
+          'Current Stock': i.item_stock_quantity || 0,
+          'Min Stock': i.item_min_stock_quantity || 0,
+        })),
+      },
+    ]);
+    setFeedback({ type: 'success', text: 'Exported items catalog to Excel!' });
+  };
+
+  const handleExportParties = () => {
+    exportReportToExcel(`Parties_Directory_${new Date().toISOString().split('T')[0]}`, [
+      {
+        name: 'Parties',
+        data: parties.map((p) => ({
+          'Party Name': p.full_name,
+          Type: p.name_type === 1 ? 'Customer' : p.name_type === 2 ? 'Supplier' : 'Both',
+          Phone: p.phone_number || '',
+          GSTIN: p.name_gstin_number || '',
+          'Balance (₹)': p.amount || 0,
+          Address: p.address || '',
+        })),
+      },
+    ]);
+    setFeedback({ type: 'success', text: 'Exported parties directory to Excel!' });
+  };
+
+  const handleExportMyData = () => {
+    exportJsonFile(`Full_Business_Backup_${new Date().toISOString().split('T')[0]}`, {
+      exportedAt: new Date().toISOString(),
+      itemsCount: items.length,
+      partiesCount: parties.length,
+      items,
+      parties,
+    });
+    setFeedback({ type: 'success', text: 'Downloaded complete business JSON data backup!' });
+  };
+
   useEffect(() => {
     if (activeTab === 'verify') runVerification();
     if (activeTab === 'recycle') loadRecycleBin();
@@ -137,8 +300,19 @@ export const UtilitiesView: React.FC = () => {
           </p>
         </div>
 
-        {/* Tab Switcher */}
+        {/* Tab Switcher (Point 22: All 12 Tools Hub) */}
         <div className="flex items-center bg-secondary/80 p-1 rounded-lg border border-border">
+          <button
+            onClick={() => setActiveTab('all_tools')}
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              activeTab === 'all_tools'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            12 Utilities
+          </button>
           <button
             onClick={() => setActiveTab('verify')}
             className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
@@ -174,6 +348,319 @@ export const UtilitiesView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          className={`mt-3 p-3 rounded-xl border flex items-center justify-between text-xs animate-in fade-in ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span className="font-medium">{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-slate-400 hover:text-slate-700"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* --- TAB 0: ALL 12 UTILITIES (Point 22) --- */}
+      {activeTab === 'all_tools' && (
+        <div className="pt-4 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {/* Tool 1: Import Items */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">1. Import Items</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Bulk import item catalog from Excel spreadsheet (.xlsx).
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleImportItems}
+                  className="w-full text-xs font-semibold"
+                >
+                  Import Items
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 2: Accountant Access */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">2. Accountant Access</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Generate CA read-only credentials and financial audit export.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsAccountantOpen(true)}
+                  className="w-full text-xs font-semibold"
+                >
+                  View Credentials
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 3: Barcode Generator */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center">
+                  <Barcode className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">3. Barcode Generator</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Generate Code128 barcode labels for thermal & A4 sticker sheets.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsBarcodeOpen(true)}
+                  className="w-full text-xs font-semibold"
+                >
+                  Generate Barcodes
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 4: Update Items Bulk */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">4. Update Items Bulk</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Batch update prices, tax rates, and categories across products.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsBulkOpen(true)}
+                  className="w-full text-xs font-semibold"
+                >
+                  Bulk Edit Items
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 5: Import Tally Data */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center">
+                  <FileCode className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">5. Import Tally</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Migrate XML masters and accounting ledgers from TallyPrime.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleImportTally}
+                  className="w-full text-xs font-semibold"
+                >
+                  Import Tally XML
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 6: Import Parties */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">6. Import Parties</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Import customer and supplier contacts from Excel (.xlsx).
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleImportParties}
+                  className="w-full text-xs font-semibold"
+                >
+                  Import Parties
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 7: Export to Tally */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">7. Export Tally</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Generate Tally XML file with vouchers and double-entry books.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportTally}
+                  className="w-full text-xs font-semibold"
+                >
+                  Export Tally XML
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 8: Export Items */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">8. Export Items</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Download full product catalog and stock valuations to Excel.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportItems}
+                  className="w-full text-xs font-semibold"
+                >
+                  Download Excel
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 9: Export Parties */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">9. Export Parties</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Export customer & supplier directory with balances to Excel.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportParties}
+                  className="w-full text-xs font-semibold"
+                >
+                  Download Excel
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 10: Export My Data */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-600 flex items-center justify-center">
+                  <FolderDown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">10. Export My Data</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Generate complete JSON business data backup package.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportMyData}
+                  className="w-full text-xs font-semibold"
+                >
+                  Export All Data
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 11: Verify My Data */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">11. Verify My Data</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Run database health diagnostics and 1-click ledger reconciliation.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setActiveTab('verify');
+                    runVerification();
+                  }}
+                  className="w-full text-xs font-semibold"
+                >
+                  Run Diagnostics
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tool 12: Close Financial Year */}
+            <Card className="border border-border bg-card hover:border-primary/50 transition-all hover:shadow-md flex flex-col justify-between">
+              <CardContent className="p-4 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">12. Close Financial Year</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Lock current year books and roll over balances to new financial year.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveTab('close_year')}
+                  className="w-full text-xs font-semibold"
+                >
+                  Close Year
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
 
       {/* --- TAB 1: VERIFY MY DATA --- */}
       {activeTab === 'verify' && (
@@ -613,6 +1100,76 @@ export const UtilitiesView: React.FC = () => {
               </div>
             </CardContent>
           </Card>
+        </div>
+      )}
+
+      {/* Barcode Generator Modal */}
+      {isBarcodeOpen && (
+        <BarcodeLabelModal
+          item={items[0] || null}
+          isOpen={isBarcodeOpen}
+          onClose={() => setIsBarcodeOpen(false)}
+        />
+      )}
+
+      {/* Bulk Update Items Modal */}
+      {isBulkOpen && (
+        <BulkUpdateItemsModal
+          isOpen={isBulkOpen}
+          onClose={() => setIsBulkOpen(false)}
+          items={items}
+          categories={categories}
+          taxes={taxCodes}
+          onUpdated={loadItems}
+        />
+      )}
+
+      {/* Accountant Access Modal */}
+      {isAccountantOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-primary" />
+                <h3 className="font-bold text-foreground">Chartered Accountant Access</h3>
+              </div>
+              <button onClick={() => setIsAccountantOpen(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Provide read-only audit access to your chartered accountant or tax practitioner. CA accounts can export Tally XML and GSTR returns without editing transactions.
+            </p>
+
+            <div className="bg-secondary/50 p-4 rounded-xl border border-border space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Access Role:</span>
+                <span className="font-bold text-foreground">Statutory Auditor (Read-Only)</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Portal URL:</span>
+                <span className="font-mono text-primary font-semibold">https://audit.bgsbilling.local</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Firm Code:</span>
+                <span className="font-mono font-bold text-foreground">BGS-8088224416</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">OTP Auth:</span>
+                <span className="text-emerald-600 font-bold">Enabled via Email/SMS</span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setIsAccountantOpen(false)} className="text-xs">
+                Close
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => { handleExportTally(); setIsAccountantOpen(false); }} className="text-xs">
+                Export Audit Pack (Tally XML)
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

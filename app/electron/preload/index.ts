@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('api', {
   // Company APIs
   listCompanies: () => ipcRenderer.invoke('company:list'),
   getActiveCompany: () => ipcRenderer.invoke('company:getActive'),
+  getCompanyProfile: () => ipcRenderer.invoke('company:getProfile'),
+  updateCompanyProfile: (profile: CompanyProfile) => ipcRenderer.invoke('company:updateProfile', profile),
   createCompany: (profile: CompanyProfile) => ipcRenderer.invoke('company:create', profile),
   switchCompany: (companyId: string) => ipcRenderer.invoke('company:switch', companyId),
   backupCompany: (companyId?: string) => ipcRenderer.invoke('company:backup', companyId),

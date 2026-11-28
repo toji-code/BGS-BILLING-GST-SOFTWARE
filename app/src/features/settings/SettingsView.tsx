@@ -33,8 +33,8 @@ import { SettingsMap } from '../../types/settings';
 import { useTaxStore } from '../../store/tax.store';
 import { useItemStore } from '../../store/item.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useUIStore, TextSizeOption, SidebarSizeOption } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
-import { useUIStore } from '../../store/ui.store';
 
 type SettingsCategory =
   | 'general'
@@ -64,6 +64,7 @@ export const SettingsView: React.FC = () => {
   const [selectedTxnTypeMsg, setSelectedTxnTypeMsg] = useState('Sale');
 
   // Stores
+  const { textSize, setTextSize, sidebarSize, setSidebarSize } = useUIStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { units, categories, loadUnits, loadCategories } = useItemStore();
   const { activeCompany, companies } = useCompanyStore();
@@ -239,6 +240,38 @@ export const SettingsView: React.FC = () => {
                           <option value="2">2 (e.g. ₹ 100.00)</option>
                           <option value="3">3 (e.g. ₹ 100.000)</option>
                           <option value="4">4 (e.g. ₹ 100.0000)</option>
+                        </select>
+                      </div>
+
+                      {/* Point 9: App Text Size & Sidebar Size */}
+                      <div className="pt-1">
+                        <label className="text-xs font-semibold text-foreground block mb-1">
+                          App Text Size
+                        </label>
+                        <select
+                          value={textSize}
+                          onChange={(e) => setTextSize(e.target.value as TextSizeOption)}
+                          className="w-full h-8 px-2 text-xs rounded-md border border-border bg-background text-foreground font-medium"
+                        >
+                          <option value="compact">Compact (95%)</option>
+                          <option value="comfortable">Comfortable - Default (105%)</option>
+                          <option value="large">Large (115%)</option>
+                          <option value="extra-large">Extra Large (125%)</option>
+                        </select>
+                      </div>
+
+                      <div className="pt-1">
+                        <label className="text-xs font-semibold text-foreground block mb-1">
+                          Sidebar Size
+                        </label>
+                        <select
+                          value={sidebarSize}
+                          onChange={(e) => setSidebarSize(e.target.value as SidebarSizeOption)}
+                          className="w-full h-8 px-2 text-xs rounded-md border border-border bg-background text-foreground font-medium"
+                        >
+                          <option value="standard">Standard (Compact)</option>
+                          <option value="large">Large - Default (Comfortable)</option>
+                          <option value="extra-large">Extra Large (Wide)</option>
                         </select>
                       </div>
 

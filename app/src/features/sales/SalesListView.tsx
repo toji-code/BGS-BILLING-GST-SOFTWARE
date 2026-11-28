@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ShoppingCart,
   Plus,
@@ -15,8 +15,14 @@ import {
   RotateCcw,
   Clock,
   CheckCircle2,
+  BarChart3,
+  FileSpreadsheet,
+  Calendar,
+  ArrowUpDown,
+  Filter,
 } from 'lucide-react';
 import { useSalesStore } from '../../store/sales.store';
+import { useUIStore } from '../../store/ui.store';
 import {
   SalesTransaction,
   TXN_STATUS_CANCELLED,
@@ -25,22 +31,18 @@ import {
   TXN_STATUS_UNPAID,
   TXN_TYPE_DELIVERY_CHALLAN,
   TXN_TYPE_ESTIMATE,
+  TXN_TYPE_PROFORMA_INVOICE,
   TXN_TYPE_SALE_INVOICE,
   TXN_TYPE_SALE_ORDER,
   TXN_TYPE_SALE_RETURN,
 } from '../../types/transaction';
 import { SaleInvoiceFormView } from './SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from './InvoicePrintPreviewModal';
-
-const DOC_TABS = [
-  { id: TXN_TYPE_SALE_INVOICE, label: 'Sale Invoices', icon: ShoppingCart },
-  { id: TXN_TYPE_ESTIMATE, label: 'Estimates / Quotations', icon: FileText },
-  { id: TXN_TYPE_SALE_ORDER, label: 'Sale Orders', icon: FileCheck },
-  { id: TXN_TYPE_DELIVERY_CHALLAN, label: 'Delivery Challans', icon: Truck },
-  { id: TXN_TYPE_SALE_RETURN, label: 'Sale Returns (Credit Notes)', icon: RotateCcw },
-];
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
 
 export const SalesListView: React.FC = () => {
+  const { currentRoute } = useUIStore();
   const {
     transactions,
     stats,
@@ -63,6 +65,26 @@ export const SalesListView: React.FC = () => {
   } = useSalesStore();
 
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
+  const [dateFilter, setDateFilter] = useState<'All' | 'This Week' | 'This Month' | 'This Quarter' | 'This Year'>('All');
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
+  const [showSalesGraph, setShowSalesGraph] = useState(false);
+
+  // Point 15: Map current route from LeftSidebar directly to activeDocType
+  useEffect(() => {
+    if (currentRoute === 'sales-estimates') {
+      setActiveDocType(TXN_TYPE_ESTIMATE);
+    } else if (currentRoute === 'sales-proforma') {
+      setActiveDocType(TXN_TYPE_PROFORMA_INVOICE);
+    } else if (currentRoute === 'sales-orders') {
+      setActiveDocType(TXN_TYPE_SALE_ORDER);
+    } else if (currentRoute === 'sales-challans') {
+      setActiveDocType(TXN_TYPE_DELIVERY_CHALLAN);
+    } else if (currentRoute === 'sales-returns') {
+      setActiveDocType(TXN_TYPE_SALE_RETURN);
+    } else {
+      setActiveDocType(TXN_TYPE_SALE_INVOICE);
+    }
+  }, [currentRoute, setActiveDocType]);
 
   useEffect(() => {
     loadTransactions();
@@ -75,9 +97,6 @@ export const SalesListView: React.FC = () => {
   };
 
   const handleConvert = async (txn: SalesTransaction) => {
-    let targetType = TXN_TYPE_SALE_INVOICE;
-    let targetLabel = 'Tax Invoice';
-
     if (txn.txn_type === TXN_TYPE_ESTIMATE) {
       if (window.confirm(`Convert Estimate "${txn.txn_ref_number_char}" to Tax Invoice?`)) {
         await convertTransaction(txn.txn_id, TXN_TYPE_SALE_INVOICE);
@@ -87,19 +106,106 @@ export const SalesListView: React.FC = () => {
         await convertTransaction(txn.txn_id, TXN_TYPE_SALE_INVOICE);
       }
     } else if (txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN) {
-      if (window.confirm(`Convert Delivery Challan "${txn.txn_ref_number_char}" to Tax Invoice (stock already deducted)?`)) {
+      if (
+        window.confirm(
+          `Convert Delivery Challan "${txn.txn_ref_number_char}" to Tax Invoice (stock already deducted)?`
+        )
+      ) {
         await convertTransaction(txn.txn_id, TXN_TYPE_SALE_INVOICE);
       }
     }
   };
 
   const handleCancel = async (txn: SalesTransaction) => {
-    if (window.confirm(`Are you sure you want to cancel invoice "${txn.txn_ref_number_char}"? This will void the invoice and reverse any stock or ledger impacts.`)) {
+    if (
+      window.confirm(
+        `Are you sure you want to cancel invoice "${txn.txn_ref_number_char}"? This will void the invoice and reverse any stock or ledger impacts.`
+      )
+    ) {
       await cancelTransaction(txn.txn_id);
     }
   };
 
-  // If editor is open, render the full-page editor
+  // Point 14: Export current table to Excel / CSV
+  const handleExportXLS = () => {
+    const headers = ['Ref #', 'Date', 'Customer', 'Phone', 'GSTIN', 'Total Amount', 'Received', 'Balance Due', 'Status'];
+    const rows = sortedAndFilteredTxns.map((t) => [
+      t.txn_ref_number_char,
+      t.txn_date,
+      `"${t.customer_name || 'Walk-in'}"`,
+      t.customer_phone || '',
+      t.customer_gstin || '',
+      t.txn_total_amount.toFixed(2),
+      t.txn_cash_amount.toFixed(2),
+      t.txn_balance_amount.toFixed(2),
+      t.txn_status === 1 ? 'Paid' : t.txn_status === 2 ? 'Partial' : 'Unpaid',
+    ]);
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Sales_Register_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Sort and date filtering
+  const sortedAndFilteredTxns = useMemo(() => {
+    let list = [...transactions];
+
+    // Date filter
+    const now = new Date();
+    if (dateFilter === 'This Week') {
+      const oneWeekAgo = new Date();
+      oneWeekAgo.setDate(now.getDate() - 7);
+      list = list.filter((t) => new Date(t.txn_date) >= oneWeekAgo);
+    } else if (dateFilter === 'This Month') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      list = list.filter((t) => new Date(t.txn_date) >= startOfMonth);
+    } else if (dateFilter === 'This Quarter') {
+      const currentQuarter = Math.floor(now.getMonth() / 3);
+      const startOfQuarter = new Date(now.getFullYear(), currentQuarter * 3, 1);
+      list = list.filter((t) => new Date(t.txn_date) >= startOfQuarter);
+    } else if (dateFilter === 'This Year') {
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      list = list.filter((t) => new Date(t.txn_date) >= startOfYear);
+    }
+
+    // Sort By
+    list.sort((a, b) => {
+      if (sortBy === 'date_asc') {
+        return new Date(a.txn_date).getTime() - new Date(b.txn_date).getTime();
+      } else if (sortBy === 'amount_desc') {
+        return b.txn_total_amount - a.txn_total_amount;
+      } else if (sortBy === 'amount_asc') {
+        return a.txn_total_amount - b.txn_total_amount;
+      }
+      return new Date(b.txn_date).getTime() - new Date(a.txn_date).getTime();
+    });
+
+    return list;
+  }, [transactions, dateFilter, sortBy]);
+
+  // Dynamic Page Title
+  const getDocTypeTitle = () => {
+    switch (activeDocType) {
+      case TXN_TYPE_ESTIMATE:
+        return 'Estimates & Quotations';
+      case TXN_TYPE_PROFORMA_INVOICE:
+        return 'Proforma Invoices';
+      case TXN_TYPE_SALE_ORDER:
+        return 'Sale Orders';
+      case TXN_TYPE_DELIVERY_CHALLAN:
+        return 'Delivery Challans';
+      case TXN_TYPE_SALE_RETURN:
+        return 'Sale Returns (Credit Notes)';
+      default:
+        return 'Sale Invoices';
+    }
+  };
+
   if (isEditorOpen) {
     return (
       <SaleInvoiceFormView
@@ -108,23 +214,22 @@ export const SalesListView: React.FC = () => {
           loadTransactions();
           loadStats();
         }}
+        initialDocType={activeDocType}
       />
     );
   }
 
-  const currentTab = DOC_TABS.find((t) => t.id === activeDocType) || DOC_TABS[0];
-
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
             <ShoppingCart className="w-6 h-6 text-primary" />
-            Sales & Commercial Pipeline
+            <span>{getDocTypeTitle()}</span>
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Manage tax invoices, quotations, delivery notes, credit notes, and commercial conversion pipelines
+            Real-time sales lifecycle, invoice status tracking, payments received, and balance due
           </p>
         </div>
 
@@ -144,7 +249,7 @@ export const SalesListView: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground font-semibold rounded-xl text-xs shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Create {currentTab.label.split(' ')[0]}</span>
+            <span>+ Add {getDocTypeTitle().split(' ')[0]}</span>
           </button>
         </div>
       </div>
@@ -153,7 +258,7 @@ export const SalesListView: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-muted-foreground font-medium">Total Sales Revenue</p>
+            <p className="text-xs text-muted-foreground font-medium">Total Revenue</p>
             <h3 className="text-xl font-bold font-mono text-foreground mt-1">
               ₹{(stats?.totalSalesAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </h3>
@@ -192,7 +297,7 @@ export const SalesListView: React.FC = () => {
 
         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-muted-foreground font-medium">Invoices Count</p>
+            <p className="text-xs text-muted-foreground font-medium">Documents Count</p>
             <h3 className="text-xl font-bold font-mono text-foreground mt-1">
               {stats?.totalInvoicesCount || 0}
             </h3>
@@ -206,32 +311,41 @@ export const SalesListView: React.FC = () => {
         </div>
       </div>
 
-      {/* Sub-Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-border pb-2 overflow-x-auto">
-        {DOC_TABS.map((tab) => {
-          const isActive = activeDocType === tab.id;
-          const Icon = tab.icon;
+      {/* Point 14: Mini Sales Volume Trend Bar (toggled by Graph icon) */}
+      {showSalesGraph && (
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm animate-in fade-in duration-150">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wider">
+              Sales Volume Trend
+            </span>
+            <span className="text-[11px] text-muted-foreground font-mono">
+              {sortedAndFilteredTxns.length} Invoices Rendered
+            </span>
+          </div>
+          <div className="h-16 flex items-end gap-1.5 pt-2">
+            {sortedAndFilteredTxns.slice(0, 30).map((t, idx) => {
+              const maxAmt = Math.max(...sortedAndFilteredTxns.map((x) => x.txn_total_amount), 1000);
+              const heightPct = Math.max(12, Math.round((t.txn_total_amount / maxAmt) * 100));
+              return (
+                <div
+                  key={idx}
+                  className="flex-1 bg-primary/30 hover:bg-primary rounded-t transition-colors relative group"
+                  style={{ height: `${heightPct}%` }}
+                >
+                  <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-popover border border-border px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none">
+                    ₹{t.txn_total_amount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveDocType(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
-                isActive
-                  ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filter and Search Bar */}
+      {/* Point 14: Filter, Sort & 3 Action Icons Bar */}
       <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          {/* Search Input */}
           <div className="relative flex-1 w-full">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
             <input
@@ -243,214 +357,251 @@ export const SalesListView: React.FC = () => {
             />
           </div>
 
-          {/* Status Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            <button
-              onClick={() => handleStatusFilter(null)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                statusFilter === null
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
-            >
-              All Status
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                statusFilter === TXN_STATUS_PAID
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
-              }`}
-            >
-              Paid
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                statusFilter === TXN_STATUS_PARTIAL
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
-              }`}
-            >
-              Partial
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                statusFilter === TXN_STATUS_UNPAID
-                  ? 'bg-rose-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
-              }`}
-            >
-              Unpaid
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_CANCELLED)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                statusFilter === TXN_STATUS_CANCELLED
-                  ? 'bg-zinc-700 text-white shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
-              }`}
-            >
-              Cancelled
-            </button>
+          {/* Filter by Date Dropdown */}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
+              <Calendar className="w-3.5 h-3.5 text-primary" />
+              <select
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value as any)}
+                className="bg-transparent text-foreground outline-none text-xs font-medium cursor-pointer"
+              >
+                <option value="All">All Time</option>
+                <option value="This Week">This Week</option>
+                <option value="This Month">This Month</option>
+                <option value="This Quarter">This Quarter</option>
+                <option value="This Year">This Year</option>
+              </select>
+            </div>
+
+            {/* Sort By Dropdown */}
+            <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
+              <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+              <span className="text-muted-foreground text-[11px] font-medium">Sort By:</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="bg-transparent text-foreground outline-none text-xs font-medium cursor-pointer"
+              >
+                <option value="date_desc">Latest Date</option>
+                <option value="date_asc">Oldest Date</option>
+                <option value="amount_desc">Amount: High to Low</option>
+                <option value="amount_asc">Amount: Low to High</option>
+              </select>
+            </div>
+
+            {/* Point 14: 3 Functional Icon Buttons (Graph, XLS, Print) */}
+            <div className="flex items-center gap-1 border-l border-border pl-2">
+              {/* 1. Graph Toggle Button */}
+              <button
+                type="button"
+                onClick={() => setShowSalesGraph(!showSalesGraph)}
+                className={`p-2 rounded-lg border transition-colors ${
+                  showSalesGraph
+                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                    : 'bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary'
+                }`}
+                title="Toggle Sales Graph Trend"
+              >
+                <BarChart3 className="w-4 h-4" />
+              </button>
+
+              {/* 2. XLS Export Button */}
+              <button
+                type="button"
+                onClick={handleExportXLS}
+                className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-emerald-600 hover:bg-secondary transition-colors"
+                title="Export to Excel / CSV (.xlsx)"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+              </button>
+
+              {/* 3. Print Register Button */}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                title="Print Sales Register"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+        </div>
+
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
+          <button
+            onClick={() => handleStatusFilter(null)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === null
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            All Status
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_PAID
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
+            }`}
+          >
+            Paid
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_PARTIAL
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
+            }`}
+          >
+            Partial
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_UNPAID
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
+            }`}
+          >
+            Unpaid
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_CANCELLED)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_CANCELLED
+                ? 'bg-slate-700 text-white shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
+            }`}
+          >
+            Cancelled
+          </button>
         </div>
       </div>
 
-      {/* Main Documents Table */}
+      {/* Main Transactions Table */}
       <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-secondary/60 border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider select-none font-semibold">
+            <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
-                <th className="py-3 px-4">Date & Ref #</th>
-                <th className="py-3 px-4">Customer Name</th>
-                <th className="py-3 px-4 text-center">Payment Mode</th>
-                <th className="py-3 px-4 text-right">Total Amount</th>
-                <th className="py-3 px-4 text-right">Received</th>
-                <th className="py-3 px-4 text-right">Balance Due</th>
+                <th className="py-3 px-4">Ref #</th>
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Customer Details</th>
+                <th className="py-3 px-4 text-right">Total Amount (₹)</th>
+                <th className="py-3 px-4 text-right">Received (₹)</th>
+                <th className="py-3 px-4 text-right">Balance Due (₹)</th>
                 <th className="py-3 px-4 text-center">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/40">
-              {transactions.length === 0 ? (
+            <tbody className="divide-y divide-border/60">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
+                    <span>Loading transactions...</span>
+                  </td>
+                </tr>
+              ) : sortedAndFilteredTxns.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                    <p className="font-medium text-xs">No documents found matching your filter</p>
-                    <p className="text-[10px] text-muted-foreground mt-1">
-                      Click "+ Create {currentTab.label.split(' ')[0]}" above to record new transactions
+                    <p className="font-medium">No transactions found</p>
+                    <p className="text-[10px] mt-0.5">
+                      Create your first invoice or quotation using the button above.
                     </p>
                   </td>
                 </tr>
               ) : (
-                transactions.map((txn) => {
+                sortedAndFilteredTxns.map((txn) => {
+                  const isPaid = txn.txn_status === TXN_STATUS_PAID;
+                  const isPartial = txn.txn_status === TXN_STATUS_PARTIAL;
+                  const isUnpaid = txn.txn_status === TXN_STATUS_UNPAID;
                   const isCancelled = txn.txn_status === TXN_STATUS_CANCELLED;
-                  const canConvert =
-                    txn.txn_type === TXN_TYPE_ESTIMATE ||
-                    txn.txn_type === TXN_TYPE_SALE_ORDER ||
-                    txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN;
 
                   return (
-                    <tr
-                      key={txn.txn_id}
-                      className={`hover:bg-secondary/30 transition-colors ${
-                        isCancelled ? 'opacity-50' : ''
-                      }`}
-                    >
-                      {/* Date & Ref */}
+                    <tr key={txn.txn_id} className="hover:bg-secondary/30 transition-colors">
+                      <td className="py-3 px-4 font-mono font-semibold text-foreground">
+                        {txn.txn_ref_number_char}
+                        {txn.converted_from_ref_number && (
+                          <span className="block text-[10px] text-primary font-sans font-normal">
+                            from {txn.converted_from_ref_number}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground font-mono">{txn.txn_date}</td>
                       <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <div>
-                            <span className="font-mono font-bold text-foreground text-xs block">
-                              {txn.txn_ref_number_char}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              {txn.txn_date}
-                            </span>
-                          </div>
+                        <div className="font-semibold text-foreground">
+                          {txn.customer_name || 'Walk-in Customer'}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-2">
+                          {txn.customer_phone && <span>{txn.customer_phone}</span>}
+                          {txn.customer_gstin && <span>&bull; {txn.customer_gstin}</span>}
                         </div>
                       </td>
-
-                      {/* Customer */}
-                      <td className="py-3 px-4">
-                        <span className="font-semibold text-foreground block">
-                          {txn.customer_name}
-                        </span>
-                        {txn.customer_phone && (
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {txn.customer_phone}
-                          </span>
-                        )}
-                        {txn.converted_from_ref_number && (
-                          <span className="text-[9px] text-primary/80 font-mono block">
-                            via {txn.converted_from_ref_number}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Payment Mode */}
-                      <td className="py-3 px-4 text-center">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-secondary text-foreground font-medium font-mono">
-                          {txn.payment_type_name || 'Cash'}
-                        </span>
-                      </td>
-
-                      {/* Total Amount */}
                       <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
                         ₹{txn.txn_total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
-
-                      {/* Received Amount */}
-                      <td className="py-3 px-4 text-right font-mono text-emerald-500 font-medium">
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                         ₹{txn.txn_cash_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
-
-                      {/* Balance Due */}
-                      <td className="py-3 px-4 text-right font-mono">
-                        <span
-                          className={`font-semibold ${
-                            txn.txn_balance_amount > 0 ? 'text-rose-500' : 'text-muted-foreground'
-                          }`}
-                        >
-                          ₹{txn.txn_balance_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </span>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-rose-600 dark:text-rose-400">
+                        ₹{txn.txn_balance_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
-
-                      {/* Status */}
                       <td className="py-3 px-4 text-center">
-                        {isCancelled ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-500/10 text-zinc-400">
-                            Cancelled
-                          </span>
-                        ) : txn.txn_status === TXN_STATUS_PAID ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-500">
+                        {isPaid && (
+                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px]">
                             Paid
-                          </span>
-                        ) : txn.txn_status === TXN_STATUS_PARTIAL ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-500">
+                          </Badge>
+                        )}
+                        {isPartial && (
+                          <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px]">
                             Partial
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-500">
+                          </Badge>
+                        )}
+                        {isUnpaid && (
+                          <Badge variant="outline" className="bg-rose-500/10 text-rose-600 border-rose-500/30 text-[10px]">
                             Unpaid
-                          </span>
+                          </Badge>
+                        )}
+                        {isCancelled && (
+                          <Badge variant="outline" className="bg-slate-500/10 text-slate-500 border-slate-500/30 text-[10px]">
+                            Cancelled
+                          </Badge>
                         )}
                       </td>
-
-                      {/* Actions */}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
-                            type="button"
                             onClick={() => openPrintModal(txn)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-                            title="Print / Preview Invoice"
+                            className="p-1.5 rounded-lg border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                            title="Print / View Invoice"
                           >
-                            <Printer className="w-3.5 h-3.5 text-primary" />
+                            <Printer className="w-3.5 h-3.5" />
                           </button>
-
-                          {canConvert && !isCancelled && (
-                            <button
-                              type="button"
-                              onClick={() => handleConvert(txn)}
-                              className="px-2 py-1 bg-primary/10 hover:bg-primary/20 text-primary rounded-lg text-[10px] font-semibold flex items-center gap-1 transition-colors"
-                              title="Convert to Tax Invoice"
-                            >
-                              <ArrowRightLeft className="w-3 h-3" />
-                              <span>To Invoice</span>
-                            </button>
-                          )}
-
+                          {(txn.txn_type === TXN_TYPE_ESTIMATE ||
+                            txn.txn_type === TXN_TYPE_SALE_ORDER ||
+                            txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN) &&
+                            !isCancelled && (
+                              <button
+                                onClick={() => handleConvert(txn)}
+                                className="p-1.5 rounded-lg border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                                title="Convert to Tax Invoice"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           {!isCancelled && (
                             <button
-                              type="button"
                               onClick={() => handleCancel(txn)}
-                              className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                              title="Cancel / Void Invoice"
+                              className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors"
+                              title="Cancel Invoice"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                             </button>
@@ -466,11 +617,10 @@ export const SalesListView: React.FC = () => {
         </div>
       </div>
 
-      {/* Print Preview Modal */}
       <InvoicePrintPreviewModal
-        transaction={printingTransaction}
         isOpen={isPrintModalOpen}
         onClose={closePrintModal}
+        transaction={printingTransaction}
       />
     </div>
   );

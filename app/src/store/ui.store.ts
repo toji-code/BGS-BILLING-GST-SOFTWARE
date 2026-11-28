@@ -4,26 +4,57 @@ import { AppRoute } from '../types/route';
 
 export type { AppRoute };
 
+export type TextSizeOption = 'compact' | 'comfortable' | 'large' | 'extra-large';
+export type SidebarSizeOption = 'standard' | 'large' | 'extra-large';
+
 interface UIState {
   theme: 'dark' | 'light';
+  textSize: TextSizeOption;
+  sidebarSize: SidebarSizeOption;
   sidebarCollapsed: boolean;
   currentRoute: AppRoute;
   isSearchOpen: boolean;
+  isCompanyProfileModalOpen: boolean;
   dbHealth: DatabaseHealth | null;
 
   toggleTheme: () => void;
   setTheme: (theme: 'dark' | 'light') => void;
+  setTextSize: (size: TextSizeOption) => void;
+  setSidebarSize: (size: SidebarSizeOption) => void;
   toggleSidebar: () => void;
   setCurrentRoute: (route: AppRoute) => void;
   setSearchOpen: (open: boolean) => void;
+  setCompanyProfileModalOpen: (open: boolean) => void;
   fetchDbHealth: () => Promise<void>;
 }
 
+const applyTextSize = (size: TextSizeOption) => {
+  const sizeMap: Record<TextSizeOption, string> = {
+    compact: '95%',
+    comfortable: '105%', // Default 16px-17px scale (Point 7)
+    large: '115%',
+    'extra-large': '125%',
+  };
+  document.documentElement.style.fontSize = sizeMap[size] || '105%';
+};
+
+// Initial setup from localStorage
+const initialTheme = (localStorage.getItem('billing_theme_v2') as 'dark' | 'light') || 'light';
+const initialTextSize = (localStorage.getItem('billing_text_size') as TextSizeOption) || 'comfortable';
+const initialSidebarSize = (localStorage.getItem('billing_sidebar_size') as SidebarSizeOption) || 'large';
+
+if (typeof document !== 'undefined') {
+  applyTextSize(initialTextSize);
+}
+
 export const useUIStore = create<UIState>((set) => ({
-  theme: (localStorage.getItem('billing_theme_v2') as 'dark' | 'light') || 'light',
+  theme: initialTheme,
+  textSize: initialTextSize,
+  sidebarSize: initialSidebarSize,
   sidebarCollapsed: false,
   currentRoute: 'dashboard',
   isSearchOpen: false,
+  isCompanyProfileModalOpen: false,
   dbHealth: null,
 
   toggleTheme: () =>
@@ -48,9 +79,21 @@ export const useUIStore = create<UIState>((set) => ({
     set({ theme });
   },
 
+  setTextSize: (size: TextSizeOption) => {
+    localStorage.setItem('billing_text_size', size);
+    applyTextSize(size);
+    set({ textSize: size });
+  },
+
+  setSidebarSize: (size: SidebarSizeOption) => {
+    localStorage.setItem('billing_sidebar_size', size);
+    set({ sidebarSize: size });
+  },
+
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setCurrentRoute: (route: AppRoute) => set({ currentRoute: route }),
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
+  setCompanyProfileModalOpen: (open: boolean) => set({ isCompanyProfileModalOpen: open }),
 
   fetchDbHealth: async () => {
     try {

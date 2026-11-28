@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { CompanyManager } from '../main/company-manager';
 import { CompanyProfile } from '../../src/types/company';
+import { CompanyRepository } from '../db/repositories/company.repo';
 
 export function registerCompanyIPC(companyManager: CompanyManager): void {
   ipcMain.handle('company:list', async () => {
@@ -9,6 +10,28 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:getActive', async () => {
     return companyManager.getActiveCompany();
+  });
+
+  ipcMain.handle('company:getProfile', async () => {
+    try {
+      const repo = new CompanyRepository();
+      const profile = repo.getProfile();
+      return { success: true, profile };
+    } catch (err: any) {
+      console.error('[IPC] company:getProfile error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('company:updateProfile', async (_, profile: CompanyProfile) => {
+    try {
+      const repo = new CompanyRepository();
+      const saved = repo.saveProfile(profile);
+      return { success: true, profile: saved };
+    } catch (err: any) {
+      console.error('[IPC] company:updateProfile error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
   });
 
   ipcMain.handle('company:create', async (_, profile: CompanyProfile) => {

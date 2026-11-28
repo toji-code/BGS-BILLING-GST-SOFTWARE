@@ -128,10 +128,10 @@ export const ItemsView: React.FC = () => {
           </button>
           <button
             onClick={openCreateModal}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground font-semibold rounded-xl text-xs shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-md shadow-emerald-600/20 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Item / Service</span>
+            <span>+ Add Item</span>
           </button>
         </div>
       </div>
@@ -324,14 +324,15 @@ export const ItemsView: React.FC = () => {
                     item.item_stock_quantity <= (item.item_min_stock_quantity || 0) &&
                     (item.item_min_stock_quantity || 0) > 0;
                   const isSelected = (selectedItem?.item_id || selectedItem?.id) === itemId;
+                  const isSearchMatch = Boolean(filter.search && filter.search.trim().length > 0);
                   const secondaryDisplay = getSecondaryUnitDisplay(item);
 
                   return (
                     <tr
                       key={itemId}
                       onClick={() => selectItem(item)}
-                      className={`hover:bg-secondary/30 transition-colors cursor-pointer ${
-                        isSelected ? 'bg-primary/5' : ''
+                      className={`hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer ${
+                        isSearchMatch ? 'bg-slate-100 dark:bg-slate-800/80 font-medium' : isSelected ? 'bg-primary/5' : ''
                       }`}
                     >
                       {/* Name & SKU */}

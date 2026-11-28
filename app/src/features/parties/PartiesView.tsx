@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { usePartyStore } from '../../store/party.store';
 import { Party } from '../../types/party';
+import { PartyStatementItem } from '../../types/reports';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card } from '../../components/ui/card';
@@ -40,13 +41,37 @@ export const PartiesView: React.FC = () => {
     isLoading,
   } = usePartyStore();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'transactions'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'transactions'>('transactions');
+  const [partyTransactions, setPartyTransactions] = useState<PartyStatementItem[]>([]);
+  const [isLoadingTxns, setIsLoadingTxns] = useState(false);
 
   useEffect(() => {
     loadParties();
     loadStats();
     loadGroups();
   }, [loadParties, loadStats, loadGroups]);
+
+  useEffect(() => {
+    if (selectedParty && selectedParty.name_id && window.api) {
+      setIsLoadingTxns(true);
+      window.api
+        .getPartyStatement({ partyId: selectedParty.name_id })
+        .then((res) => {
+          if (res.success && res.data) {
+            setPartyTransactions(res.data.transactions || []);
+          } else {
+            setPartyTransactions([]);
+          }
+          setIsLoadingTxns(false);
+        })
+        .catch(() => {
+          setPartyTransactions([]);
+          setIsLoadingTxns(false);
+        });
+    } else {
+      setPartyTransactions([]);
+    }
+  }, [selectedParty]);
 
   const handleArchive = async (party: Party) => {
     if (confirm(`Are you sure you want to archive "${party.full_name}"?`)) {
@@ -443,13 +468,62 @@ export const PartiesView: React.FC = () => {
 
                 {activeTab === 'transactions' && (
                   <div className="space-y-4">
-                    <div className="p-8 text-center border border-dashed border-border rounded-xl space-y-2">
-                      <FileText className="w-8 h-8 text-muted-foreground/40 mx-auto" />
-                      <h3 className="text-xs font-semibold text-foreground">No Transactions Yet</h3>
-                      <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                        Invoices, payments, and credit notes for {selectedParty.full_name} will automatically appear in this ledger once created in Phase 3.
-                      </p>
-                    </div>
+                    {isLoadingTxns ? (
+                      <div className="py-12 text-center text-xs text-muted-foreground">
+                        Loading transaction history...
+                      </div>
+                    ) : partyTransactions.length === 0 ? (
+                      <div className="p-8 text-center border border-dashed border-border rounded-xl space-y-2">
+                        <FileText className="w-8 h-8 text-muted-foreground/40 mx-auto" />
+                        <h3 className="text-xs font-semibold text-foreground">No Transactions Yet</h3>
+                        <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                          Invoices, payments, and credit notes for {selectedParty.full_name} will automatically appear in this chronological ledger.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="border border-border rounded-xl overflow-hidden shadow-xs bg-card">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
+                            <tr>
+                              <th className="py-2.5 px-3">Date</th>
+                              <th className="py-2.5 px-3">Type</th>
+                              <th className="py-2.5 px-3 font-mono">Voucher #</th>
+                              <th className="py-2.5 px-3">Description</th>
+                              <th className="py-2.5 px-3 text-right font-mono">Debit (₹)</th>
+                              <th className="py-2.5 px-3 text-right font-mono">Credit (₹)</th>
+                              <th className="py-2.5 px-3 text-right font-mono">Balance (₹)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {partyTransactions.map((tx, idx) => (
+                              <tr key={idx} className="hover:bg-secondary/30 transition-colors">
+                                <td className="py-2.5 px-3 font-mono text-muted-foreground">{tx.date}</td>
+                                <td className="py-2.5 px-3">
+                                  <Badge variant="outline" className="text-[10px] font-medium">
+                                    {tx.voucher_type}
+                                  </Badge>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
+                                  {tx.voucher_number || '-'}
+                                </td>
+                                <td className="py-2.5 px-3 text-muted-foreground truncate max-w-xs">
+                                  {tx.description || '-'}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-600 dark:text-amber-400">
+                                  {tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                  {tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
+                                  ₹{tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

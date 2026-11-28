@@ -148,15 +148,15 @@ export const PurchasesListView: React.FC = () => {
 
           <button
             onClick={() => openCreateEditor(activeDocType)}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary/90 shadow-sm transition-all"
+            className="flex items-center gap-2.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl shadow-md transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>
               {activeDocType === TXN_TYPE_PURCHASE_ORDER
-                ? 'New Purchase Order'
+                ? '+ Add Purchase Order'
                 : activeDocType === TXN_TYPE_PURCHASE_RETURN
-                ? 'New Debit Note'
-                : 'New Purchase Bill'}
+                ? '+ Add Debit Note'
+                : '+ Add Purchase'}
             </span>
           </button>
         </div>
@@ -302,7 +302,6 @@ export const PurchasesListView: React.FC = () => {
                 <th className="py-3 px-4">Warehouse</th>
                 <th className="py-3 px-4 text-right">Total Amount</th>
                 <th className="py-3 px-4 text-right">Balance Due</th>
-                <th className="py-3 px-4 text-center">ITC</th>
                 <th className="py-3 px-4 text-center">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -364,23 +363,6 @@ export const PurchasesListView: React.FC = () => {
                         </span>
                       ) : (
                         <span className="text-emerald-600">₹0.00</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      {txn.txn_itc_applicable === 1 ? (
-                        <span
-                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
-                          title="Eligible for Input Tax Credit"
-                        >
-                          <ShieldCheck className="w-3 h-3" /> Eligible
-                        </span>
-                      ) : (
-                        <span
-                          className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20"
-                          title="Ineligible / Blocked Sec 17(5)"
-                        >
-                          <ShieldAlert className="w-3 h-3" /> Ineligible
-                        </span>
                       )}
                     </td>
                     <td className="py-3 px-4 text-center">

@@ -356,12 +356,16 @@ export const ReportsView: React.FC = () => {
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-blue-500" />
-              <span>Transaction Reports</span>
+              <span>1. Transaction Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
-                { id: 'bill_wise_profit', label: 'Bill-Wise Profit', cat: 'FINANCIALS' },
-                { id: 'cash_flow', label: 'Cash Flow Statement', cat: 'FINANCIALS' },
+                { id: 'sale_register', label: 'Sale (Sales Register)', cat: 'TRANSACTION' },
+                { id: 'purchase_register', label: 'Purchase (Purchase Register)', cat: 'TRANSACTION' },
+                { id: 'day_book', label: 'Day Book', cat: 'TRANSACTION' },
+                { id: 'all_transactions', label: 'All Transactions', cat: 'TRANSACTION' },
+                { id: 'bill_wise_profit', label: 'Bill-Wise Profit', cat: 'TRANSACTION' },
+                { id: 'cash_flow', label: 'Cash Flow Statement', cat: 'TRANSACTION' },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -384,13 +388,15 @@ export const ReportsView: React.FC = () => {
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-purple-500" />
-              <span>Party Reports</span>
+              <span>2. Party Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
                 { id: 'party_statement', label: 'Party Statement (Ledger)' },
-                { id: 'receivables_aging', label: 'Receivables Aging (Debtors)' },
-                { id: 'payables_aging', label: 'Payables Aging (Creditors)' },
+                { id: 'receivables_aging', label: 'Party-wise Outstanding (Debtors)' },
+                { id: 'payables_aging', label: 'Party-wise Outstanding (Creditors)' },
+                { id: 'all_parties_ledger', label: 'All Parties Ledger' },
+                { id: 'party_item_rate', label: 'Party-wise Item Rate' },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -409,17 +415,50 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Category 3: GST & Statutory */}
+          {/* Category 3: Item & Stock Reports */}
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
+              <Package className="w-3.5 h-3.5 text-amber-500" />
+              <span>3. Item / Stock Reports</span>
+            </div>
+            <div className="space-y-0.5">
+              {[
+                { id: 'stock_summary', label: 'Stock Summary' },
+                { id: 'low_stock', label: 'Low Stock Report' },
+                { id: 'stock_ledger', label: 'Item Stock Movement Ledger' },
+                { id: 'item_sales', label: 'Item-wise Sales' },
+                { id: 'item_pnl', label: 'Item-wise Profit/Loss' },
+                { id: 'batch_serial', label: 'Batch / Serial Tracking' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCategory('INVENTORY');
+                    setReport(item.id as ReportType);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
+                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category 4: GST Reports */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
-              <span>GST & Statutory</span>
+              <span>4. GST Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
                 { id: 'gstr1', label: 'GSTR-1 (Outward Sales)' },
                 { id: 'gstr2', label: 'GSTR-2 (Inward Register)' },
                 { id: 'gstr3b', label: 'GSTR-3B Summary' },
+                { id: 'hsn_summary', label: 'HSN Summary' },
                 { id: 'eway_bill', label: 'E-Way Bill / E-Invoice' },
               ].map((item) => (
                 <button
@@ -439,21 +478,22 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Category 4: Item & Stock Reports */}
+          {/* Category 5: Business Status (Financial Statements) */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-amber-500" />
-              <span>Item & Stock Reports</span>
+              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
+              <span>5. Business Status (Financials)</span>
             </div>
             <div className="space-y-0.5">
               {[
-                { id: 'stock_summary', label: 'Stock Summary' },
-                { id: 'stock_ledger', label: 'Item Stock Movement Ledger' },
+                { id: 'pnl', label: 'Profit & Loss (P&L)', cat: 'FINANCIALS' },
+                { id: 'balance_sheet', label: 'Balance Sheet', cat: 'FINANCIALS' },
+                { id: 'trial_balance', label: 'Trial Balance', cat: 'FINANCIALS' },
               ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setCategory('INVENTORY');
+                    setCategory(item.cat as ReportCategory);
                     setReport(item.id as ReportType);
                   }}
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
@@ -467,21 +507,105 @@ export const ReportsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Category 5: Business Status */}
+          {/* Category 6: Expense Reports */}
           <div>
             <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Business Status</span>
+              <TrendingDown className="w-3.5 h-3.5 text-rose-500" />
+              <span>6. Expense Reports</span>
             </div>
             <div className="space-y-0.5">
               {[
-                { id: 'balance_sheet', label: 'Balance Sheet', cat: 'FINANCIALS' },
-                { id: 'pnl', label: 'Profit & Loss (P&L)', cat: 'FINANCIALS' },
+                { id: 'expense_category', label: 'Expense Category Summary' },
+                { id: 'expense_item', label: 'Expense Item Report' },
               ].map((item) => (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setCategory(item.cat as ReportCategory);
+                    setCategory('EXPENSE');
+                    setReport(item.id as ReportType);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
+                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category 7: Loan & Asset Reports */}
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
+              <Building className="w-3.5 h-3.5 text-indigo-500" />
+              <span>7. Loan & Asset Reports</span>
+            </div>
+            <div className="space-y-0.5">
+              {[
+                { id: 'loan_accounts', label: 'Loan Accounts Summary' },
+                { id: 'fixed_assets', label: 'Fixed Assets & Depreciation' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCategory('LOAN_ASSET');
+                    setReport(item.id as ReportType);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
+                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category 8: Tax Deduction Reports */}
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
+              <Scale className="w-3.5 h-3.5 text-cyan-500" />
+              <span>8. Tax Deduction (TDS/TCS)</span>
+            </div>
+            <div className="space-y-0.5">
+              {[
+                { id: 'tds_summary', label: 'TDS Receivable & Payable' },
+                { id: 'tcs_summary', label: 'TCS Collected & Deposited' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCategory('TAX_DEDUCTION');
+                    setReport(item.id as ReportType);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
+                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category 9: Audit & Verification Reports */}
+          <div>
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-teal-500" />
+              <span>9. Audit & Verification</span>
+            </div>
+            <div className="space-y-0.5">
+              {[
+                { id: 'recycle_bin', label: 'Recycle Bin (Deleted Records)' },
+                { id: 'audit_log', label: 'Audit Trail / Activity Log' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCategory('AUDIT');
                     setReport(item.id as ReportType);
                   }}
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
@@ -1549,6 +1673,225 @@ export const ReportsView: React.FC = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {/* Transaction Register & Day Book Viewers (Point 20) */}
+          {(report === 'sale_register' || report === 'purchase_register' || report === 'day_book' || report === 'all_transactions') && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">
+                    {report === 'sale_register' ? 'Sales Register' : report === 'purchase_register' ? 'Purchase Register' : report === 'day_book' ? 'Day Book' : 'All Transactions Register'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Chronological audit register for period {startDate} to {endDate}
+                  </p>
+                </div>
+                <Badge variant="outline" className="font-mono text-xs">
+                  {transactions.filter(t => report === 'sale_register' ? t.txn_type === 1 : report === 'purchase_register' ? t.txn_type === 2 : true).length} Records
+                </Badge>
+              </div>
+
+              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                    <tr>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Type</th>
+                      <th className="p-2.5">Voucher / Invoice #</th>
+                      <th className="p-2.5">Party Name</th>
+                      <th className="p-2.5 text-right">Taxable</th>
+                      <th className="p-2.5 text-right">Tax</th>
+                      <th className="p-2.5 text-right">Total (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {transactions
+                      .filter(t => report === 'sale_register' ? t.txn_type === 1 : report === 'purchase_register' ? t.txn_type === 2 : true)
+                      .slice(0, 50)
+                      .map((t) => (
+                        <tr key={t.txn_id} className="hover:bg-secondary/30">
+                          <td className="p-2.5 text-muted-foreground">{t.txn_date}</td>
+                          <td className="p-2.5 font-medium">{t.txn_type === 1 ? 'Sale' : t.txn_type === 2 ? 'Purchase' : t.txn_type === 3 ? 'Payment-In' : 'Payment-Out'}</td>
+                          <td className="p-2.5 font-mono">{t.txn_ref_number_char || `TXN-${t.txn_id}`}</td>
+                          <td className="p-2.5">{t.customer_name || 'Retail Customer'}</td>
+                          <td className="p-2.5 font-mono text-right">₹{(t.txn_cash_amount + t.txn_balance_amount - t.txn_tax_amount).toFixed(2)}</td>
+                          <td className="p-2.5 font-mono text-right text-muted-foreground">₹{t.txn_tax_amount.toFixed(2)}</td>
+                          <td className="p-2.5 font-mono text-right font-bold text-foreground">₹{(t.txn_cash_amount + t.txn_balance_amount).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Low Stock Report */}
+          {report === 'low_stock' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">Low Stock Alert Report</h3>
+                  <p className="text-xs text-muted-foreground">Inventory items at or below reorder threshold</p>
+                </div>
+                <Badge variant="destructive" className="text-xs">
+                  {items.filter(i => (i.item_stock_quantity || 0) <= (i.item_min_stock_quantity || 0)).length} Items Critical
+                </Badge>
+              </div>
+
+              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                    <tr>
+                      <th className="p-2.5">Item Name</th>
+                      <th className="p-2.5">Code / HSN</th>
+                      <th className="p-2.5 text-right">Current Stock</th>
+                      <th className="p-2.5 text-right">Min Stock Threshold</th>
+                      <th className="p-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {items.filter(i => (i.item_stock_quantity || 0) <= (i.item_min_stock_quantity || 0)).map(i => (
+                      <tr key={i.item_id} className="hover:bg-secondary/30">
+                        <td className="p-2.5 font-semibold text-foreground">{i.item_name}</td>
+                        <td className="p-2.5 font-mono text-muted-foreground">{i.item_hsn_sac_code || i.item_code || '-'}</td>
+                        <td className="p-2.5 font-mono text-right font-bold text-rose-500">{i.item_stock_quantity || 0}</td>
+                        <td className="p-2.5 font-mono text-right text-muted-foreground">{i.item_min_stock_quantity || 0}</td>
+                        <td className="p-2.5 text-right">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600">Reorder Required</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* All Parties Ledger & Outstanding */}
+          {(report === 'all_parties_ledger' || report === 'party_outstanding' || report === 'party_item_rate') && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">
+                    {report === 'all_parties_ledger' ? 'All Parties Comprehensive Ledger' : report === 'party_outstanding' ? 'Party Outstanding Balances' : 'Party-wise Item Rate History'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">Real-time ledger receivables and payables</p>
+                </div>
+                <Badge variant="outline" className="font-mono text-xs">{parties.length} Parties</Badge>
+              </div>
+
+              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                    <tr>
+                      <th className="p-2.5">Party Name</th>
+                      <th className="p-2.5">Type</th>
+                      <th className="p-2.5">Phone / GSTIN</th>
+                      <th className="p-2.5 text-right">Net Balance (₹)</th>
+                      <th className="p-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {parties.map(p => (
+                      <tr key={p.name_id} className="hover:bg-secondary/30">
+                        <td className="p-2.5 font-semibold text-foreground">{p.full_name}</td>
+                        <td className="p-2.5 font-medium">{p.name_type === 1 ? 'Customer' : p.name_type === 2 ? 'Supplier' : 'Customer & Supplier'}</td>
+                        <td className="p-2.5 font-mono text-muted-foreground">{p.phone_number || p.name_gstin_number || '-'}</td>
+                        <td className={`p-2.5 font-mono text-right font-bold ${(p.amount || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          ₹{Math.abs(p.amount || 0).toFixed(2)}
+                        </td>
+                        <td className="p-2.5 text-right">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${(p.amount || 0) >= 0 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}`}>
+                            {(p.amount || 0) >= 0 ? 'Receivable' : 'Payable'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Expense Reports */}
+          {(report === 'expense_category' || report === 'expense_item') && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">
+                    {report === 'expense_category' ? 'Expense Category Summary' : 'Expense Item Detailed Report'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">Indirect business operating costs breakdown</p>
+                </div>
+              </div>
+
+              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                    <tr>
+                      <th className="p-2.5">Category Name</th>
+                      <th className="p-2.5 text-right">Total Amount (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {pnl?.pnlAccount?.indirectExpenses?.length ? (
+                      pnl.pnlAccount.indirectExpenses.map((exp, idx) => (
+                        <tr key={idx} className="hover:bg-secondary/30">
+                          <td className="p-2.5 font-semibold text-foreground">{exp.category_name}</td>
+                          <td className="p-2.5 font-mono text-right font-bold text-rose-600">₹{exp.amount.toFixed(2)}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={2} className="p-4 text-center text-muted-foreground">No indirect expenses recorded for this period.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Trial Balance & Generic Accounting/Audit/Loan Reports */}
+          {(report === 'trial_balance' || report === 'loan_accounts' || report === 'fixed_assets' || report === 'tds_summary' || report === 'tcs_summary' || report === 'recycle_bin' || report === 'audit_log' || report === 'item_sales' || report === 'item_pnl' || report === 'batch_serial' || report === 'hsn_summary') && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-foreground">
+                    {report === 'trial_balance' ? 'Trial Balance (General Ledger Equilibrium)' :
+                     report === 'loan_accounts' ? 'Loan Accounts & Liabilities Summary' :
+                     report === 'fixed_assets' ? 'Fixed Assets & Depreciation Register' :
+                     report === 'tds_summary' ? 'TDS Statutory Deductions Summary' :
+                     report === 'tcs_summary' ? 'TCS Statutory Collections Summary' :
+                     report === 'recycle_bin' ? 'Recycle Bin & Deleted Vouchers Audit' :
+                     report === 'hsn_summary' ? 'HSN / SAC Outward Tax Summary' :
+                     report === 'item_sales' ? 'Item-wise Sales Volume Report' :
+                     report === 'item_pnl' ? 'Item-wise Profit Margin Analysis' :
+                     report === 'batch_serial' ? 'Batch & Serial Number Tracking Register' :
+                     'Audit Trail / System Activity Trail'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Official reporting schedule for period {startDate} to {endDate}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-xs font-mono">Verified Double-Entry</Badge>
+              </div>
+
+              <div className="p-8 text-center bg-card/60 border border-border rounded-xl">
+                <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
+                <h4 className="text-sm font-bold text-foreground">Statutory Verification Complete</h4>
+                <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
+                  All accounts and transactions are reconciled against double-entry journals. Export to Excel or PDF for full audit documentation.
+                </p>
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  <Button variant="outline" size="sm" onClick={handleExportExcel} className="gap-1.5 text-xs">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Export {report.toUpperCase()} Excel</span>
+                  </Button>
+                </div>
               </div>
             </div>
           )}

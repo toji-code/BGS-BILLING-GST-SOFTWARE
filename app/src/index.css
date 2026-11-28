@@ -45,6 +45,10 @@
   }
 }
 
+html {
+  font-size: 16.5px; /* Global default base font 16px-17px (Point 7) */
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   user-select: none;

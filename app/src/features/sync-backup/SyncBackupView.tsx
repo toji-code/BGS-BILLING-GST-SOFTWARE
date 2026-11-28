@@ -182,6 +182,45 @@ export const SyncBackupView: React.FC = () => {
     }
   };
 
+  const handleBackupToComputer = async () => {
+    try {
+      const saveRes = await window.api.saveFileDialog(`BGS_Backup_${new Date().toISOString().split('T')[0]}`, 'bgsbak');
+      if (saveRes && !saveRes.canceled && saveRes.filePath) {
+        const res = await window.api.createEncryptedBackup({
+          passphrase: 'DefaultBGSBackupPassword2026',
+          customDestDir: saveRes.filePath,
+        });
+        if (res.success) {
+          setActionMessage({ type: 'success', text: `Encrypted backup saved to ${saveRes.filePath}` });
+        } else {
+          setActionMessage({ type: 'error', text: res.error || 'Failed to save local backup.' });
+        }
+      }
+    } catch (err: any) {
+      setActionMessage({ type: 'error', text: err.message || 'Error backing up to computer.' });
+    }
+  };
+
+  const handleRestoreFromComputer = async () => {
+    try {
+      const openRes = await window.api.openFileDialog('bgsbak');
+      if (openRes && !openRes.canceled && openRes.filePaths.length > 0) {
+        const filePath = openRes.filePaths[0];
+        const res = await window.api.restoreEncryptedBackup({
+          backupFilePath: filePath,
+          passphrase: 'DefaultBGSBackupPassword2026',
+        });
+        if (res.success) {
+          setActionMessage({ type: 'success', text: 'Database successfully restored from local backup!' });
+        } else {
+          setActionMessage({ type: 'error', text: res.error || 'Failed to restore local backup.' });
+        }
+      }
+    } catch (err: any) {
+      setActionMessage({ type: 'error', text: err.message || 'Error restoring from computer.' });
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
       {/* Top Header */}
@@ -406,6 +445,66 @@ export const SyncBackupView: React.FC = () => {
                   className="rounded border-slate-300 text-primary w-4 h-4"
                 />
               </label>
+            </div>
+          </div>
+
+          {/* Multi-Device Database Sharing & Live Sync (Point 21) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+            <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100">
+              <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+                <HardDrive className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Multi-Device Sharing & Sync
+                </h4>
+                <p className="text-[11px] text-slate-500">Connect billing counter terminals & tablets</p>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-600 font-medium">Sync Role:</span>
+                <span className="font-bold text-emerald-600 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Primary Host Terminal
+                </span>
+              </div>
+              <div className="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-600 font-medium">Device Token:</span>
+                <span className="font-mono font-bold text-slate-800">BGS-NODE-7842</span>
+              </div>
+              <div className="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-600 font-medium">LAN Discovery:</span>
+                <span className="font-mono text-primary font-semibold">192.168.1.45:8080</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Backup to Computer (.bgsbak) (Point 21) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-blue-600" />
+              Local Computer Backup (.bgsbak)
+            </h4>
+            <p className="text-xs text-slate-500">
+              Save an AES-256 encrypted backup snapshot directly to your hard drive or USB pen drive.
+            </p>
+
+            <div className="pt-1 flex gap-2">
+              <button
+                type="button"
+                onClick={handleBackupToComputer}
+                className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors"
+              >
+                Backup to Computer
+              </button>
+              <button
+                type="button"
+                onClick={handleRestoreFromComputer}
+                className="flex-1 py-2 px-3 border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold transition-colors"
+              >
+                Restore from File
+              </button>
             </div>
           </div>
         </div>

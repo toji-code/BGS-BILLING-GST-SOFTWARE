@@ -32,12 +32,14 @@ import {
   CreditCard,
   DollarSign,
   Cloud,
+  Edit2,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
+import { usePartyStore } from '../../store/party.store';
 import { cn } from '../ui/button';
 import {
   TXN_TYPE_DELIVERY_CHALLAN,
@@ -54,11 +56,19 @@ import {
 } from '../../types/purchase';
 
 export const LeftSidebar: React.FC = () => {
-  const { currentRoute, setCurrentRoute, sidebarCollapsed, toggleSidebar } = useUIStore();
+  const {
+    currentRoute,
+    setCurrentRoute,
+    sidebarCollapsed,
+    toggleSidebar,
+    sidebarSize,
+    setCompanyProfileModalOpen,
+  } = useUIStore();
   const { canAccessRoute } = useAuthStore();
   const { activeCompany, setCreateModalOpen } = useCompanyStore();
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
+  const { openCreateModal: openPartyModal } = usePartyStore();
 
   const [saleExpanded, setSaleExpanded] = useState(true);
   const [purchaseExpanded, setPurchaseExpanded] = useState(true);
@@ -83,20 +93,54 @@ export const LeftSidebar: React.FC = () => {
     setCurrentRoute('purchases');
   };
 
+  const sidebarWidthClass = sidebarCollapsed
+    ? 'w-16'
+    : sidebarSize === 'standard'
+    ? 'w-56'
+    : sidebarSize === 'extra-large'
+    ? 'w-72'
+    : 'w-64'; // Default Large (Point 9 & 10)
+
   return (
     <aside
       className={cn(
         'h-full border-r border-border bg-slate-900 text-slate-100 flex flex-col justify-between transition-all duration-200 select-none z-20 shrink-0',
-        sidebarCollapsed ? 'w-16' : 'w-60'
+        sidebarWidthClass
       )}
     >
       {/* Navigation Links */}
       <div className="flex flex-col py-2 px-2 gap-0.5 overflow-y-auto flex-1">
+        {/* Point 23: My Company Profile Trigger */}
+        <div
+          onClick={() => setCompanyProfileModalOpen(true)}
+          className="p-2 mb-1.5 bg-slate-800/80 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors flex items-center justify-between group border border-slate-700/60"
+          title="Click to Edit Company Profile"
+        >
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="w-7 h-7 rounded-md bg-red-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+              <Building2 className="w-4 h-4" />
+            </div>
+            {!sidebarCollapsed && (
+              <div className="flex flex-col truncate">
+                <span className="text-xs font-bold text-white truncate">
+                  {activeCompany?.name || 'My Company'}
+                </span>
+                <span className="text-[10px] text-slate-400 font-mono truncate">
+                  {activeCompany?.state || 'GST Ready'}
+                </span>
+              </div>
+            )}
+          </div>
+          {!sidebarCollapsed && (
+            <Edit2 className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors" />
+          )}
+        </div>
+
         {/* 1. Home / Dashboard */}
         <button
           onClick={() => navigate('dashboard')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left group',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left group',
             currentRoute === 'dashboard'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -107,12 +151,12 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && <span className="truncate">Home</span>}
         </button>
 
-        {/* 2. Parties */}
+        {/* 2. Parties (Point 10: bold font, hover + opens Add Party modal immediately) */}
         <div className="flex items-center group relative">
           <button
             onClick={() => navigate('parties')}
             className={cn(
-              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
               currentRoute === 'parties'
                 ? 'bg-red-600 text-white font-bold shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -124,9 +168,13 @@ export const LeftSidebar: React.FC = () => {
           </button>
           {!sidebarCollapsed && (
             <button
-              onClick={() => navigate('parties')}
+              onClick={(e) => {
+                e.stopPropagation();
+                openPartyModal();
+                navigate('parties');
+              }}
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Add Party"
+              title="Add Party Now (+)"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -138,7 +186,7 @@ export const LeftSidebar: React.FC = () => {
           <button
             onClick={() => navigate('items')}
             className={cn(
-              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
               currentRoute === 'items'
                 ? 'bg-red-600 text-white font-bold shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -152,25 +200,24 @@ export const LeftSidebar: React.FC = () => {
             <button
               onClick={() => navigate('items')}
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Add Item"
+              title="Items Catalog"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* 4. Sale Group (Expandable) */}
+        {/* 4. Sale Group (Expandable - Point 18 & 19) */}
         <div>
           <button
             onClick={() => {
-              if (sidebarCollapsed) {
-                navigate('sales');
-              } else {
+              navigate('sales-invoices');
+              if (!sidebarCollapsed) {
                 setSaleExpanded(!saleExpanded);
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
               currentRoute === 'sales' ||
                 currentRoute === 'sales-invoices' ||
                 currentRoute === 'sales-estimates' ||
@@ -200,9 +247,9 @@ export const LeftSidebar: React.FC = () => {
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('sales')}
+                  onClick={() => navigate('sales-invoices')}
                   className={cn(
-                    'flex-1 text-[11px] text-left font-medium truncate',
+                    'flex-1 text-xs text-left font-medium truncate',
                     currentRoute === 'sales' || currentRoute === 'sales-invoices'
                       ? 'text-red-400 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
@@ -221,8 +268,11 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('sales')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('sales-estimates')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-estimates' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Estimate / Quotation
                 </button>
@@ -237,13 +287,16 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('banking')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('sales-payment-in')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-payment-in' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Payment-In
                 </button>
                 <button
-                  onClick={() => navigate('banking')}
+                  onClick={() => navigate('sales-payment-in')}
                   className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
                   title="Record Payment-In"
                 >
@@ -253,8 +306,11 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('sales')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('sales-orders')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-orders' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Sale Order
                 </button>
@@ -269,8 +325,11 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('sales')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('sales-challans')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-challans' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Delivery Challan
                 </button>
@@ -285,8 +344,11 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('sales')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('sales-returns')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-returns' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Sale Return (Credit Note)
                 </button>
@@ -298,52 +360,35 @@ export const LeftSidebar: React.FC = () => {
                   <Plus className="w-3 h-3" />
                 </button>
               </div>
-
-              {/* POS */}
-              <button
-                onClick={() => navigate('pos')}
-                className={cn(
-                  'w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors text-left mt-1',
-                  currentRoute === 'pos'
-                    ? 'bg-emerald-600 text-white font-bold'
-                    : 'text-emerald-400 hover:bg-slate-800/80 hover:text-emerald-300'
-                )}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Zap className="w-3 h-3 text-amber-400" />
-                  <span>Vyapar POS</span>
-                </div>
-                <span className="text-[9px] px-1 bg-amber-400/20 text-amber-300 rounded font-bold">FAST</span>
-              </button>
             </div>
           )}
         </div>
 
-        {/* 5. Purchase & Expense (Expandable) */}
+        {/* 5. Purchase Group (Expandable - Point 18 & 19) */}
         <div>
           <button
             onClick={() => {
-              if (sidebarCollapsed) {
-                navigate('purchases');
-              } else {
+              navigate('purchase-bills');
+              if (!sidebarCollapsed) {
                 setPurchaseExpanded(!purchaseExpanded);
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
               currentRoute === 'purchases' ||
                 currentRoute === 'purchase-bills' ||
                 currentRoute === 'purchase-orders' ||
                 currentRoute === 'purchase-returns' ||
+                currentRoute === 'purchase-payment-out' ||
                 currentRoute === 'purchase-expenses'
                 ? 'text-white font-bold'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             )}
-            title={sidebarCollapsed ? 'Purchases' : undefined}
+            title={sidebarCollapsed ? 'Purchase Hub' : undefined}
           >
             <div className="flex items-center gap-3">
               <ShoppingBag className="w-4 h-4 shrink-0 text-blue-400" />
-              {!sidebarCollapsed && <span>Purchase & Expense</span>}
+              {!sidebarCollapsed && <span>Purchase</span>}
             </div>
             {!sidebarCollapsed && (
               <ChevronDown
@@ -356,10 +401,12 @@ export const LeftSidebar: React.FC = () => {
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('purchases')}
+                  onClick={() => navigate('purchase-bills')}
                   className={cn(
-                    'flex-1 text-[11px] text-left font-medium truncate',
-                    currentRoute === 'purchases' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'purchases' || currentRoute === 'purchase-bills'
+                      ? 'text-blue-400 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
                   )}
                 >
                   Purchase Bills
@@ -375,13 +422,16 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('banking')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('purchase-payment-out')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'purchase-payment-out' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Payment-Out
                 </button>
                 <button
-                  onClick={() => navigate('banking')}
+                  onClick={() => navigate('purchase-payment-out')}
                   className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
                   title="Record Payment-Out"
                 >
@@ -391,8 +441,11 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('purchases')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('purchase-orders')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'purchase-orders' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
                   Purchase Orders
                 </button>
@@ -407,10 +460,13 @@ export const LeftSidebar: React.FC = () => {
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
-                  onClick={() => navigate('purchases')}
-                  className="flex-1 text-[11px] text-left font-medium text-slate-400 hover:text-slate-200 truncate"
+                  onClick={() => navigate('purchase-returns')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'purchase-returns' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
                 >
-                  Purchase Return
+                  Purchase Return (Debit Note)
                 </button>
                 <button
                   onClick={(e) => handleQuickPurchase(TXN_TYPE_PURCHASE_RETURN, e)}
@@ -425,8 +481,8 @@ export const LeftSidebar: React.FC = () => {
                 <button
                   onClick={() => navigate('purchase-expenses')}
                   className={cn(
-                    'flex-1 text-[11px] text-left font-medium truncate',
-                    currentRoute === 'purchase-expenses' ? 'text-rose-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'purchase-expenses' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
                   )}
                 >
                   Expenses
@@ -434,7 +490,7 @@ export const LeftSidebar: React.FC = () => {
                 <button
                   onClick={() => navigate('purchase-expenses')}
                   className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Record Expense"
+                  title="Add Expense"
                 >
                   <Plus className="w-3 h-3" />
                 </button>
@@ -443,31 +499,25 @@ export const LeftSidebar: React.FC = () => {
           )}
         </div>
 
-        {/* 6. Cash & Bank (Expandable) */}
+        {/* 6. Cash & Bank */}
         <div>
           <button
             onClick={() => {
-              if (sidebarCollapsed) {
-                navigate('banking');
-              } else {
+              navigate('banking');
+              if (!sidebarCollapsed) {
                 setBankingExpanded(!bankingExpanded);
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
-              currentRoute === 'banking' ||
-                currentRoute === 'banking-banks' ||
-                currentRoute === 'banking-cash' ||
-                currentRoute === 'banking-cheques' ||
-                currentRoute === 'banking-loans' ||
-                currentRoute === 'banking-assets'
-                ? 'bg-red-600 text-white font-bold shadow-sm'
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              currentRoute.startsWith('banking')
+                ? 'text-white font-bold'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             )}
             title={sidebarCollapsed ? 'Cash & Bank' : undefined}
           >
             <div className="flex items-center gap-3">
-              <Landmark className="w-4 h-4 shrink-0 text-emerald-400" />
+              <Landmark className="w-4 h-4 shrink-0 text-purple-400" />
               {!sidebarCollapsed && <span>Cash & Bank</span>}
             </div>
             {!sidebarCollapsed && (
@@ -480,39 +530,49 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && bankingExpanded && (
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
               <button
-                onClick={() => navigate('banking')}
-                className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 text-left"
+                onClick={() => navigate('banking-banks')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-banks' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
               >
-                <span>Bank Accounts</span>
-                <span className="text-[10px] text-slate-500">+</span>
+                Bank Accounts
               </button>
               <button
-                onClick={() => navigate('banking')}
-                className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 text-left"
+                onClick={() => navigate('banking-cash')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-cash' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
               >
-                <span>Cash in Hand</span>
-                <span className="text-[10px] text-slate-500">+</span>
+                Cash in Hand
               </button>
               <button
-                onClick={() => navigate('banking')}
-                className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 text-left"
+                onClick={() => navigate('banking-cheques')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-cheques' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
               >
-                <span>Cheques</span>
-                <span className="text-[10px] text-slate-500">+</span>
+                Cheques & Settlements
               </button>
               <button
-                onClick={() => navigate('banking')}
-                className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 text-left"
+                onClick={() => navigate('banking-loans')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-loans' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
               >
-                <span>Loan Accounts</span>
-                <span className="text-[10px] text-slate-500">+</span>
+                Loan Accounts
               </button>
               <button
-                onClick={() => navigate('banking')}
-                className="w-full flex items-center justify-between px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:bg-slate-800/80 hover:text-slate-200 text-left"
+                onClick={() => navigate('banking-assets')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-assets' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
               >
-                <span>Fixed Assets</span>
-                <span className="text-[10px] text-slate-500">+</span>
+                Fixed Assets
               </button>
             </div>
           )}
@@ -522,14 +582,13 @@ export const LeftSidebar: React.FC = () => {
         <div>
           <button
             onClick={() => {
-              if (sidebarCollapsed) {
-                navigate('warehouses');
-              } else {
+              navigate('warehouses');
+              if (!sidebarCollapsed) {
                 setInventoryExpanded(!inventoryExpanded);
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
               currentRoute === 'warehouses' || currentRoute === 'batch-serial' || currentRoute === 'manufacturing'
                 ? 'text-white font-bold'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -537,7 +596,7 @@ export const LeftSidebar: React.FC = () => {
             title={sidebarCollapsed ? 'Inventory' : undefined}
           >
             <div className="flex items-center gap-3">
-              <Warehouse className="w-4 h-4 shrink-0 text-amber-400" />
+              <Boxes className="w-4 h-4 shrink-0 text-amber-400" />
               {!sidebarCollapsed && <span>Inventory & BOM</span>}
             </div>
             {!sidebarCollapsed && (
@@ -552,8 +611,8 @@ export const LeftSidebar: React.FC = () => {
               <button
                 onClick={() => navigate('warehouses')}
                 className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-[11px] text-left transition-colors',
-                  currentRoute === 'warehouses' ? 'bg-amber-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'warehouses' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
                 )}
               >
                 Godowns & Stores
@@ -561,8 +620,8 @@ export const LeftSidebar: React.FC = () => {
               <button
                 onClick={() => navigate('batch-serial')}
                 className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-[11px] text-left transition-colors',
-                  currentRoute === 'batch-serial' ? 'bg-amber-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'batch-serial' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
                 )}
               >
                 Batch & Serial
@@ -570,8 +629,8 @@ export const LeftSidebar: React.FC = () => {
               <button
                 onClick={() => navigate('manufacturing')}
                 className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-[11px] text-left transition-colors',
-                  currentRoute === 'manufacturing' ? 'bg-amber-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'manufacturing' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
                 )}
               >
                 Manufacturing (BOM)
@@ -584,7 +643,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('accounting')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'accounting'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -599,7 +658,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('reports')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'reports'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -614,7 +673,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('marketing')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'marketing'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -629,7 +688,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('utilities')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'utilities'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -644,7 +703,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('sync-backup')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'sync-backup'
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -659,7 +718,7 @@ export const LeftSidebar: React.FC = () => {
         <button
           onClick={() => navigate('settings')}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all text-left',
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
             currentRoute === 'settings'
               ? 'bg-blue-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'

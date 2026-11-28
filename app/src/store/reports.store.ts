@@ -15,27 +15,62 @@ import {
   EInvoicePayload,
 } from '../types/reports';
 
-export type ReportCategory = 'FINANCIALS' | 'GST' | 'INVENTORY' | 'PARTY';
+export type ReportCategory =
+  | 'TRANSACTION'
+  | 'PARTY'
+  | 'INVENTORY'
+  | 'GST'
+  | 'FINANCIALS'
+  | 'EXPENSE'
+  | 'LOAN_ASSET'
+  | 'TAX_DEDUCTION'
+  | 'AUDIT';
 
 export type ReportType =
-  // Financials
-  | 'pnl'
-  | 'balance_sheet'
-  | 'cash_flow'
+  // 1. Transaction
+  | 'sale_register'
+  | 'purchase_register'
+  | 'day_book'
+  | 'all_transactions'
   | 'bill_wise_profit'
-  // GST
+  | 'cash_flow'
+  // 2. Party
+  | 'party_statement'
+  | 'party_outstanding'
+  | 'all_parties_ledger'
+  | 'party_item_rate'
+  | 'receivables_aging'
+  | 'payables_aging'
+  // 3. Inventory
+  | 'stock_summary'
+  | 'low_stock'
+  | 'stock_ledger'
+  | 'item_sales'
+  | 'item_pnl'
+  | 'batch_serial'
+  // 4. GST
   | 'gstr1'
   | 'gstr2'
   | 'gstr3b'
+  | 'hsn_summary'
   | 'eway_bill'
   | 'einvoice'
-  // Inventory
-  | 'stock_summary'
-  | 'stock_ledger'
-  // Party
-  | 'party_statement'
-  | 'receivables_aging'
-  | 'payables_aging';
+  // 5. Financials
+  | 'pnl'
+  | 'balance_sheet'
+  | 'trial_balance'
+  // 6. Expense
+  | 'expense_category'
+  | 'expense_item'
+  // 7. Loan & Asset
+  | 'loan_accounts'
+  | 'fixed_assets'
+  // 8. Tax Deduction
+  | 'tds_summary'
+  | 'tcs_summary'
+  // 9. Audit
+  | 'recycle_bin'
+  | 'audit_log';
 
 export type DatePreset =
   | 'today'
@@ -169,9 +204,15 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
 
   setCategory: (category) => {
     let report: ReportType = 'pnl';
-    if (category === 'GST') report = 'gstr1';
+    if (category === 'TRANSACTION') report = 'bill_wise_profit';
+    else if (category === 'PARTY') report = 'party_statement';
     else if (category === 'INVENTORY') report = 'stock_summary';
-    else if (category === 'PARTY') report = 'receivables_aging';
+    else if (category === 'GST') report = 'gstr1';
+    else if (category === 'FINANCIALS') report = 'pnl';
+    else if (category === 'EXPENSE') report = 'expense_category';
+    else if (category === 'LOAN_ASSET') report = 'loan_accounts';
+    else if (category === 'TAX_DEDUCTION') report = 'tds_summary';
+    else if (category === 'AUDIT') report = 'audit_log';
 
     set({ category, report });
     get().loadActiveReport();
