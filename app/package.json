@@ -5,12 +5,12 @@
   "main": "dist-electron/electron/main/index.js",
   "scripts": {
     "dev:vite": "vite",
-    "dev:electron": "cross-env ELECTRON_RUN_AS_NODE=\"\" electron .",
+    "dev:electron": "node run-electron.js",
     "build:electron": "tsc -p tsconfig.electron.json && node -e \"require('fs').cpSync('electron/db/migrations', 'dist-electron/electron/db/migrations', { recursive: true, filter: (src) => src.endsWith('.sql') || !src.includes('.') });\"",
     "build:renderer": "vite build",
     "build": "npm run build:electron && npm run build:renderer",
-    "start": "cross-env NODE_ENV=production ELECTRON_RUN_AS_NODE=\"\" electron .",
-    "dev": "npm run build:electron && concurrently -k -p \"[{name}]\" -n \"Vite,Electron\" -c \"cyan.bold,green.bold\" \"vite\" \"cross-env ELECTRON_RUN_AS_NODE=\\\"\\\" electron .\"",
+    "start": "cross-env NODE_ENV=production node run-electron.js",
+    "dev": "npm run build:electron && concurrently -k -p \"[{name}]\" -n \"Vite,Electron\" -c \"cyan.bold,green.bold\" \"vite\" \"node run-electron.js\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "package:win": "npm run build && electron-builder --win --x64",
     "package:dir": "npm run build && electron-builder --win --dir"
