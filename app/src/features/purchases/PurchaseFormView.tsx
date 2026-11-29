@@ -1,25 +1,22 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  ArrowLeft,
   Plus,
   Trash2,
-  Save,
-  Printer,
   Calendar,
   AlertCircle,
-  HelpCircle,
-  Percent,
-  Search,
-  Check,
-  Building,
-  User,
-  ShieldCheck,
-  Warehouse,
-  Boxes,
-  Barcode,
-  Package,
   X,
-  AlertTriangle,
+  Printer,
+  Save,
+  Share2,
+  FileText,
+  Image as ImageIcon,
+  Paperclip,
+  Calculator,
+  Settings as SettingsIcon,
+  ChevronDown,
+  ArrowUpRight,
+  UploadCloud,
+  Check,
 } from 'lucide-react';
 import { usePurchaseStore } from '../../store/purchase.store';
 import { usePartyStore } from '../../store/party.store';
@@ -27,6 +24,7 @@ import { useItemStore } from '../../store/item.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useTaxStore } from '../../store/tax.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useUIStore } from '../../store/ui.store';
 import {
   CreatePurchaseTransactionInput,
   TXN_TYPE_PURCHASE_BILL,
@@ -37,13 +35,9 @@ import { CreateLineItemInput } from '../../types/transaction';
 import { GST_STATE_MAP, Party } from '../../types/party';
 import {
   calculateInvoice,
-  calculateLineItem,
   LineItemInput,
-  round2,
 } from '../../utils/gst-calculator';
 import { Item } from '../../types/item';
-import { PartySearchSelect } from '../../components/common/PartySearchSelect';
-import { ItemCatalogModal } from '../../components/common/ItemCatalogModal';
 
 interface PurchaseFormViewProps {
   onClose: () => void;
@@ -59,16 +53,18 @@ interface DraftPurchaseInvoice {
   supplierPhone: string;
   supplierAddress: string;
   supplierGstin: string;
-  supplierInvoiceNumber: string;
+  supplierInvoiceNumber: string; // Starts blank for Purchase
   supplierInvoiceDate: string;
   placeOfSupply: string;
   storeId: number;
   txnDate: string;
   dueDate: string;
+  paymentTerms: string;
   paymentTypeId: number;
   itcApplicable: number;
   reverseCharge: number;
   updatePurchasePrice: boolean;
+  priceIncludesTax: boolean;
   lineItems: CreateLineItemInput[];
   additionalCharges: { name: string; baseAmount: number; taxRatePercent: number }[];
   billDiscountPercent: number;
@@ -78,6 +74,8 @@ interface DraftPurchaseInvoice {
   isMarkedAsPaid: boolean;
   notes: string;
   terms: string;
+  hasDescription: boolean;
+  hasTerms: boolean;
 }
 
 const createDefaultLine = (): CreateLineItemInput => ({
@@ -92,7 +90,7 @@ const createDefaultLine = (): CreateLineItemInput => ({
   cess_percent: 0,
   cess_per_unit: 0,
   hsn_sac_code: '',
-  unit_name: 'PCS',
+  unit_name: 'NONE',
   lineitem_unit_id: 1,
   batch_number: '',
   serial_numbers: [],
@@ -111,13 +109,21 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     editorDocType,
   } = usePurchaseStore();
 
-  const { parties, loadParties } = usePartyStore();
-  const { items, loadItems } = useItemStore();
+  const { parties, loadParties, openCreateModal: openPartyModal } = usePartyStore();
+  const { items, loadItems, openCreateModal: openItemModal } = useItemStore();
   const { stores, loadStores } = useInventoryStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { activeCompany } = useCompanyStore();
+  const { setCurrentRoute } = useUIStore();
 
   const docType = initialDocType || editorDocType || TXN_TYPE_PURCHASE_BILL;
+
+  // Refs for keyboard navigation pipeline
+  const partyInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const itemInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const qtyInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const priceInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Multi-tab draft state
   const [drafts, setDrafts] = useState<DraftPurchaseInvoice[]>([
@@ -129,92 +135,97 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       supplierPhone: '',
       supplierAddress: '',
       supplierGstin: '',
-      supplierInvoiceNumber: '',
+      supplierInvoiceNumber: '', // Starts completely blank as per requirement
       supplierInvoiceDate: new Date().toISOString().split('T')[0],
       placeOfSupply: activeCompany?.state || '29-Karnataka',
       storeId: 1,
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
+      paymentTerms: 'Due On Receipt',
       paymentTypeId: 1,
       itcApplicable: 1,
       reverseCharge: 0,
       updatePurchasePrice: true,
-      lineItems: [createDefaultLine()],
+      priceIncludesTax: false,
+      lineItems: [createDefaultLine(), createDefaultLine()],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
       autoRoundOff: true,
       amountPaid: 0,
-      isMarkedAsPaid: true,
+      isMarkedAsPaid: false,
       notes: '',
       terms: 'Goods received in good condition.',
+      hasDescription: false,
+      hasTerms: false,
     },
   ]);
 
   const [activeDraftId, setActiveDraftId] = useState<string>('pur-1');
-  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isCatalogOpen, setIsCatalogOpen] = useState<boolean>(false);
-  const [activeItemRowIdx, setActiveItemRowIdx] = useState<number | null>(null);
-  const [inlineItemSearchRow, setInlineItemSearchRow] = useState<number | null>(null);
-  const [inlineItemQuery, setInlineItemQuery] = useState<string>('');
 
-  const supplierParties = useMemo(() => {
-    return parties.filter((p) => p.name_type === 2 || p.name_type === 3);
-  }, [parties]);
+  // Dropdown states
+  const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState(false);
+  const [partySearchQuery, setPartySearchQuery] = useState('');
+  const [activeItemDropdownIdx, setActiveItemDropdownIdx] = useState<number | null>(null);
+  const [showCalculator, setShowCalculator] = useState(false);
+  const [calcInput, setCalcInput] = useState('');
 
-  const filteredItems = useMemo(() => {
-    if (!inlineItemQuery.trim()) return items;
-    const q = inlineItemQuery.toLowerCase().trim();
-    return items.filter(
-      (item) =>
-        item.item_name.toLowerCase().includes(q) ||
-        (item.item_code && item.item_code.toLowerCase().includes(q)) ||
-        (item.item_hsn_sac_code && item.item_hsn_sac_code.toLowerCase().includes(q))
-    );
-  }, [items, inlineItemQuery]);
-
+  // Active Draft Reference
   const activeDraft = useMemo(() => {
     return drafts.find((d) => d.id === activeDraftId) || drafts[0];
   }, [drafts, activeDraftId]);
 
-  useEffect(() => {
-    loadParties();
-    loadItems();
-    loadStores();
-    loadTaxCodes();
-    loadPaymentTypes();
-  }, [loadParties, loadItems, loadStores, loadTaxCodes, loadPaymentTypes]);
-
-  // Check duplicate bill number whenever supplier or bill number changes
-  useEffect(() => {
-    if (activeDraft.selectedPartyId && activeDraft.supplierInvoiceNumber.trim()) {
-      window.api
-        .checkDuplicatePurchaseBillNumber(
-          activeDraft.selectedPartyId,
-          activeDraft.supplierInvoiceNumber.trim()
-        )
-        .then((res) => {
-          if (res.isDuplicate) {
-            setDuplicateWarning(
-              `Duplicate Bill Number: Supplier already has an invoice recorded with #${activeDraft.supplierInvoiceNumber.trim()}`
-            );
-          } else {
-            setDuplicateWarning(null);
-          }
-        })
-        .catch(() => setDuplicateWarning(null));
-    } else {
-      setDuplicateWarning(null);
-    }
-  }, [activeDraft.selectedPartyId, activeDraft.supplierInvoiceNumber]);
-
+  // Update active draft helper
   const updateActiveDraft = (updater: (prev: DraftPurchaseInvoice) => DraftPurchaseInvoice) => {
     setDrafts((prev) =>
       prev.map((d) => (d.id === activeDraftId ? updater(d) : d))
     );
   };
 
+  // Initial load
+  useEffect(() => {
+    loadParties();
+    loadItems();
+    loadStores();
+    loadTaxCodes();
+    loadPaymentTypes();
+
+    // Auto-focus party input on mount
+    setTimeout(() => {
+      partyInputRef.current?.focus();
+      setIsPartyDropdownOpen(true);
+    }, 120);
+  }, [loadParties, loadItems, loadStores, loadTaxCodes, loadPaymentTypes]);
+
+  // Read autoFocusItemsAfterParty setting (default true)
+  const shouldAutoFocusItems = useMemo(() => {
+    const val = localStorage.getItem('setting_autoFocusItemsAfterParty');
+    return val !== '0' && val !== 'false';
+  }, []);
+
+  // Selected party object for balance display
+  const selectedPartyObj = useMemo(() => {
+    if (!activeDraft.selectedPartyId) return null;
+    return parties.find((p) => (p.name_id || (p as any).id) === activeDraft.selectedPartyId) || null;
+  }, [parties, activeDraft.selectedPartyId]);
+
+  // Filtered parties list
+  const filteredParties = useMemo(() => {
+    const q = partySearchQuery.trim().toLowerCase();
+    if (!q) return parties.slice(0, 30);
+    return parties
+      .filter(
+        (p) =>
+          p.full_name.toLowerCase().includes(q) ||
+          (p.phone_number && p.phone_number.includes(q)) ||
+          (p.name_gstin_number && p.name_gstin_number.toLowerCase().includes(q))
+      )
+      .slice(0, 30);
+  }, [parties, partySearchQuery]);
+
+  // Add new draft tab
   const handleAddDraftTab = () => {
     const nextIdx = drafts.length + 1;
     const newId = `pur-${Date.now()}`;
@@ -226,30 +237,40 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       supplierPhone: '',
       supplierAddress: '',
       supplierGstin: '',
-      supplierInvoiceNumber: '',
+      supplierInvoiceNumber: '', // Starts completely blank
       supplierInvoiceDate: new Date().toISOString().split('T')[0],
       placeOfSupply: activeCompany?.state || '29-Karnataka',
       storeId: 1,
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
+      paymentTerms: 'Due On Receipt',
       paymentTypeId: 1,
       itcApplicable: 1,
       reverseCharge: 0,
       updatePurchasePrice: true,
-      lineItems: [createDefaultLine()],
+      priceIncludesTax: false,
+      lineItems: [createDefaultLine(), createDefaultLine()],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
       autoRoundOff: true,
       amountPaid: 0,
-      isMarkedAsPaid: true,
+      isMarkedAsPaid: false,
       notes: '',
       terms: 'Goods received in good condition.',
+      hasDescription: false,
+      hasTerms: false,
     };
     setDrafts((prev) => [...prev, newDraft]);
     setActiveDraftId(newId);
+
+    setTimeout(() => {
+      partyInputRef.current?.focus();
+      setIsPartyDropdownOpen(true);
+    }, 50);
   };
 
+  // Close draft tab
   const handleCloseDraftTab = (idToClose: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (drafts.length === 1) {
@@ -267,19 +288,23 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
         storeId: 1,
         txnDate: new Date().toISOString().split('T')[0],
         dueDate: new Date().toISOString().split('T')[0],
+        paymentTerms: 'Due On Receipt',
         paymentTypeId: 1,
         itcApplicable: 1,
         reverseCharge: 0,
         updatePurchasePrice: true,
-        lineItems: [createDefaultLine()],
+        priceIncludesTax: false,
+        lineItems: [createDefaultLine(), createDefaultLine()],
         additionalCharges: [],
         billDiscountPercent: 0,
         billDiscountAmount: 0,
         autoRoundOff: true,
         amountPaid: 0,
-        isMarkedAsPaid: true,
+        isMarkedAsPaid: false,
         notes: '',
         terms: 'Goods received in good condition.',
+        hasDescription: false,
+        hasTerms: false,
       }));
       return;
     }
@@ -291,6 +316,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     }
   };
 
+  // Party selection handler with auto-focus pipeline
   const handleSelectParty = (party: Party | null) => {
     if (!party) {
       updateActiveDraft((prev) => ({
@@ -302,6 +328,8 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
         supplierGstin: '',
         tabTitle: `Purchase #${drafts.findIndex((d) => d.id === prev.id) + 1}`,
       }));
+      setPartySearchQuery('');
+      setIsPartyDropdownOpen(false);
       return;
     }
 
@@ -316,26 +344,108 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       placeOfSupply: party.name_state || prev.placeOfSupply,
       tabTitle: party.full_name.length > 14 ? `${party.full_name.slice(0, 12)}...` : party.full_name,
     }));
+    setPartySearchQuery(party.full_name);
+    setIsPartyDropdownOpen(false);
+
+    // Auto-focus flow based on setting
+    setTimeout(() => {
+      if (shouldAutoFocusItems) {
+        itemInputRefs.current[0]?.focus();
+        setActiveItemDropdownIdx(0);
+      } else {
+        phoneInputRef.current?.focus();
+      }
+    }, 50);
+  };
+
+  // Inline item selection with auto-focus pipeline
+  const handleSelectInlineItem = (idx: number, item: Item) => {
+    const taxObj = taxCodes.find((t) => t.tax_code_id === (item.item_tax_id || 1));
+    const rate = taxObj ? taxObj.tax_rate : 0;
+
+    updateActiveDraft((prev) => {
+      const updated = [...prev.lineItems];
+      updated[idx] = {
+        ...updated[idx],
+        item_name: item.item_name,
+        item_id: item.item_id || item.id,
+        hsn_sac_code: item.item_hsn_sac_code || '',
+        priceperunit: item.item_purchase_unit_price || 0,
+        tax_rate: rate,
+        lineitem_tax_id: item.item_tax_id || 1,
+        lineitem_tax_type: prev.priceIncludesTax ? 2 : 1,
+        unit_name: item.base_unit_name || 'NONE',
+      };
+
+      // Auto ensure blank row below if selecting into last row
+      if (idx === updated.length - 1) {
+        updated.push(createDefaultLine());
+      }
+
+      return { ...prev, lineItems: updated };
+    });
+
+    setActiveItemDropdownIdx(null);
+
+    // Auto-focus QTY input and select text
+    setTimeout(() => {
+      const qtyInput = qtyInputRefs.current[idx];
+      if (qtyInput) {
+        qtyInput.focus();
+        qtyInput.select();
+      }
+    }, 50);
+  };
+
+  // Keyboard navigation on QTY (Enter -> Price)
+  const handleQtyKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const priceInput = priceInputRefs.current[idx];
+      if (priceInput) {
+        priceInput.focus();
+        priceInput.select();
+      }
+    }
+  };
+
+  // Keyboard navigation on Price (Enter -> Next Row Item)
+  const handlePriceKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const nextIdx = idx + 1;
+      updateActiveDraft((prev) => {
+        if (nextIdx >= prev.lineItems.length) {
+          return { ...prev, lineItems: [...prev.lineItems, createDefaultLine()] };
+        }
+        return prev;
+      });
+
+      setTimeout(() => {
+        const nextItemInput = itemInputRefs.current[nextIdx];
+        if (nextItemInput) {
+          nextItemInput.focus();
+          setActiveItemDropdownIdx(nextIdx);
+        }
+      }, 50);
+    }
   };
 
   const companyState = activeCompany?.state || '29-Karnataka';
-  const isInterState = useMemo(() => {
-    const compCode = companyState.split('-')[0].trim();
-    const posCode = activeDraft.placeOfSupply.split('-')[0].trim();
-    return compCode !== posCode;
-  }, [companyState, activeDraft.placeOfSupply]);
+  const isInterState =
+    companyState.substring(0, 2).toUpperCase() !== activeDraft.placeOfSupply.substring(0, 2).toUpperCase();
 
-  // Live calculations
-  const invoiceCalculation = useMemo(() => {
-    const calcLines: LineItemInput[] = activeDraft.lineItems.map((l) => ({
-      quantity: Number(l.quantity) || 0,
-      pricePerUnit: Number(l.priceperunit) || 0,
-      discountPercent: Number(l.discount_percent) || 0,
-      discountAmount: Number(l.discount_amount) || 0,
-      taxRatePercent: Number(l.tax_rate) || 0,
-      taxType: l.lineitem_tax_type === 2 ? 2 : 1,
-      cessPercent: Number(l.cess_percent) || 0,
-      cessPerUnit: Number(l.cess_per_unit) || 0,
+  // Dynamic GST calculations
+  const calculationResult = useMemo(() => {
+    const calcLines: LineItemInput[] = activeDraft.lineItems.map((li) => ({
+      quantity: li.quantity,
+      pricePerUnit: li.priceperunit,
+      discountPercent: li.discount_percent,
+      discountAmount: li.discount_amount,
+      taxRatePercent: li.tax_rate || 0,
+      taxType: activeDraft.priceIncludesTax ? 2 : 1,
+      cessPercent: li.cess_percent,
+      cessPerUnit: li.cess_per_unit,
       isInterState,
     }));
 
@@ -345,6 +455,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       billDiscountPercent: activeDraft.billDiscountPercent,
       billDiscountAmount: activeDraft.billDiscountAmount,
       autoRoundOff: activeDraft.autoRoundOff,
+      amountReceived: activeDraft.isMarkedAsPaid ? 0 : activeDraft.amountPaid,
       isInterState,
     });
 
@@ -360,92 +471,15 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     activeDraft.billDiscountPercent,
     activeDraft.billDiscountAmount,
     activeDraft.autoRoundOff,
+    activeDraft.amountPaid,
     activeDraft.isMarkedAsPaid,
+    activeDraft.priceIncludesTax,
     isInterState,
   ]);
 
-  const handleSelectItemFromCatalog = (item: Item) => {
+  const handleUpdateLine = (index: number, field: keyof CreateLineItemInput, value: any) => {
     const updated = [...activeDraft.lineItems];
-    const targetIdx = activeItemRowIdx !== null ? activeItemRowIdx : updated.length - 1;
-
-    const newLine: CreateLineItemInput = {
-      item_id: item.item_id || item.id,
-      item_name: item.item_name,
-      hsn_sac_code: item.item_hsn_sac_code || '',
-      priceperunit: item.item_purchase_unit_price || item.item_sale_unit_price || 0,
-      tax_rate: item.tax_rate || 0,
-      lineitem_tax_id: item.item_tax_id || 1,
-      unit_name: item.base_unit_name || item.base_unit_short_name || 'PCS',
-      lineitem_unit_id: item.base_unit_id || 1,
-      lineitem_tax_type: item.item_tax_type === 2 ? 2 : 1,
-      quantity: 1,
-      discount_percent: 0,
-      discount_amount: 0,
-      cess_percent: 0,
-      cess_per_unit: 0,
-      batch_number: '',
-      serial_numbers: [],
-    };
-
-    if (targetIdx >= 0 && targetIdx < updated.length && !updated[targetIdx].item_name) {
-      updated[targetIdx] = newLine;
-    } else {
-      updated.push(newLine);
-    }
-
-    updateActiveDraft((prev) => ({ ...prev, lineItems: updated }));
-    setActiveItemRowIdx(null);
-  };
-
-  const handleSelectInlineItem = (idx: number, item: Item) => {
-    const updated = [...activeDraft.lineItems];
-    const newLine: CreateLineItemInput = {
-      item_id: item.item_id || (item as any).id,
-      item_name: item.item_name,
-      hsn_sac_code: item.item_hsn_sac_code || '',
-      priceperunit: item.item_purchase_unit_price || item.item_sale_unit_price || 0,
-      tax_rate: item.tax_rate || 0,
-      lineitem_tax_id: item.item_tax_id || 1,
-      unit_name: item.base_unit_name || item.base_unit_short_name || 'PCS',
-      lineitem_unit_id: item.base_unit_id || 1,
-      lineitem_tax_type: item.item_tax_type === 2 ? 2 : 1,
-      quantity: 1,
-      discount_percent: 0,
-      discount_amount: 0,
-      cess_percent: 0,
-      cess_per_unit: 0,
-      batch_number: '',
-      serial_numbers: [],
-    };
-
-    updated[idx] = newLine;
-
-    // Auto-append new empty row if this was the last row (Point 17)
-    if (idx === updated.length - 1) {
-      updated.push(createDefaultLine());
-    }
-
-    updateActiveDraft((prev) => ({ ...prev, lineItems: updated }));
-    setInlineItemSearchRow(null);
-
-    // Auto-focus quantity field of current row
-    setTimeout(() => {
-      const qtyInput = document.getElementById(`pur-qty-${idx}`);
-      if (qtyInput) (qtyInput as HTMLInputElement).focus();
-    }, 50);
-  };
-
-  const handleUpdateLine = (idx: number, field: keyof CreateLineItemInput, value: any) => {
-    const updated = [...activeDraft.lineItems];
-    updated[idx] = { ...updated[idx], [field]: value };
-
-    if (field === 'lineitem_tax_id') {
-      const code = taxCodes.find((t) => t.tax_code_id === Number(value));
-      if (code) {
-        updated[idx].tax_rate = code.tax_rate;
-      }
-    }
-
+    updated[index] = { ...updated[index], [field]: value };
     updateActiveDraft((prev) => ({ ...prev, lineItems: updated }));
   };
 
@@ -456,107 +490,102 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     }));
   };
 
-  const handleRemoveLine = (idx: number) => {
-    if (activeDraft.lineItems.length === 1) return;
-    const updated = activeDraft.lineItems.filter((_, i) => i !== idx);
+  const handleRemoveLine = (index: number) => {
+    if (activeDraft.lineItems.length <= 1) return;
+    const updated = activeDraft.lineItems.filter((_, i) => i !== index);
     updateActiveDraft((prev) => ({ ...prev, lineItems: updated }));
   };
 
-  const handleSavePurchase = async (shouldPrint: boolean = false) => {
-    if (!activeDraft.supplierName.trim()) {
-      alert('Please enter or select a Supplier Name');
-      return;
-    }
-    if (duplicateWarning) {
-      alert('Cannot save: ' + duplicateWarning);
-      return;
-    }
+  const handleSubmit = async (andPrint = false) => {
+    setFormError(null);
 
-    const validLines = activeDraft.lineItems.filter((l) => l.item_name.trim().length > 0);
+    const validLines = activeDraft.lineItems.filter(
+      (li) => li.item_name.trim().length > 0 && li.quantity > 0
+    );
     if (validLines.length === 0) {
-      alert('Please add at least one item with a valid name.');
+      setFormError('Please enter at least one line item with valid description.');
       return;
     }
 
     setIsSubmitting(true);
 
     const payload: CreatePurchaseTransactionInput = {
-      txn_type: docType as any,
+      txn_type: (docType as 2 | 23 | 28) || TXN_TYPE_PURCHASE_BILL,
       txn_name_id: activeDraft.selectedPartyId,
-      supplier_name: activeDraft.supplierName.trim(),
-      supplier_phone: activeDraft.supplierPhone.trim(),
-      supplier_address: activeDraft.supplierAddress.trim(),
-      supplier_gstin: activeDraft.supplierGstin.trim(),
-      supplier_invoice_number: activeDraft.supplierInvoiceNumber.trim(),
-      supplier_invoice_date: activeDraft.supplierInvoiceDate.trim(),
-      txn_itc_applicable: activeDraft.itcApplicable,
-      txn_reverse_charge: activeDraft.reverseCharge,
-      store_id: activeDraft.storeId,
+      supplier_name: activeDraft.supplierName || 'General Supplier',
+      supplier_phone: activeDraft.supplierPhone,
+      supplier_address: activeDraft.supplierAddress,
+      supplier_gstin: activeDraft.supplierGstin,
+      supplier_invoice_number: activeDraft.supplierInvoiceNumber,
+      supplier_invoice_date: activeDraft.supplierInvoiceDate,
+      supplier_state: activeDraft.placeOfSupply,
       txn_date: activeDraft.txnDate,
       txn_due_date: activeDraft.dueDate,
       txn_place_of_supply: activeDraft.placeOfSupply,
+      store_id: activeDraft.storeId,
+      txn_itc_applicable: activeDraft.itcApplicable,
+      txn_reverse_charge: activeDraft.reverseCharge,
       txn_payment_type_id: activeDraft.paymentTypeId,
-      amount_paid: activeDraft.isMarkedAsPaid
-        ? invoiceCalculation.finalTotal
-        : activeDraft.amountPaid,
+      amount_paid: activeDraft.isMarkedAsPaid ? calculationResult.finalTotal : activeDraft.amountPaid,
       bill_discount_percent: activeDraft.billDiscountPercent,
       bill_discount_amount: activeDraft.billDiscountAmount,
       auto_round_off: activeDraft.autoRoundOff,
-      update_purchase_price: activeDraft.updatePurchasePrice,
       additional_charges: activeDraft.additionalCharges,
       txn_notes: activeDraft.notes,
       txn_terms: activeDraft.terms,
       line_items: validLines,
+      update_purchase_price: activeDraft.updatePurchasePrice,
     };
 
-    const createdTxn = await createTransaction(payload);
+    const created = await createTransaction(payload);
     setIsSubmitting(false);
 
-    if (createdTxn) {
-      if (shouldPrint) {
-        openPrintModal(createdTxn);
+    if (created) {
+      if (andPrint) {
+        openPrintModal(created);
       }
       if (onSuccess) onSuccess();
       onClose();
     }
   };
 
-  const getDocTitle = () => {
-    switch (docType) {
-      case TXN_TYPE_PURCHASE_ORDER:
-        return 'Purchase Order';
-      case TXN_TYPE_PURCHASE_RETURN:
-        return 'Debit Note / Purchase Return';
-      case TXN_TYPE_PURCHASE_BILL:
-      default:
-        return 'Purchase Bill';
-    }
-  };
+  // Quantities and amounts for Total row
+  const totalQty = useMemo(() => {
+    return activeDraft.lineItems.reduce((acc, li) => acc + (Number(li.quantity) || 0), 0);
+  }, [activeDraft.lineItems]);
+
+  const totalDiscount = useMemo(() => {
+    return calculationResult.lines.reduce((acc, l) => acc + (l.discountAmount || 0), 0);
+  }, [calculationResult.lines]);
+
+  const totalTax = useMemo(() => {
+    return calculationResult.totalTax;
+  }, [calculationResult.totalTax]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 flex flex-col overflow-y-auto p-4 md:p-6 space-y-4">
-      {/* Multi-Tab Draft Header Bar (Screenshot 174441.png) */}
-      <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/70 p-1.5 rounded-2xl">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+    <div className="fixed inset-0 z-50 bg-slate-100/95 dark:bg-slate-950 flex flex-col overflow-y-auto select-none">
+      {/* Top Draft Tab Bar matching Vyapar Screenshot c2984390.png */}
+      <div className="h-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-3 shrink-0">
+        <div className="flex items-center gap-1 overflow-x-auto">
           {drafts.map((draft) => {
             const isActive = draft.id === activeDraftId;
             return (
               <div
                 key={draft.id}
                 onClick={() => setActiveDraftId(draft.id)}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl cursor-pointer text-xs font-semibold transition-all select-none ${
+                className={`flex items-center gap-2 px-3 py-1 rounded-t border-t-2 text-xs font-semibold cursor-pointer transition-all ${
                   isActive
-                    ? 'bg-white text-primary shadow-sm border border-slate-200/80'
-                    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+                    ? 'border-blue-600 bg-slate-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
               >
-                <span>{draft.tabTitle}</span>
+                <span>{draft.tabTitle || 'Purchase #1'}</span>
                 <button
                   type="button"
                   onClick={(e) => handleCloseDraftTab(draft.id, e)}
-                  className="p-0.5 text-slate-400 hover:text-rose-500 rounded hover:bg-slate-100"
+                  className="p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-400 hover:text-rose-500"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
               </div>
             );
@@ -565,552 +594,602 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
           <button
             type="button"
             onClick={handleAddDraftTab}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/70 hover:bg-white text-slate-700 hover:text-primary text-xs font-semibold transition-all border border-transparent hover:border-slate-200 shadow-sm"
+            title="Add Draft Tab"
+            className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center hover:bg-blue-700 ml-1.5 shadow-xs"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Draft</span>
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 pr-2 text-xs font-mono text-slate-500">
-          <span>Supplier Invoice:</span>
-          <span className="font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-200">
-            {activeDraft.supplierInvoiceNumber || 'BILL-001'}
-          </span>
+        {/* Right tools: Calculator, Settings, Close */}
+        <div className="flex items-center gap-3 text-slate-500">
+          <button
+            type="button"
+            onClick={() => setShowCalculator((prev) => !prev)}
+            title="Calculator"
+            className="p-1 hover:text-slate-800 dark:hover:text-white transition-colors"
+          >
+            <Calculator className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setCurrentRoute('settings')}
+            title="Transaction Settings"
+            className="p-1 hover:text-slate-800 dark:hover:text-white transition-colors relative"
+          >
+            <SettingsIcon className="w-4 h-4" />
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-0.5 right-0.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close Form"
+            className="p-1 hover:text-rose-500 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
-      {/* Action Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div>
+      {/* Main Workspace Canvas */}
+      <div className="flex-1 max-w-[1500px] w-full mx-auto p-4 space-y-3 pb-16">
+        {formError && (
+          <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+
+        {/* Header Row: Title */}
+        <div className="flex items-center gap-6">
+          <h1 className="text-xl font-bold text-slate-800 dark:text-white tracking-tight">Purchase</h1>
+        </div>
+
+        {/* Two-Column Metadata Form */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          {/* Left Column: Party & Phone & Balance (md:col-span-6) */}
+          <div className="md:col-span-6 flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-slate-800">{getDocTitle()}</h1>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-blue-50 text-blue-700 border border-blue-200 font-bold">
-                Inward Supply
-              </span>
+              {/* Party Searchable Input Box with Floating Dropdown */}
+              <div className="flex-1 relative">
+                <div
+                  onClick={() => {
+                    setIsPartyDropdownOpen(true);
+                    partyInputRef.current?.focus();
+                  }}
+                  className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded px-2.5 pt-1 pb-1.5 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition-all cursor-text"
+                >
+                  <label className="text-[10px] font-semibold text-slate-500 block uppercase">
+                    Party <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="flex items-center justify-between">
+                    <input
+                      ref={partyInputRef}
+                      type="text"
+                      value={partySearchQuery || activeDraft.supplierName}
+                      onChange={(e) => {
+                        setPartySearchQuery(e.target.value);
+                        updateActiveDraft((prev) => ({ ...prev, supplierName: e.target.value }));
+                        setIsPartyDropdownOpen(true);
+                      }}
+                      onFocus={() => setIsPartyDropdownOpen(true)}
+                      placeholder="Select Party"
+                      className="w-full bg-transparent text-xs text-slate-800 dark:text-white font-medium outline-none"
+                    />
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+                  </div>
+                </div>
+
+                {/* Floating Party Dropdown matching screenshot d605d1f0.png */}
+                {isPartyDropdownOpen && (
+                  <div
+                    className="absolute left-0 top-full mt-1 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-2xl z-50 overflow-hidden text-xs divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    {/* Header: + Add Party link & Party Balance */}
+                    <div className="p-2 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPartyDropdownOpen(false);
+                          openPartyModal();
+                        }}
+                        className="text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Add Party</span>
+                      </button>
+                      <span className="text-slate-500 text-[11px]">Party Balance</span>
+                    </div>
+
+                    {/* Party Items List */}
+                    <div className="max-h-56 overflow-y-auto">
+                      {filteredParties.map((party) => {
+                        const bal = party.amount || 0;
+                        const isPayable = bal < 0;
+                        return (
+                          <div
+                            key={party.name_id || (party as any).id}
+                            onClick={() => handleSelectParty(party)}
+                            className="p-2 hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer flex items-center justify-between transition-colors"
+                          >
+                            <div>
+                              <div className="font-semibold text-slate-800 dark:text-white">
+                                {party.full_name}
+                              </div>
+                              {party.phone_number && (
+                                <div className="text-[10px] text-slate-400 font-mono">
+                                  {party.phone_number}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 font-mono font-semibold">
+                              <span
+                                className={
+                                  bal === 0
+                                    ? 'text-slate-500'
+                                    : isPayable
+                                    ? 'text-rose-500'
+                                    : 'text-emerald-600'
+                                }
+                              >
+                                {Math.abs(bal)}
+                              </span>
+                              {bal !== 0 && (
+                                <ArrowUpRight
+                                  className={`w-3 h-3 ${isPayable ? 'text-rose-500' : 'text-emerald-600'}`}
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Party Current Balance Badge */}
+                {selectedPartyObj && (
+                  <div className="text-[11px] font-mono mt-0.5">
+                    <span className="text-rose-600 font-bold">
+                      BAL: {selectedPartyObj.amount || 0}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Phone No Box */}
+              <div className="w-44 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded px-2.5 pt-1 pb-1.5 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition-all">
+                <label className="text-[10px] font-semibold text-slate-500 block uppercase">Phone No.</label>
+                <input
+                  ref={phoneInputRef}
+                  type="text"
+                  value={activeDraft.supplierPhone}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, supplierPhone: e.target.value }))}
+                  placeholder="Phone No."
+                  className="w-full bg-transparent text-xs text-slate-800 dark:text-white font-mono outline-none"
+                />
+              </div>
             </div>
-            <p className="text-xs text-slate-500">
-              Record supplier bill with warehouse inventory intake, tax credits & unique bill verification
-            </p>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
-          >
-            Discard
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting || !!duplicateWarning}
-            onClick={() => handleSavePurchase(true)}
-            className="flex items-center gap-1.5 px-4 py-2 border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
-          >
-            <Printer className="w-4 h-4 text-primary" />
-            <span>Save & Print</span>
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting || !!duplicateWarning}
-            onClick={() => handleSavePurchase(false)}
-            className="flex items-center gap-1.5 px-5 py-2 bg-primary text-white rounded-xl text-xs font-semibold shadow-md shadow-primary/20 hover:bg-primary-hover transition-all disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" />
-            <span>{isSubmitting ? 'Saving...' : 'Save Purchase'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Duplicate Bill Warning */}
-      {duplicateWarning && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2 animate-pulse">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span className="font-semibold">{duplicateWarning}</span>
-        </div>
-      )}
-
-      {/* Supplier & Bill Particulars Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {/* Supplier Search Select (Point 16: Suppliers ONLY name_type IN (2, 3)) */}
-          <div className="md:col-span-2">
-            <PartySearchSelect
-              parties={supplierParties}
-              selectedPartyId={activeDraft.selectedPartyId}
-              onSelectParty={handleSelectParty}
-              label="Supplier / Vendor Name"
-              placeholder="Search supplier by name, phone or GSTIN..."
-            />
+            {/* Address expansion */}
+            {activeDraft.supplierAddress && (
+              <div className="text-[11px] text-slate-500 font-mono px-1">
+                {activeDraft.supplierAddress}
+              </div>
+            )}
           </div>
 
-          {/* Supplier Bill / Invoice Number with Duplicate Check */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Supplier Bill No *
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. INV-98432"
-              value={activeDraft.supplierInvoiceNumber}
-              onChange={(e) =>
-                updateActiveDraft((prev) => ({ ...prev, supplierInvoiceNumber: e.target.value }))
-              }
-              className={`w-full bg-slate-50 border rounded-lg px-3 py-2 text-xs text-slate-800 font-mono focus:ring-2 outline-none ${
-                duplicateWarning
-                  ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/50'
-                  : 'border-slate-200 focus:border-primary focus:ring-primary/20'
-              }`}
-              required
-            />
-          </div>
+          {/* Right Column: Bill Number (starts blank), Dates, State of supply (md:col-span-6) */}
+          <div className="md:col-span-6 flex flex-col gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+            {/* Bill Number (starts completely blank) */}
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-slate-500 text-[11px] font-medium">Bill Number</span>
+              <input
+                type="text"
+                placeholder=""
+                value={activeDraft.supplierInvoiceNumber}
+                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, supplierInvoiceNumber: e.target.value }))}
+                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 font-mono font-bold text-slate-900 dark:text-white text-right outline-none focus:border-blue-600"
+              />
+            </div>
 
-          {/* Supplier Bill Date */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Supplier Bill Date
-            </label>
-            <input
-              type="date"
-              value={activeDraft.supplierInvoiceDate}
-              onChange={(e) =>
-                updateActiveDraft((prev) => ({ ...prev, supplierInvoiceDate: e.target.value }))
-              }
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-            />
-          </div>
-        </div>
+            {/* Bill Date */}
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-slate-500 text-[11px] font-medium">Bill Date</span>
+              <div className="w-44 flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5">
+                <input
+                  type="date"
+                  value={activeDraft.txnDate}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, txnDate: e.target.value }))}
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full"
+                />
+                <Calendar className="w-3.5 h-3.5 text-blue-600 ml-1 shrink-0" />
+              </div>
+            </div>
 
-        {/* Second Row: Warehouse, Place of Supply, Due Date, Reverse Charge */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-3 border-t border-slate-100">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Destination Warehouse / Store *
-            </label>
-            <div className="flex items-center gap-1.5">
-              <Warehouse className="w-4 h-4 text-slate-400 shrink-0" />
+            {/* Payment Terms */}
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-slate-500 text-[11px] font-medium">Payment Terms</span>
               <select
-                value={activeDraft.storeId}
-                onChange={(e) =>
-                  updateActiveDraft((prev) => ({ ...prev, storeId: Number(e.target.value) }))
-                }
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+                value={activeDraft.paymentTerms}
+                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, paymentTerms: e.target.value }))}
+                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 text-xs text-slate-800 dark:text-white outline-none"
               >
-                {stores.map((s) => (
-                  <option key={s.store_id} value={s.store_id}>
-                    {s.store_name} {s.is_default ? '(Default)' : ''}
+                <option value="Due On Receipt">Due On Receipt</option>
+                <option value="Net 7">Net 7</option>
+                <option value="Net 15">Net 15</option>
+                <option value="Net 30">Net 30</option>
+              </select>
+            </div>
+
+            {/* Due Date */}
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-slate-500 text-[11px] font-medium">Due Date</span>
+              <div className="w-44 flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5">
+                <input
+                  type="date"
+                  value={activeDraft.dueDate}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full"
+                />
+                <Calendar className="w-3.5 h-3.5 text-blue-600 ml-1 shrink-0" />
+              </div>
+            </div>
+
+            {/* State of supply */}
+            <div className="flex items-center justify-end gap-3">
+              <span className="text-slate-500 text-[11px] font-medium">State of supply</span>
+              <select
+                value={activeDraft.placeOfSupply}
+                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, placeOfSupply: e.target.value }))}
+                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 text-xs text-slate-800 dark:text-white outline-none"
+              >
+                {Object.entries(GST_STATE_MAP).map(([code, name]) => (
+                  <option key={code} value={name}>
+                    {name}
                   </option>
                 ))}
               </select>
             </div>
           </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-slate-700">Place of Supply *</label>
-              <span
-                className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
-                  isInterState ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'
-                }`}
-              >
-                {isInterState ? 'IGST' : 'CGST+SGST'}
-              </span>
-            </div>
-            <select
-              value={activeDraft.placeOfSupply}
-              onChange={(e) => updateActiveDraft((prev) => ({ ...prev, placeOfSupply: e.target.value }))}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-            >
-              {Object.entries(GST_STATE_MAP).map(([code, name]) => (
-                <option key={code} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
-            <input
-              type="date"
-              value={activeDraft.dueDate}
-              onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">ITC Eligibility</label>
-            <select
-              value={activeDraft.itcApplicable}
-              onChange={(e) =>
-                updateActiveDraft((prev) => ({ ...prev, itcApplicable: Number(e.target.value) }))
-              }
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-            >
-              <option value={1}>Eligible for Input Tax Credit</option>
-              <option value={0}>Ineligible / Blocked Credit</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Line Items Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        <div className="p-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
-              Purchased Items ({activeDraft.lineItems.length})
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleAddLine}
-            className="flex items-center gap-1 px-3 py-1 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Row</span>
-          </button>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-100 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-semibold tracking-wider">
-              <tr>
-                <th className="py-2.5 px-3 w-8 text-center">#</th>
-                <th className="py-2.5 px-3 min-w-[220px]">Item Description</th>
-                <th className="py-2.5 px-3 w-20">HSN</th>
-                <th className="py-2.5 px-3 w-24">Qty</th>
-                <th className="py-2.5 px-3 w-28 text-right">Purchase Price (₹)</th>
-                <th className="py-2.5 px-3 w-24 text-center">Tax Type</th>
-                <th className="py-2.5 px-3 w-20 text-right">Disc %</th>
-                <th className="py-2.5 px-3 w-28">Tax Slab</th>
-                <th className="py-2.5 px-3 w-28 text-right">Total (₹)</th>
-                <th className="py-2.5 px-3 w-10 text-center"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {activeDraft.lineItems.map((li, idx) => {
-                const computed = invoiceCalculation.lines[idx];
+        {/* Minimal Spreadsheet Line Items Table */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 text-[11px]">
+                <tr>
+                  <th className="py-2 px-2 w-8 text-center border-r border-slate-200 dark:border-slate-700">#</th>
+                  <th className="py-2 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
+                  <th className="py-2 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
+                  <th className="py-2 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
+                  <th className="py-2 px-2 w-36 text-right border-r border-slate-200 dark:border-slate-700">
+                    <div className="flex items-center justify-between">
+                      <span>PRICE/UNIT</span>
+                      <select
+                        value={activeDraft.priceIncludesTax ? 'with' : 'without'}
+                        onChange={(e) =>
+                          updateActiveDraft((prev) => ({
+                            ...prev,
+                            priceIncludesTax: e.target.value === 'with',
+                          }))
+                        }
+                        className="bg-transparent text-[9px] font-normal text-slate-500 outline-none cursor-pointer"
+                      >
+                        <option value="without">Without Tax</option>
+                        <option value="with">With Tax</option>
+                      </select>
+                    </div>
+                  </th>
+                  <th className="py-2 px-2 w-32 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
+                    <div>DISCOUNT</div>
+                    <div className="flex justify-around text-[9px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5">
+                      <span>%</span>
+                      <span>AMOUNT</span>
+                    </div>
+                  </th>
+                  <th className="py-2 px-2 w-36 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
+                    <div>TAX</div>
+                    <div className="flex justify-around text-[9px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5">
+                      <span>%</span>
+                      <span>AMOUNT</span>
+                    </div>
+                  </th>
+                  <th className="py-2 px-3 w-28 text-right">AMOUNT</th>
+                  <th className="py-2 px-1 w-8 text-center"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {activeDraft.lineItems.map((li, idx) => {
+                  const computed = calculationResult.lines[idx];
 
-                return (
-                  <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px]">
-                      {idx + 1}
-                    </td>
+                  return (
+                    <tr key={idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                      {/* Row # */}
+                      <td className="py-1.5 px-2 text-center text-slate-400 font-mono text-[11px] border-r border-slate-200 dark:border-slate-800">
+                        {idx + 1}
+                      </td>
 
-                    {/* Item Description / Inline Autocomplete (Point 17) */}
-                    <td className="py-2.5 px-3 relative">
-                      <input
-                        type="text"
-                        placeholder="Type item name, code or HSN..."
-                        value={li.item_name}
-                        onFocus={() => {
-                          setInlineItemSearchRow(idx);
-                          setInlineItemQuery(li.item_name || '');
-                        }}
-                        onChange={(e) => {
-                          handleUpdateLine(idx, 'item_name', e.target.value);
-                          setInlineItemQuery(e.target.value);
-                          setInlineItemSearchRow(idx);
-                        }}
-                        className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none"
-                        required
-                      />
-
-                      {/* Floating Inline Autocomplete Dropdown */}
-                      {inlineItemSearchRow === idx && (
-                        <div className="absolute left-3 top-full mt-1 w-96 bg-white border border-slate-300 rounded-xl shadow-2xl z-50 max-h-56 overflow-y-auto divide-y divide-slate-100">
-                          <div className="p-2 bg-slate-100 text-[11px] font-bold text-slate-600 flex justify-between items-center sticky top-0">
-                            <span>Select Item (Showing {filteredItems.length})</span>
-                            <button
-                              type="button"
-                              onClick={() => setInlineItemSearchRow(null)}
-                              className="text-slate-400 hover:text-slate-700"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          {filteredItems.length === 0 ? (
-                            <div className="p-3 text-center text-xs text-slate-500">
-                              No matching items found in catalog.
-                            </div>
-                          ) : (
-                            filteredItems.slice(0, 15).map((item) => (
-                              <div
-                                key={item.item_id || item.id}
-                                onClick={() => handleSelectInlineItem(idx, item)}
-                                className="p-2.5 hover:bg-blue-50/80 cursor-pointer text-xs flex items-center justify-between transition-colors"
-                              >
-                                <div>
-                                  <div className="font-semibold text-slate-800">{item.item_name}</div>
-                                  <div className="text-[10px] text-slate-500 flex gap-2 font-mono">
-                                    {item.item_hsn_sac_code && <span>HSN: {item.item_hsn_sac_code}</span>}
-                                    {item.item_code && <span>Code: {item.item_code}</span>}
-                                  </div>
-                                </div>
-                                <div className="text-right">
-                                  <div className="font-mono font-bold text-primary">
-                                    ₹{(item.item_purchase_unit_price || item.item_sale_unit_price || 0).toFixed(2)}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    Stock: {item.item_stock_quantity ?? 0} {item.base_unit_name || 'PCS'}
-                                  </div>
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </td>
-
-                    {/* HSN */}
-                    <td className="py-2.5 px-3">
-                      <input
-                        type="text"
-                        placeholder="HSN"
-                        value={li.hsn_sac_code || ''}
-                        onChange={(e) => handleUpdateLine(idx, 'hsn_sac_code', e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 font-mono text-center focus:border-primary outline-none"
-                      />
-                    </td>
-
-                    {/* Qty */}
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-1">
+                      {/* ITEM Input with Floating Auto-Complete */}
+                      <td className="py-1.5 px-2 border-r border-slate-200 dark:border-slate-800 relative">
                         <input
+                          ref={(el) => {
+                            itemInputRefs.current[idx] = el;
+                          }}
+                          type="text"
+                          value={li.item_name}
+                          onFocus={() => setActiveItemDropdownIdx(idx)}
+                          onChange={(e) => {
+                            handleUpdateLine(idx, 'item_name', e.target.value);
+                            setActiveItemDropdownIdx(idx);
+                          }}
+                          onBlur={() => setTimeout(() => setActiveItemDropdownIdx(null), 250)}
+                          placeholder="Type item..."
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded"
+                        />
+
+                        {/* Inline Item Dropdown matching screenshot f538b291.png */}
+                        {activeItemDropdownIdx === idx && (
+                          <div
+                            className="absolute left-0 top-full mt-0.5 w-[460px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-lg z-50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800"
+                            onMouseDown={(e) => e.preventDefault()}
+                          >
+                            <div className="p-2 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveItemDropdownIdx(null);
+                                  openItemModal();
+                                }}
+                                className="text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1 text-xs"
+                              >
+                                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>Add Item</span>
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-12 px-3 py-1 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-500 uppercase">
+                              <div className="col-span-5">ITEM</div>
+                              <div className="col-span-2 text-right">SALE PRICE</div>
+                              <div className="col-span-3 text-right">PURCHASE PRICE</div>
+                              <div className="col-span-2 text-right">STOCK</div>
+                            </div>
+
+                            <div className="max-h-56 overflow-y-auto">
+                              {items
+                                .filter(
+                                  (it) =>
+                                    !li.item_name ||
+                                    it.item_name.toLowerCase().includes(li.item_name.toLowerCase()) ||
+                                    (it.item_code &&
+                                      it.item_code.toLowerCase().includes(li.item_name.toLowerCase()))
+                                )
+                                .slice(0, 15)
+                                .map((item) => {
+                                  const stock = item.item_stock_quantity || 0;
+                                  return (
+                                    <div
+                                      key={item.item_id || item.id}
+                                      onClick={() => handleSelectInlineItem(idx, item)}
+                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer items-center text-xs transition-colors"
+                                    >
+                                      <div className="col-span-5 font-semibold text-slate-800 dark:text-white truncate">
+                                        {item.item_name}
+                                      </div>
+                                      <div className="col-span-2 text-right font-mono text-slate-500">
+                                        {item.item_sale_unit_price || 0}
+                                      </div>
+                                      <div className="col-span-3 text-right font-mono font-semibold text-slate-800 dark:text-white">
+                                        {item.item_purchase_unit_price || 0}
+                                      </div>
+                                      <div
+                                        className={`col-span-2 text-right font-mono font-bold ${
+                                          stock > 0 ? 'text-emerald-600' : 'text-rose-500'
+                                        }`}
+                                      >
+                                        {stock}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* QTY */}
+                      <td className="py-1.5 px-2 border-r border-slate-200 dark:border-slate-800">
+                        <input
+                          ref={(el) => {
+                            qtyInputRefs.current[idx] = el;
+                          }}
                           type="number"
-                          id={`pur-qty-${idx}`}
                           step="any"
-                          min="0.001"
+                          min="0"
                           value={li.quantity}
                           onChange={(e) =>
                             handleUpdateLine(idx, 'quantity', parseFloat(e.target.value) || 0)
                           }
-                          className="w-16 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 font-mono text-right focus:border-primary outline-none"
-                          required
+                          onKeyDown={(e) => handleQtyKeyDown(idx, e)}
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-right font-mono font-bold text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 rounded"
                         />
-                        <span className="text-[10px] text-slate-400 font-mono">{li.unit_name || 'PCS'}</span>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Purchase Price */}
-                    <td className="py-2.5 px-3 text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={li.priceperunit}
-                        onChange={(e) =>
-                          handleUpdateLine(idx, 'priceperunit', parseFloat(e.target.value) || 0)
-                        }
-                        className="w-24 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 font-mono text-right focus:border-primary outline-none"
-                        required
-                      />
-                    </td>
+                      {/* UNIT */}
+                      <td className="py-1.5 px-1 border-r border-slate-200 dark:border-slate-800">
+                        <select
+                          value={li.unit_name || 'NONE'}
+                          onChange={(e) => handleUpdateLine(idx, 'unit_name', e.target.value)}
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-slate-700 dark:text-slate-300 outline-none"
+                        >
+                          <option value="NONE">NONE</option>
+                          <option value="PCS">PCS</option>
+                          <option value="BOX">BOX</option>
+                          <option value="KGS">KGS</option>
+                          <option value="LTR">LTR</option>
+                          <option value="MTR">MTR</option>
+                        </select>
+                      </td>
 
-                    {/* Tax Type */}
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateLine(
-                            idx,
-                            'lineitem_tax_type',
-                            li.lineitem_tax_type === 1 ? 2 : 1
-                          )
-                        }
-                        className={`text-[10px] px-2 py-1 rounded font-semibold transition-all ${
-                          li.lineitem_tax_type === 2
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 border border-slate-200'
-                        }`}
-                      >
-                        {li.lineitem_tax_type === 2 ? 'Incl.' : 'Excl.'}
-                      </button>
-                    </td>
+                      {/* PRICE/UNIT */}
+                      <td className="py-1.5 px-2 border-r border-slate-200 dark:border-slate-800 text-right">
+                        <input
+                          ref={(el) => {
+                            priceInputRefs.current[idx] = el;
+                          }}
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={li.priceperunit}
+                          onChange={(e) =>
+                            handleUpdateLine(idx, 'priceperunit', parseFloat(e.target.value) || 0)
+                          }
+                          onKeyDown={(e) => handlePriceKeyDown(idx, e)}
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-right font-mono text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 rounded"
+                        />
+                      </td>
 
-                    {/* Disc % */}
-                    <td className="py-2.5 px-3 text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        max="100"
-                        value={li.discount_percent || 0}
-                        onChange={(e) =>
-                          handleUpdateLine(idx, 'discount_percent', parseFloat(e.target.value) || 0)
-                        }
-                        className="w-16 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 font-mono text-right focus:border-primary outline-none"
-                      />
-                    </td>
+                      {/* DISCOUNT % */}
+                      <td className="py-1.5 px-1 border-r border-slate-200 dark:border-slate-800 w-16">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          max="100"
+                          value={li.discount_percent || 0}
+                          onChange={(e) =>
+                            handleUpdateLine(idx, 'discount_percent', parseFloat(e.target.value) || 0)
+                          }
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-right font-mono text-slate-700 dark:text-slate-300 outline-none"
+                        />
+                      </td>
 
-                    {/* Tax Slab */}
-                    <td className="py-2.5 px-3">
-                      <select
-                        value={li.tax_rate || 0}
-                        onChange={(e) => {
-                          const rate = parseFloat(e.target.value) || 0;
-                          handleUpdateLine(idx, 'tax_rate', rate);
-                        }}
-                        className="w-full bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs text-slate-800 focus:border-primary outline-none"
-                      >
-                        <option value={0}>0% (Exempt)</option>
-                        <option value={0.1}>GST @ 0.1%</option>
-                        <option value={0.25}>GST @ 0.25%</option>
-                        <option value={1.5}>GST @ 1.5%</option>
-                        <option value={3}>GST @ 3%</option>
-                        <option value={5}>GST @ 5%</option>
-                        <option value={12}>GST @ 12%</option>
-                        <option value={18}>GST @ 18%</option>
-                        <option value={28}>GST @ 28%</option>
-                      </select>
-                    </td>
+                      {/* DISCOUNT AMOUNT */}
+                      <td className="py-1.5 px-1 border-r border-slate-200 dark:border-slate-800 w-16 text-right font-mono text-slate-500">
+                        {(computed?.discountAmount || 0).toFixed(2)}
+                      </td>
 
-                    {/* Total */}
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      ₹{(computed?.lineTotal || 0).toFixed(2)}
-                    </td>
+                      {/* TAX % (Dropdown) */}
+                      <td className="py-1.5 px-1 border-r border-slate-200 dark:border-slate-800 w-24">
+                        <select
+                          value={li.tax_rate || 0}
+                          onChange={(e) =>
+                            handleUpdateLine(idx, 'tax_rate', parseFloat(e.target.value) || 0)
+                          }
+                          className="w-full bg-transparent px-1 py-0.5 text-[11px] text-slate-700 dark:text-slate-300 outline-none"
+                        >
+                          <option value={0}>NONE</option>
+                          <option value={0.1}>GST@0.1%</option>
+                          <option value={0.25}>GST@0.25%</option>
+                          <option value={1.5}>GST@1.5%</option>
+                          <option value={3}>GST@3%</option>
+                          <option value={5}>GST@5%</option>
+                          <option value={12}>GST@12%</option>
+                          <option value={18}>GST@18%</option>
+                          <option value={28}>GST@28%</option>
+                        </select>
+                      </td>
 
-                    {/* Remove */}
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveLine(idx)}
-                        disabled={activeDraft.lineItems.length === 1}
-                        className="p-1 text-slate-400 hover:text-rose-500 transition-colors disabled:opacity-20"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      {/* TAX AMOUNT */}
+                      <td className="py-1.5 px-1 border-r border-slate-200 dark:border-slate-800 w-16 text-right font-mono text-slate-500">
+                        {(computed?.taxAmount || 0).toFixed(2)}
+                      </td>
 
-      {/* Payment & Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Notes & Price Update */}
-        <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={activeDraft.updatePurchasePrice}
-                onChange={(e) =>
-                  updateActiveDraft((prev) => ({
-                    ...prev,
-                    updatePurchasePrice: e.target.checked,
-                  }))
-                }
-                className="rounded border-slate-300 text-primary"
-              />
-              <span className="text-xs font-semibold text-slate-700">
-                Update master purchase prices in Item Master with these rates
+                      {/* AMOUNT */}
+                      <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900 dark:text-white">
+                        {(computed?.lineTotal || 0).toFixed(2)}
+                      </td>
+
+                      {/* Action */}
+                      <td className="py-1.5 px-1 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveLine(idx)}
+                          disabled={activeDraft.lineItems.length <= 1}
+                          className="text-slate-400 hover:text-rose-500 disabled:opacity-20"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Under Table: ADD ROW Button & TOTAL Summary Row */}
+          <div className="p-2 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={handleAddLine}
+              className="px-3 py-1 border border-blue-600 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950 font-bold rounded text-xs transition-colors shadow-xs"
+            >
+              ADD ROW
+            </button>
+
+            {/* TOTAL Row summary */}
+            <div className="flex items-center gap-8 font-mono text-xs">
+              <span className="font-bold text-slate-700 dark:text-slate-200 uppercase">TOTAL</span>
+              <span className="text-slate-700 dark:text-slate-300 font-bold">Qty: {totalQty}</span>
+              <span className="text-slate-500">Disc: ₹{totalDiscount.toFixed(2)}</span>
+              <span className="text-slate-500">Tax: ₹{totalTax.toFixed(2)}</span>
+              <span className="font-bold text-sm text-blue-600 dark:text-blue-400">
+                ₹{calculationResult.finalTotal.toFixed(2)}
               </span>
-            </label>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Internal Notes / Goods Inspection
-              </label>
-              <textarea
-                rows={2}
-                value={activeDraft.notes}
-                onChange={(e) =>
-                  updateActiveDraft((prev) => ({ ...prev, notes: e.target.value }))
-                }
-                placeholder="Remarks about delivery, condition, transport receipt..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 resize-none focus:border-primary outline-none"
-              />
             </div>
           </div>
         </div>
 
-        {/* Right: Payment, Taxes & Grand Total */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-            Payment & Payable Summary
-          </span>
-
-          <div className="space-y-2 text-xs font-mono">
-            <div className="flex justify-between text-slate-600">
-              <span>Taxable Subtotal:</span>
-              <span>₹{invoiceCalculation.subtotalTaxable.toFixed(2)}</span>
-            </div>
-
-            {!isInterState ? (
-              <>
-                <div className="flex justify-between text-slate-600">
-                  <span>CGST:</span>
-                  <span>₹{invoiceCalculation.totalCgst.toFixed(2)}</span>
+        {/* Bottom Section: Notes & Summary Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start pt-2">
+          {/* Left Column: Terms, Payment Type, Description, Image, Document */}
+          <div className="md:col-span-7 flex flex-col gap-2">
+            {/* Terms & Conditions Toggle / Box */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+              {!activeDraft.hasTerms ? (
+                <button
+                  type="button"
+                  onClick={() => updateActiveDraft((prev) => ({ ...prev, hasTerms: true }))}
+                  className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-blue-600 font-medium"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>ADD TERMS & CONDITIONS</span>
+                </button>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex justify-between items-center text-[11px] font-semibold text-slate-600">
+                    <span>Terms & Conditions</span>
+                    <button
+                      type="button"
+                      onClick={() => updateActiveDraft((prev) => ({ ...prev, hasTerms: false }))}
+                      className="text-slate-400 hover:text-rose-500"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={activeDraft.terms}
+                    onChange={(e) => updateActiveDraft((prev) => ({ ...prev, terms: e.target.value }))}
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1.5 text-xs outline-none"
+                  />
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>SGST:</span>
-                  <span>₹{invoiceCalculation.totalSgst.toFixed(2)}</span>
-                </div>
-              </>
-            ) : (
-              <div className="flex justify-between text-slate-600">
-                <span>IGST:</span>
-                <span>₹{invoiceCalculation.totalIgst.toFixed(2)}</span>
-              </div>
-            )}
-
-            {/* Auto Round-Off */}
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={activeDraft.autoRoundOff}
-                  onChange={(e) =>
-                    updateActiveDraft((prev) => ({ ...prev, autoRoundOff: e.target.checked }))
-                  }
-                  className="rounded border-slate-300 text-primary focus:ring-0"
-                />
-                <span className="text-xs">Round Off</span>
-              </label>
-              <span className="text-slate-600">
-                {invoiceCalculation.roundOffAmount > 0 ? '+' : ''}₹
-                {invoiceCalculation.roundOffAmount.toFixed(2)}
-              </span>
+              )}
             </div>
 
-            {/* Grand Total */}
-            <div className="border-t border-slate-200 pt-3 flex justify-between items-center text-base font-bold text-slate-900 font-sans">
-              <span>Total Payable:</span>
-              <span className="font-mono text-2xl text-primary font-extrabold">
-                ₹{invoiceCalculation.finalTotal.toFixed(2)}
-              </span>
-            </div>
-          </div>
-
-          {/* Payment Type, "Mark as Paid" Toggle & Balance Due */}
-          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                  Payment Mode
-                </label>
+            {/* Payment Type Selection */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Payment Type</span>
                 <select
                   value={activeDraft.paymentTypeId}
                   onChange={(e) =>
                     updateActiveDraft((prev) => ({ ...prev, paymentTypeId: Number(e.target.value) }))
                   }
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 font-medium focus:border-primary outline-none"
+                  className="border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-xs bg-transparent outline-none font-medium"
                 >
                   {paymentTypes.map((pt) => (
                     <option key={pt.payment_type_id} value={pt.payment_type_id}>
@@ -1119,99 +1198,225 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                   ))}
                 </select>
               </div>
+              <button
+                type="button"
+                onClick={() => setCurrentRoute('banking')}
+                className="text-xs text-blue-600 hover:text-blue-700 font-semibold"
+              >
+                + Add Payment type
+              </button>
+            </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700">Amount Paid (₹)</label>
-                  <label className="flex items-center gap-1 cursor-pointer text-[10px] text-primary font-bold">
-                    <input
-                      type="checkbox"
-                      checked={activeDraft.isMarkedAsPaid}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        updateActiveDraft((prev) => ({
-                          ...prev,
-                          isMarkedAsPaid: checked,
-                          amountPaid: checked ? invoiceCalculation.finalTotal : 0,
-                        }));
-                      }}
-                      className="rounded border-slate-300 text-primary"
-                    />
-                    <span>Full Paid</span>
-                  </label>
-                </div>
+            {/* Extra Attachment Actions */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => updateActiveDraft((prev) => ({ ...prev, hasDescription: !prev.hasDescription }))}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-600 dark:text-slate-400 hover:text-blue-600 font-medium shadow-xs"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>ADD DESCRIPTION</span>
+              </button>
+              <button
+                type="button"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-600 dark:text-slate-400 hover:text-blue-600 font-medium shadow-xs"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>ADD IMAGE</span>
+              </button>
+              <button
+                type="button"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-600 dark:text-slate-400 hover:text-blue-600 font-medium shadow-xs"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+                <span>ADD DOCUMENT</span>
+              </button>
+            </div>
 
+            {activeDraft.hasDescription && (
+              <textarea
+                rows={2}
+                value={activeDraft.notes}
+                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                placeholder="Add purchase bill remarks..."
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded p-2 text-xs outline-none"
+              />
+            )}
+          </div>
+
+          {/* Right Column: Round Off, Total, Paid, Balance */}
+          <div className="md:col-span-5 flex flex-col gap-2 font-mono text-xs">
+            {/* Round Off & Total */}
+            <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+              <label className="flex items-center gap-2 cursor-pointer font-sans text-xs text-slate-700 dark:text-slate-300">
                 <input
-                  type="number"
-                  min="0"
-                  disabled={activeDraft.isMarkedAsPaid}
-                  value={activeDraft.isMarkedAsPaid ? invoiceCalculation.finalTotal : activeDraft.amountPaid}
-                  onChange={(e) =>
-                    updateActiveDraft((prev) => ({
-                      ...prev,
-                      amountPaid: parseFloat(e.target.value) || 0,
-                    }))
-                  }
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 focus:border-primary outline-none"
+                  type="checkbox"
+                  checked={activeDraft.autoRoundOff}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, autoRoundOff: e.target.checked }))}
+                  className="rounded border-slate-300 text-blue-600"
                 />
+                <span>Round Off</span>
+              </label>
+
+              <div className="flex items-center gap-3">
+                <span className="text-slate-500 text-xs">
+                  {calculationResult.roundOffAmount.toFixed(2)}
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-sans font-bold text-slate-700 dark:text-slate-300">Total</span>
+                  <input
+                    type="text"
+                    readOnly
+                    value={calculationResult.finalTotal.toFixed(0)}
+                    className="w-28 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-right font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-xs">
-              <span className="text-slate-600 font-semibold">Balance to Supplier:</span>
+            {/* Paid Checkbox & Input */}
+            <div className="flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+              <label className="flex items-center gap-2 cursor-pointer font-sans text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={activeDraft.isMarkedAsPaid}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    updateActiveDraft((prev) => ({
+                      ...prev,
+                      isMarkedAsPaid: checked,
+                      amountPaid: checked ? calculationResult.finalTotal : 0,
+                    }));
+                  }}
+                  className="rounded border-slate-300 text-blue-600"
+                />
+                <span>Paid</span>
+              </label>
+
+              <input
+                type="number"
+                min="0"
+                disabled={activeDraft.isMarkedAsPaid}
+                value={activeDraft.isMarkedAsPaid ? calculationResult.finalTotal : activeDraft.amountPaid}
+                onChange={(e) =>
+                  updateActiveDraft((prev) => ({ ...prev, amountPaid: parseFloat(e.target.value) || 0 }))
+                }
+                className="w-28 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-right font-bold text-slate-900 dark:text-white disabled:opacity-80"
+              />
+            </div>
+
+            {/* Balance */}
+            <div className="flex items-center justify-between px-2 pt-1 font-sans text-sm font-bold">
+              <span className="text-slate-700 dark:text-slate-300">Balance</span>
               <span
-                className={`font-mono font-bold text-sm ${
-                  invoiceCalculation.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
+                className={`font-mono text-base ${
+                  calculationResult.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
                 }`}
               >
-                ₹{invoiceCalculation.balanceDue.toFixed(2)}
+                ₹{calculationResult.balanceDue.toFixed(2)}
               </span>
             </div>
-          </div>
-
-          {/* Action Buttons Below Price Summary (Point 17) */}
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors"
-            >
-              Discard
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting || !!duplicateWarning}
-              onClick={() => handleSavePurchase(true)}
-              className="flex items-center gap-1.5 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
-            >
-              <Printer className="w-4 h-4 text-primary" />
-              <span>Save & Print</span>
-            </button>
-            <button
-              type="button"
-              disabled={isSubmitting || !!duplicateWarning}
-              onClick={() => handleSavePurchase(false)}
-              className="flex items-center gap-1.5 px-5 py-2 bg-primary text-white rounded-xl text-xs font-semibold shadow-md shadow-primary/20 hover:bg-primary-hover transition-all disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              <span>{isSubmitting ? 'Saving...' : 'Save Purchase'}</span>
-            </button>
           </div>
         </div>
       </div>
 
-      {/* Item Catalog Modal */}
-      <ItemCatalogModal
-        isOpen={isCatalogOpen}
-        onClose={() => {
-          setIsCatalogOpen(false);
-          setActiveItemRowIdx(null);
-        }}
-        items={items}
-        onSelectItem={handleSelectItemFromCatalog}
-        title="Select Purchased Item from Catalog"
-        isPurchaseContext={true}
-      />
+      {/* Floating Mini Calculator */}
+      {showCalculator && (
+        <div className="fixed bottom-16 right-8 w-60 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl shadow-2xl p-3 z-50 text-xs font-mono space-y-2">
+          <div className="flex justify-between items-center pb-1 border-b border-slate-200 dark:border-slate-800 font-sans font-semibold">
+            <span>Quick Calculator</span>
+            <button onClick={() => setShowCalculator(false)} className="text-slate-400 hover:text-rose-500">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <input
+            type="text"
+            value={calcInput}
+            onChange={(e) => setCalcInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                try {
+                  const sanitized = calcInput.replace(/[^0-9+\-*/.]/g, '');
+                  // eslint-disable-next-line no-eval
+                  const res = Function(`"use strict"; return (${sanitized})`)();
+                  setCalcInput(String(res));
+                } catch {}
+              }
+            }}
+            placeholder="e.g. 1500 * 1.18"
+            className="w-full bg-slate-100 dark:bg-slate-800 p-1.5 rounded text-right text-sm font-bold outline-none"
+          />
+          <div className="grid grid-cols-4 gap-1 text-center font-bold font-sans">
+            {['7', '8', '9', '/', '4', '5', '6', '*', '1', '2', '3', '-', 'C', '0', '=', '+'].map((btn) => (
+              <button
+                key={btn}
+                onClick={() => {
+                  if (btn === 'C') setCalcInput('');
+                  else if (btn === '=') {
+                    try {
+                      const sanitized = calcInput.replace(/[^0-9+\-*/.]/g, '');
+                      const res = Function(`"use strict"; return (${sanitized})`)();
+                      setCalcInput(String(res));
+                    } catch {}
+                  } else {
+                    setCalcInput((prev) => prev + btn);
+                  }
+                }}
+                className="p-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 rounded text-xs"
+              >
+                {btn}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Fixed Bottom Footer Bar matching Vyapar screenshots */}
+      <div className="fixed bottom-0 left-0 right-0 h-12 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-4 flex items-center justify-between z-40 shadow-lg">
+        {/* Left: Upload Bill button */}
+        <button
+          type="button"
+          onClick={() => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*,application/pdf';
+            input.click();
+          }}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-600 transition-colors"
+        >
+          <UploadCloud className="w-3.5 h-3.5" />
+          <span>Upload Bill</span>
+        </button>
+
+        {/* Right: Share & Save buttons */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center border border-slate-300 dark:border-slate-700 rounded text-xs font-semibold overflow-hidden">
+            <button
+              type="button"
+              onClick={() => handleSubmit(false)}
+              className="px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
+            >
+              Share
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSubmit(false)}
+              className="px-1.5 py-1.5 border-l border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
+            >
+              <ChevronDown className="w-3 h-3" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => handleSubmit(false)}
+            className="px-6 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold transition-colors shadow-xs disabled:opacity-50"
+          >
+            {isSubmitting ? 'Saving...' : 'Save'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

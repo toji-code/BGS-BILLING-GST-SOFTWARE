@@ -178,27 +178,9 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* RIGHT COLUMN: Dedicated Vertical Stack (Point 4)
-            Order: Google Banner -> Stock Value -> Purchase -> Expenses -> Cash in Hand -> Low Stock Items -> Total Bank Balance
+            Order: Stock Value -> Purchase -> Expenses -> Cash in Hand -> Low Stock Items -> Total Bank Balance
         */}
         <div className="lg:col-span-4 flex flex-col gap-3">
-          {/* Google Profile Manager Promotion Banner */}
-          <div className="bg-card border border-border/80 rounded-xl p-4 shadow-xs flex flex-col gap-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <span className="font-bold text-sky-600">G</span> Google Profile Manager
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              💡 Reply to negative reviews professionally to build trust
-            </p>
-            <button
-              onClick={() => setCurrentRoute('settings')}
-              className="w-full py-1.5 px-4 bg-sky-100 dark:bg-sky-950/60 hover:bg-sky-200/70 text-sky-700 dark:text-sky-300 rounded-full text-xs font-medium transition-colors"
-            >
-              Connect Now
-            </button>
-          </div>
-
           {/* Metric list in unified card matching reference screenshot */}
           <div className="bg-card border border-border/80 rounded-xl divide-y divide-border/60 shadow-xs">
             {/* 1. Stock Value */}

@@ -33,6 +33,7 @@ import {
   DollarSign,
   Cloud,
   Edit2,
+  Search,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
@@ -63,6 +64,7 @@ export const LeftSidebar: React.FC = () => {
     toggleSidebar,
     sidebarSize,
     setCompanyProfileModalOpen,
+    setSearchOpen,
   } = useUIStore();
   const { canAccessRoute } = useAuthStore();
   const { activeCompany, setCreateModalOpen } = useCompanyStore();
@@ -103,38 +105,57 @@ export const LeftSidebar: React.FC = () => {
 
   return (
     <aside
+      onClick={(e) => {
+        if (sidebarCollapsed) {
+          // Whole-sidebar clickable expand: when collapsed, clicking anywhere on the sidebar opens it
+          toggleSidebar();
+        } else if (e.target === e.currentTarget) {
+          // Blank-space clickable collapse: when expanded, clicking any empty/blank space collapses it back
+          toggleSidebar();
+        }
+      }}
       className={cn(
         'h-full border-r border-border bg-slate-900 text-slate-100 flex flex-col justify-between transition-all duration-200 select-none z-20 shrink-0',
+        sidebarCollapsed ? 'cursor-pointer' : 'cursor-default',
         sidebarWidthClass
       )}
     >
       {/* Navigation Links */}
-      <div className="flex flex-col py-2 px-2 gap-0.5 overflow-y-auto flex-1">
-        {/* Point 23: My Company Profile Trigger */}
-        <div
-          onClick={() => setCompanyProfileModalOpen(true)}
-          className="p-2 mb-1.5 bg-slate-800/80 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors flex items-center justify-between group border border-slate-700/60"
-          title="Click to Edit Company Profile"
-        >
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-7 h-7 rounded-md bg-red-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-              <Building2 className="w-4 h-4" />
-            </div>
-            {!sidebarCollapsed && (
-              <div className="flex flex-col truncate">
-                <span className="text-xs font-bold text-white truncate">
-                  {activeCompany?.name || 'My Company'}
-                </span>
-                <span className="text-[10px] text-slate-400 font-mono truncate">
-                  {activeCompany?.state || 'GST Ready'}
-                </span>
-              </div>
-            )}
-          </div>
-          {!sidebarCollapsed && (
-            <Edit2 className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors" />
-          )}
-        </div>
+      <div
+        onClick={(e) => {
+          if (sidebarCollapsed) {
+            toggleSidebar();
+          } else if (e.target === e.currentTarget) {
+            toggleSidebar();
+          }
+        }}
+        className="flex flex-col py-2 px-2 gap-0.5 overflow-y-auto flex-1"
+      >
+        {/* Open Anything Search Box (Ctrl+F / Ctrl+K) */}
+        {!sidebarCollapsed ? (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setSearchOpen(true);
+            }}
+            className="w-full mb-1.5 px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/60 text-slate-400 hover:text-slate-200 text-xs flex items-center gap-2 transition-all shadow-inner text-left"
+            title="Open Anything (Ctrl+F / Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">Open Anything (Ctrl+F)</span>
+          </button>
+        ) : (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setSearchOpen(true);
+            }}
+            className="w-full mb-1.5 p-2 rounded-lg bg-slate-800/90 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition-colors"
+            title="Open Anything (Ctrl+F / Ctrl+K)"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+        )}
 
         {/* 1. Home / Dashboard */}
         <button
@@ -728,30 +749,78 @@ export const LeftSidebar: React.FC = () => {
           <Settings className="w-4 h-4 shrink-0" />
           {!sidebarCollapsed && <span className="truncate">Settings</span>}
         </button>
+
+        {/* 14. Plans & Pricing */}
+        <button
+          onClick={() => navigate('settings')}
+          className={cn(
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left text-slate-300 hover:bg-slate-800 hover:text-white'
+          )}
+          title={sidebarCollapsed ? 'Plans & Pricing' : undefined}
+        >
+          <Crown className="w-4 h-4 shrink-0 text-amber-400" />
+          {!sidebarCollapsed && <span className="truncate">Plans & Pricing</span>}
+        </button>
+
+        {/* Premium Banner */}
+        {!sidebarCollapsed && (
+          <div className="mt-3 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs flex flex-col gap-1">
+            <div className="text-[12px] font-bold text-white">463 users</div>
+            <div className="text-[10px] text-slate-400 leading-tight">got Vyapar Premium in last 24hrs!</div>
+            <button
+              onClick={() => navigate('settings')}
+              className="mt-1 py-1.5 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-[11px] flex items-center justify-between transition-colors shadow-xs"
+            >
+              <span className="flex items-center gap-1.5">
+                <Crown className="w-3.5 h-3.5 fill-slate-950" /> Get Vyapar Premium
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Bottom Footer Area */}
-      <div className="p-2 border-t border-slate-800 space-y-2">
-        {/* Active Company Switcher Pill */}
-        <button
-          onClick={() => setCreateModalOpen(true)}
-          className="w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors text-left text-xs"
-          title="Switch Company"
+      {/* Bottom Footer Area: My Company strictly at the very bottom (Point 23 / Step 2) */}
+      <div className="p-2 border-t border-slate-800 space-y-1.5 mt-auto">
+        {/* Active Company Switcher & Profile Button */}
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            setCompanyProfileModalOpen(true);
+          }}
+          className="w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group"
+          title="Company Profile (Click to View/Edit)"
         >
           <div className="flex items-center gap-2 overflow-hidden">
-            <div className="w-6 h-6 rounded bg-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-              {activeCompany?.name ? activeCompany.name.charAt(0).toUpperCase() : 'M'}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCreateModalOpen(true);
+              }}
+              title="Add New Company"
+              className="w-5 h-5 rounded hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <div className="w-6 h-6 rounded bg-primary/25 text-primary flex items-center justify-center font-bold text-xs shrink-0">
+              {activeCompany?.name ? activeCompany.name.charAt(0).toUpperCase() : 'B'}
             </div>
             {!sidebarCollapsed && (
-              <span className="font-semibold truncate">{activeCompany?.name || 'My Company'}</span>
+              <span className="font-semibold text-white truncate">{activeCompany?.name || 'My Company'}</span>
             )}
           </div>
-          {!sidebarCollapsed && <ChevronRight className="w-3.5 h-3.5 text-slate-500" />}
-        </button>
+          {!sidebarCollapsed && (
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors" />
+          )}
+        </div>
 
         {/* Collapse Toggle */}
         <button
-          onClick={toggleSidebar}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleSidebar();
+          }}
           className="w-full flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors text-xs"
           title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
         >

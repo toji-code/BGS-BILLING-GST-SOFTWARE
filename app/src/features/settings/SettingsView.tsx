@@ -558,6 +558,18 @@ export const SettingsView: React.FC = () => {
                       />
                       <span>E-Way Bill & Distance Fields</span>
                     </label>
+                    <label className="flex items-start gap-2 cursor-pointer pt-2 border-t border-border">
+                      <input
+                        type="checkbox"
+                        checked={getBool('autoFocusItemsAfterParty', true)}
+                        onChange={(e) => updateSetting('autoFocusItemsAfterParty', e.target.checked)}
+                        className="mt-0.5 rounded border-border text-primary"
+                      />
+                      <div>
+                        <span className="font-medium text-foreground">Jump cursor directly to Items after selecting Party</span>
+                        <p className="text-[10px] text-muted-foreground">Skip Phone and Address if Party is already saved</p>
+                      </div>
+                    </label>
                   </CardContent>
                 </Card>
 
