@@ -159,7 +159,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       reverseCharge: 0,
       updatePurchasePrice: true,
       priceIncludesTax: false,
-      lineItems: [createDefaultLine(), createDefaultLine()],
+      lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
@@ -199,6 +199,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
   // Initial load
   useEffect(() => {
     loadParties();
+    loadItems();
     useItemStore.getState().setFilter({ search: '', category_id: 0, low_stock: false });
     loadStores();
     loadTaxCodes();
@@ -209,7 +210,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       partyInputRef.current?.focus();
       setIsPartyDropdownOpen(true);
     }, 120);
-  }, [loadParties, loadStores, loadTaxCodes, loadPaymentTypes]);
+  }, [loadParties, loadItems, loadStores, loadTaxCodes, loadPaymentTypes]);
 
   // Read autoFocusItemsAfterParty setting (default true)
   const shouldAutoFocusItems = useMemo(() => {
@@ -261,7 +262,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       reverseCharge: 0,
       updatePurchasePrice: true,
       priceIncludesTax: false,
-      lineItems: [createDefaultLine(), createDefaultLine()],
+      lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
@@ -674,11 +675,10 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               <div
                 key={draft.id}
                 onClick={() => setActiveDraftId(draft.id)}
-                className={`flex items-center gap-2 px-3 py-1 rounded-t border-t-2 text-xs font-semibold cursor-pointer transition-all ${
-                  isActive
-                    ? 'border-blue-600 bg-slate-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold'
-                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                className={`flex items-center gap-2 px-3 py-1 rounded-t border-t-2 text-xs font-semibold cursor-pointer transition-all ${isActive
+                  ? 'border-blue-600 bg-slate-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
               >
                 <span>{draft.tabTitle || 'Purchase #1'}</span>
                 <button
@@ -804,7 +804,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                           <div
                             key={party.name_id || (party as any).id}
                             onClick={() => handleSelectParty(party)}
-                            className="p-2.5 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60"
+                            className="p-2.5 hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60"
                           >
                             <div>
                               <div className="font-semibold text-slate-800 dark:text-white">
@@ -822,8 +822,8 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                                   bal === 0
                                     ? 'text-slate-500'
                                     : isPayable
-                                    ? 'text-rose-500'
-                                    : 'text-emerald-600'
+                                      ? 'text-rose-500'
+                                      : 'text-emerald-600'
                                 }
                               >
                                 {Math.abs(bal)}
@@ -890,14 +890,22 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
             {/* Bill Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Bill Date</span>
-              <div className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors">
+              <div
+                onClick={(e) => {
+                  const input = e.currentTarget.querySelector('input');
+                  if (input && 'showPicker' in input) {
+                    try { (input as any).showPicker(); } catch {}
+                  }
+                }}
+                className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
+              >
                 <input
                   type="date"
                   value={activeDraft.txnDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, txnDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer"
                 />
-                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none" />
+                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
               </div>
             </div>
 
@@ -919,14 +927,22 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
             {/* Due Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Due Date</span>
-              <div className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors">
+              <div
+                onClick={(e) => {
+                  const input = e.currentTarget.querySelector('input');
+                  if (input && 'showPicker' in input) {
+                    try { (input as any).showPicker(); } catch {}
+                  }
+                }}
+                className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
+              >
                 <input
                   type="date"
                   value={activeDraft.dueDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer"
                 />
-                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none" />
+                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
               </div>
             </div>
 
@@ -949,16 +965,16 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
         </div>
 
         {/* Minimal Spreadsheet Line Items Table */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xs overflow-visible min-h-[380px] flex flex-col justify-between">
+          <div className="overflow-visible">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 text-[11px]">
                 <tr>
-                  <th className="py-2 px-2 w-8 text-center border-r border-slate-200 dark:border-slate-700">#</th>
-                  <th className="py-2 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
-                  <th className="py-2 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
-                  <th className="py-2 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
-                  <th className="py-2 px-2 w-36 text-right border-r border-slate-200 dark:border-slate-700">
+                  <th className="py-2.5 px-2 w-8 text-center border-r border-slate-200 dark:border-slate-700">#</th>
+                  <th className="py-2.5 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
+                  <th className="py-2.5 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
+                  <th className="py-2.5 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
+                  <th className="py-2.5 px-2 w-36 text-right border-r border-slate-200 dark:border-slate-700">
                     <div className="flex items-center justify-between">
                       <span>PRICE/UNIT</span>
                       <select
@@ -976,22 +992,22 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                       </select>
                     </div>
                   </th>
-                  <th className="py-2 px-2 w-32 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
+                  <th className="py-2.5 px-2 w-32 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
                     <div>DISCOUNT</div>
                     <div className="flex justify-around text-[9px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5">
                       <span>%</span>
                       <span>AMOUNT</span>
                     </div>
                   </th>
-                  <th className="py-2 px-2 w-36 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
+                  <th className="py-2.5 px-2 w-36 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
                     <div>TAX</div>
                     <div className="flex justify-around text-[9px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5">
                       <span>%</span>
                       <span>AMOUNT</span>
                     </div>
                   </th>
-                  <th className="py-2 px-3 w-28 text-right">AMOUNT</th>
-                  <th className="py-2 px-1 w-8 text-center"></th>
+                  <th className="py-2.5 px-3 w-28 text-right">AMOUNT</th>
+                  <th className="py-2.5 px-1 w-8 text-center"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1001,12 +1017,12 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   return (
                     <tr key={idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                       {/* Row # */}
-                      <td className="py-1.5 px-2 text-center text-slate-400 font-mono text-[11px] border-r border-slate-200 dark:border-slate-800">
+                      <td className="py-2.5 px-2 text-center text-slate-400 font-mono text-[11px] border-r border-slate-200 dark:border-slate-800">
                         {idx + 1}
                       </td>
 
                       {/* ITEM Input with Floating Auto-Complete */}
-                      <td className="py-1.5 px-2 border-r border-slate-200 dark:border-slate-800 relative">
+                      <td className="py-2 px-2 border-r border-slate-200 dark:border-slate-800 relative">
                         <input
                           ref={(el) => {
                             itemInputRefs.current[idx] = el;
@@ -1021,13 +1037,13 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                           onKeyDown={(e) => handleItemKeyDown(idx, e)}
                           onBlur={() => setTimeout(() => setActiveItemDropdownIdx(null), 250)}
                           placeholder="Type item..."
-                          className="w-full bg-transparent px-1 py-0.5 text-xs text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded"
+                          className="w-full bg-transparent px-1 py-1 text-xs text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded"
                         />
 
-                        {/* Inline Item Dropdown matching screenshot f538b291.png */}
+                        {/* Full-Width Horizontally Expanded Inline Item Dropdown */}
                         {activeItemDropdownIdx === idx && (
                           <div
-                            className="absolute left-0 top-full mt-0.5 w-[480px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-lg z-50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
+                            className="absolute left-0 top-full mt-1 w-[760px] min-w-[700px] max-w-[85vw] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl rounded-xl z-[60] overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
                             onMouseDown={(e) => e.preventDefault()}
                           >
                             {/* Prompt to create new item if typed name not in catalog */}
@@ -1049,14 +1065,15 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                                 </div>
                               )}
 
-                            <div className="grid grid-cols-12 px-3 py-1 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-500 uppercase">
-                              <div className="col-span-5">ITEM</div>
-                              <div className="col-span-2 text-right">SALE PRICE</div>
-                              <div className="col-span-3 text-right">PURCHASE PRICE</div>
-                              <div className="col-span-2 text-right">STOCK</div>
+                            <div className="grid grid-cols-12 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wide">
+                              <div className="col-span-4">ITEM NAME & CODE</div>
+                              <div className="col-span-2">CATEGORY</div>
+                              <div className="col-span-2 text-right">PURCHASE COST</div>
+                              <div className="col-span-2 text-right">SALE PRICE / MRP</div>
+                              <div className="col-span-2 text-right">STOCK QTY</div>
                             </div>
 
-                            <div className="max-h-56 overflow-y-auto">
+                            <div className="max-h-64 overflow-y-auto">
                               {items
                                 .filter(
                                   (it) =>
@@ -1065,40 +1082,42 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                                     (it.item_code &&
                                       it.item_code.toLowerCase().includes(li.item_name.toLowerCase()))
                                 )
-                                .slice(0, 20)
+                                .slice(0, 30)
                                 .map((item) => {
                                   const stock = item.item_stock_quantity || 0;
                                   return (
                                     <div
                                       key={item.item_id || item.id}
                                       onClick={() => handleSelectInlineItem(idx, item)}
-                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer items-center text-xs transition-colors border-b border-slate-100 dark:border-slate-800/60"
+                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer items-center text-xs transition-colors border-b border-slate-100 dark:border-slate-800/60"
                                     >
-                                      <div className="col-span-5 font-semibold text-slate-800 dark:text-white truncate">
-                                        <div>{item.item_name}</div>
+                                      <div className="col-span-4 font-semibold text-slate-800 dark:text-white truncate pr-2">
+                                        <div className="truncate">{item.item_name}</div>
                                         {item.item_code && (
                                           <div className="text-[10px] text-slate-400 font-mono font-normal">
                                             #{item.item_code}
                                           </div>
                                         )}
                                       </div>
-                                      <div className="col-span-2 text-right font-mono text-slate-700 dark:text-slate-300">
-                                        <div>₹{item.item_sale_unit_price || 0}</div>
+                                      <div className="col-span-2 text-[11px] text-slate-500 truncate">
+                                        {item.category_name || 'General'}
+                                      </div>
+                                      <div className="col-span-2 text-right font-mono text-slate-700 dark:text-slate-300 font-semibold">
+                                        <div>₹{Number(item.item_purchase_unit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
+                                      </div>
+                                      <div className="col-span-2 text-right font-mono text-slate-500">
+                                        <div>₹{Number(item.item_sale_unit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
                                         {item.item_mrp ? (
-                                          <div className="text-[9px] text-slate-400">
-                                            MRP {item.item_mrp}
+                                          <div className="text-[9px] text-slate-400 font-normal">
+                                            MRP ₹{item.item_mrp}
                                           </div>
                                         ) : null}
                                       </div>
-                                      <div className="col-span-3 text-right font-mono font-semibold text-slate-800 dark:text-white">
-                                        ₹{item.item_purchase_unit_price || 0}
-                                      </div>
                                       <div
-                                        className={`col-span-2 text-right font-mono font-bold ${
-                                          stock > 0 ? 'text-emerald-600' : 'text-rose-500'
-                                        }`}
+                                        className={`col-span-2 text-right font-mono font-bold ${stock > 0 ? 'text-emerald-600' : 'text-rose-500'
+                                          }`}
                                       >
-                                        {stock}
+                                        {stock} {item.base_unit_name || ''}
                                       </div>
                                     </div>
                                   );
@@ -1418,9 +1437,8 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
             <div className="flex items-center justify-between px-2 pt-1 font-sans text-sm font-bold">
               <span className="text-slate-700 dark:text-slate-300">Balance</span>
               <span
-                className={`font-mono text-base ${
-                  calculationResult.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
-                }`}
+                className={`font-mono text-base ${calculationResult.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
               >
                 ₹{calculationResult.balanceDue.toFixed(2)}
               </span>
@@ -1449,7 +1467,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   // eslint-disable-next-line no-eval
                   const res = Function(`"use strict"; return (${sanitized})`)();
                   setCalcInput(String(res));
-                } catch {}
+                } catch { }
               }
             }}
             placeholder="e.g. 1500 * 1.18"
@@ -1466,7 +1484,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                       const sanitized = calcInput.replace(/[^0-9+\-*/.]/g, '');
                       const res = Function(`"use strict"; return (${sanitized})`)();
                       setCalcInput(String(res));
-                    } catch {}
+                    } catch { }
                   } else {
                     setCalcInput((prev) => prev + btn);
                   }

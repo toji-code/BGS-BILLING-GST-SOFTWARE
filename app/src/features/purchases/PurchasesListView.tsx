@@ -31,6 +31,7 @@ import {
 } from '../../types/purchase';
 import { PurchaseFormView } from './PurchaseFormView';
 import { PurchasePrintPreviewModal } from './PurchasePrintPreviewModal';
+import { useUIStore } from '../../store/ui.store';
 
 const DOC_TABS = [
   { id: TXN_TYPE_PURCHASE_BILL, label: 'Purchase Bills', icon: ShoppingBag },
@@ -60,7 +61,18 @@ export const PurchasesListView: React.FC = () => {
     cancelTransaction,
   } = usePurchaseStore();
 
+  const { currentRoute } = useUIStore();
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (currentRoute === 'purchase-orders') {
+      setActiveDocType(TXN_TYPE_PURCHASE_ORDER);
+    } else if (currentRoute === 'purchase-returns') {
+      setActiveDocType(TXN_TYPE_PURCHASE_RETURN);
+    } else if (currentRoute === 'purchase-bills' || currentRoute === 'purchases') {
+      setActiveDocType(TXN_TYPE_PURCHASE_BILL);
+    }
+  }, [currentRoute, setActiveDocType]);
 
   useEffect(() => {
     loadTransactions();

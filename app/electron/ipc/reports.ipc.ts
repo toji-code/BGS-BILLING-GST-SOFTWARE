@@ -112,6 +112,16 @@ export function registerReportsIPC(db?: SQLiteConnection): void {
     }
   });
 
+  ipcMain.handle('reports:getDeepBusinessAnalytics', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const data = reportsRepo.getDeepBusinessAnalytics(filter?.startDate, filter?.endDate);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getDeepBusinessAnalytics error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
   // -------------------------------------------------------------
   // STATUTORY GST COMPLIANCE & NIC PAYLOADS
   // -------------------------------------------------------------

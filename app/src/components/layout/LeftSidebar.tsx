@@ -116,9 +116,15 @@ export const LeftSidebar: React.FC = () => {
         }
       }}
       onClick={(e) => {
-        if (!sidebarCollapsed && e.target === e.currentTarget) {
-          // Blank-space clickable collapse: when expanded, clicking any empty/blank space collapses it back
+        if (sidebarCollapsed) {
           toggleSidebar();
+        } else {
+          // When expanded, clicking on empty/blank space (not on interactive buttons/links) collapses it
+          const target = e.target as HTMLElement;
+          const interactive = target.closest('button, a, input, select, textarea, [role="button"]');
+          if (!interactive) {
+            toggleSidebar();
+          }
         }
       }}
       className={cn(
@@ -695,7 +701,7 @@ export const LeftSidebar: React.FC = () => {
           title={sidebarCollapsed ? 'Reports' : undefined}
         >
           <FileBarChart2 className="w-4 h-4 shrink-0 text-emerald-400" />
-          {!sidebarCollapsed && <span className="truncate">Reports (51)</span>}
+          {!sidebarCollapsed && <span className="truncate">Reports</span>}
         </button>
 
         {/* 10. Grow Your Business */}
@@ -765,10 +771,13 @@ export const LeftSidebar: React.FC = () => {
         <div
           onClick={(e) => {
             e.stopPropagation();
-            setCompanyProfileModalOpen(true);
+            navigate('my-company');
           }}
-          className="w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group"
-          title="Company Profile (Click to View/Edit)"
+          className={cn(
+            'w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group',
+            currentRoute === 'my-company' && 'bg-slate-800 text-white'
+          )}
+          title="My Company (Click to View/Edit Profile & Security)"
         >
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-6 h-6 rounded bg-primary/25 text-primary flex items-center justify-center font-bold text-xs shrink-0">

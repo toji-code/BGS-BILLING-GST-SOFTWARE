@@ -25,6 +25,7 @@ import { usePartyStore } from '../../store/party.store';
 import { BankAccount, ChequeRecord } from '../../types/banking';
 import { UpiQrCode } from '../../components/common/UpiQrCode';
 import { TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
+import { useUIStore } from '../../store/ui.store';
 
 export const CashBankView: React.FC = () => {
   const {
@@ -60,8 +61,23 @@ export const CashBankView: React.FC = () => {
 
   const { parties, loadParties } = usePartyStore();
 
+  const { currentRoute } = useUIStore();
   const [activeTab, setActiveTab] = useState<'accounts' | 'payments' | 'cheques' | 'expenses' | 'loans' | 'assets'>('accounts');
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    if (currentRoute === 'banking-banks' || currentRoute === 'banking') {
+      setActiveTab('accounts');
+    } else if (currentRoute === 'banking-cash') {
+      setActiveTab('accounts');
+    } else if (currentRoute === 'banking-cheques') {
+      setActiveTab('cheques');
+    } else if (currentRoute === 'banking-loans') {
+      setActiveTab('loans');
+    } else if (currentRoute === 'banking-assets') {
+      setActiveTab('assets');
+    }
+  }, [currentRoute]);
 
   // Loans & Assets State
   const [loans, setLoans] = useState<any[]>([]);

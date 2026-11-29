@@ -233,44 +233,40 @@ export const ItemsView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => setFilter({ type: 0, low_stock: false })}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                (!filter.type || filter.type === 0) && !filter.low_stock
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${(!filter.type || filter.type === 0) && !filter.low_stock
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                }`}
             >
               All Items ({items.length})
             </button>
 
             <button
               onClick={() => setFilter({ type: 1, low_stock: false })}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                filter.type === 1 && !filter.low_stock
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${filter.type === 1 && !filter.low_stock
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                }`}
             >
               Goods Only
             </button>
 
             <button
               onClick={() => setFilter({ type: 2, low_stock: false })}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                filter.type === 2 && !filter.low_stock
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${filter.type === 2 && !filter.low_stock
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                }`}
             >
               Services Only
             </button>
 
             <button
               onClick={() => setFilter({ low_stock: !filter.low_stock })}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                filter.low_stock
-                  ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/20'
-                  : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
-              }`}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${filter.low_stock
+                ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/20'
+                : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
+                }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>Low Stock Alerts</span>
@@ -330,19 +326,17 @@ export const ItemsView: React.FC = () => {
                     <tr
                       key={itemId}
                       onClick={() => selectItem(item)}
-                      className={`hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer ${
-                        isSearchMatch ? 'bg-slate-100 dark:bg-slate-800/80 font-medium' : isSelected ? 'bg-primary/5' : ''
-                      }`}
+                      className={`hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer ${isSearchMatch ? 'bg-slate-100 dark:bg-slate-800/80 font-medium' : isSelected ? 'bg-primary/5' : ''
+                        }`}
                     >
                       {/* Name & SKU */}
                       <td className="py-3 px-4">
                         <div className="flex items-start gap-2.5">
                           <div
-                            className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
-                              item.item_type === 1
-                                ? 'bg-blue-500/10 text-blue-500'
-                                : 'bg-purple-500/10 text-purple-500'
-                            }`}
+                            className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${item.item_type === 1
+                              ? 'bg-blue-500/10 text-blue-500'
+                              : 'bg-purple-500/10 text-purple-500'
+                              }`}
                           >
                             <Package className="w-4 h-4" />
                           </div>
@@ -352,11 +346,10 @@ export const ItemsView: React.FC = () => {
                                 {item.item_name}
                               </span>
                               <span
-                                className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${
-                                  item.item_type === 1
-                                    ? 'bg-blue-500/10 text-blue-500'
-                                    : 'bg-purple-500/10 text-purple-500'
-                                }`}
+                                className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${item.item_type === 1
+                                  ? 'bg-blue-500/10 text-blue-500'
+                                  : 'bg-purple-500/10 text-purple-500'
+                                  }`}
                               >
                                 {item.item_type === 1 ? 'Goods' : 'Service'}
                               </span>
@@ -399,11 +392,10 @@ export const ItemsView: React.FC = () => {
                           })}
                         </div>
                         <span
-                          className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${
-                            item.item_tax_type === 2
-                              ? 'bg-emerald-500/10 text-emerald-500'
-                              : 'bg-secondary text-muted-foreground'
-                          }`}
+                          className={`text-[9px] px-1.5 py-0.2 rounded font-medium ${item.item_tax_type === 2
+                            ? 'bg-emerald-500/10 text-emerald-500'
+                            : 'bg-secondary text-muted-foreground'
+                            }`}
                         >
                           {item.item_tax_type === 2 ? 'Tax Incl.' : 'Tax Excl.'}
                         </span>
@@ -424,9 +416,8 @@ export const ItemsView: React.FC = () => {
                           <div>
                             <div className="flex items-center justify-end gap-1.5">
                               <span
-                                className={`font-mono font-bold ${
-                                  isLow ? 'text-amber-500' : 'text-foreground'
-                                }`}
+                                className={`font-mono font-bold ${isLow ? 'text-amber-500' : 'text-foreground'
+                                  }`}
                               >
                                 {item.item_stock_quantity}
                               </span>

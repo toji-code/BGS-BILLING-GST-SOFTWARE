@@ -98,29 +98,29 @@ export const TopHeader: React.FC = () => {
   };
 
   return (
-    <header className="h-14 border-b border-[#CBD5E1] dark:border-border bg-[#F1F5F9] dark:bg-card/90 backdrop-blur-md px-4 flex items-center justify-between gap-4 select-none z-30 shadow-xs">
+    <header className="h-14 border-b border-[#0A1D34] bg-[#0F294A] px-4 flex items-center justify-between gap-4 select-none z-30 shadow-md">
       {/* Left: Company Switcher Dropdown */}
       <div className="relative">
         <button
           onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-          className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-border bg-background/80 hover:bg-secondary/70 transition-all text-left group shadow-sm"
+          className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 transition-all text-left group shadow-xs"
         >
-          <div className="w-8 h-8 rounded-md bg-primary/10 text-primary flex items-center justify-center font-bold text-sm">
+          <div className="w-8 h-8 rounded-md bg-blue-500/30 text-white flex items-center justify-center font-bold text-sm">
             <Building2 className="w-4 h-4" />
           </div>
           <div className="flex flex-col">
             <div className="flex items-center gap-1.5">
-              <span className="text-sm font-semibold text-foreground tracking-tight max-w-[180px] truncate">
+              <span className="text-sm font-semibold text-white tracking-tight max-w-[180px] truncate">
                 {activeCompany?.name || 'Select Company'}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground transition-transform duration-200" />
+              <ChevronDown className="w-3.5 h-3.5 text-white/80 group-hover:text-white transition-transform duration-200" />
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-muted-foreground uppercase font-medium">
+              <span className="text-[10px] text-white/70 uppercase font-medium">
                 {activeCompany?.state || 'GST Ready'}
               </span>
               {activeCompany?.gstin && (
-                <Badge variant="default" className="text-[9px] px-1 py-0 h-3.5 leading-none font-mono">
+                <Badge variant="default" className="text-[9px] px-1 py-0 h-3.5 leading-none font-mono bg-blue-600 text-white border-none">
                   {activeCompany.gstin.substring(0, 7)}...
                 </Badge>
               )}
@@ -191,13 +191,13 @@ export const TopHeader: React.FC = () => {
       <div className="flex-1 max-w-lg">
         <button
           onClick={() => setSearchOpen(true)}
-          className="w-full h-9 rounded-lg border border-input bg-background/60 hover:bg-background px-3 flex items-center justify-between text-muted-foreground text-xs shadow-inner transition-colors group"
+          className="w-full h-9 rounded-lg border border-white/20 bg-white/15 hover:bg-white/25 px-3 flex items-center justify-between text-white/90 placeholder-white/70 text-xs shadow-inner transition-colors group"
         >
           <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-muted-foreground group-hover:text-foreground" />
-            <span>Search parties, items, bills...</span>
+            <Search className="w-4 h-4 text-white/80 group-hover:text-white" />
+            <span className="text-white/80 group-hover:text-white">Search parties, items, bills...</span>
           </div>
-          <kbd className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+          <kbd className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border border-white/25 bg-white/20 px-1.5 font-mono text-[10px] font-medium text-white">
             Ctrl+K
           </kbd>
         </button>
@@ -206,7 +206,7 @@ export const TopHeader: React.FC = () => {
       {/* Right: User Switcher, Actions, Theme Toggle, Settings */}
       <div className="flex items-center gap-2">
         {backupStatus && (
-          <span className="text-xs text-emerald-500 font-medium px-2 py-0.5 bg-emerald-500/10 rounded-md">
+          <span className="text-xs text-emerald-400 font-medium px-2 py-0.5 bg-emerald-500/20 rounded-md">
             {backupStatus}
           </span>
         )}
@@ -215,20 +215,20 @@ export const TopHeader: React.FC = () => {
         <div className="relative">
           <button
             onClick={() => setIsUserDropdownOpen(!isUserDropdownOpen)}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-background/80 hover:bg-secondary/70 transition-all text-left shadow-sm group"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 transition-all text-left shadow-xs group"
           >
-            <div className="w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">
+            <div className="w-6 h-6 rounded-md bg-blue-500/30 text-white flex items-center justify-center text-xs font-bold">
               <Shield className="w-3.5 h-3.5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-semibold text-foreground leading-none">
+              <span className="text-xs font-semibold text-white leading-none">
                 {currentUser?.username || 'User'}
               </span>
-              <span className="text-[10px] text-muted-foreground font-mono leading-none mt-0.5">
+              <span className="text-[10px] text-white/70 font-mono leading-none mt-0.5">
                 {currentUser?.role || 'ADMIN'}
               </span>
             </div>
-            <ChevronDown className="w-3 h-3 text-muted-foreground group-hover:text-foreground" />
+            <ChevronDown className="w-3 h-3 text-white/80 group-hover:text-white" />
           </button>
 
           {isUserDropdownOpen && (
@@ -360,7 +360,7 @@ export const TopHeader: React.FC = () => {
           size="sm"
           onClick={() => setIsShortcutsOpen(true)}
           title="Keyboard Shortcuts Reference"
-          className="w-9 h-9 p-0"
+          className="w-9 h-9 p-0 text-white hover:bg-white/20 hover:text-white transition-colors"
         >
           <Keyboard className="w-4 h-4" />
         </Button>
@@ -370,9 +370,9 @@ export const TopHeader: React.FC = () => {
           size="sm"
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="w-9 h-9 p-0"
+          className="w-9 h-9 p-0 text-white hover:bg-white/20 hover:text-white transition-colors"
         >
-          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-white" />}
         </Button>
 
         <Button
@@ -380,7 +380,7 @@ export const TopHeader: React.FC = () => {
           size="sm"
           onClick={() => setCurrentRoute('settings')}
           title="Settings"
-          className="w-9 h-9 p-0"
+          className="w-9 h-9 p-0 text-white hover:bg-white/20 hover:text-white transition-colors"
         >
           <Settings className="w-4 h-4" />
         </Button>

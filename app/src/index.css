@@ -55,6 +55,33 @@ body {
   overflow: hidden;
 }
 
+/* =========================================================================
+   UNIVERSAL CURSOR-RESPONSIVE HOVER SYSTEM (PHASE 14)
+   Smooth transition to soft light-grey tint on hover across cards, rows, grids
+========================================================================= */
+.interactive-card,
+.interactive-widget {
+  transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+}
+.interactive-card:hover,
+.interactive-widget:hover {
+  background-color: #F1F5F9 !important; /* Soft light-grey tint */
+}
+.dark .interactive-card:hover,
+.dark .interactive-widget:hover {
+  background-color: #1E293B !important;
+}
+
+/* Table rows cursor hover */
+tbody tr.cursor-pointer:hover {
+  background-color: #F1F5F9 !important;
+  transition: background-color 150ms ease-in-out;
+}
+.dark tbody tr.cursor-pointer:hover {
+  background-color: #1E293B !important;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -69,4 +96,19 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.4);
+}
+
+/* Eliminate duplicate/old browser webkit calendar icon */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  display: none !important;
+  -webkit-appearance: none !important;
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Universal Checkbox Accent - Royal Blue */
+input[type="checkbox"] {
+  accent-color: #2563eb;
+  cursor: pointer;
 }

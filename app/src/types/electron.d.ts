@@ -82,6 +82,7 @@ import {
   DashboardMetrics,
   SalesGraphPeriod,
   SalesGraphResponse,
+  DeepBusinessAnalytics,
   GSTR1Report,
   GSTR2Report,
   GSTR3BSummary,
@@ -244,6 +245,7 @@ export interface ElectronAPI {
   getPartyAgingReport: (payload: { type: 'RECEIVABLE' | 'PAYABLE'; asOfDate?: string }) => Promise<{ success: boolean; data?: PartyAgingReport; error?: string }>;
   getDashboardMetrics: () => Promise<{ success: boolean; data?: DashboardMetrics; error?: string }>;
   getSalesGraphData: (period?: SalesGraphPeriod) => Promise<{ success: boolean; data?: SalesGraphResponse; error?: string }>;
+  getDeepBusinessAnalytics: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: DeepBusinessAnalytics; error?: string }>;
 
   // Statutory GST Compliance APIs
   getGSTR1Report: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: GSTR1Report; error?: string }>;

@@ -523,3 +523,90 @@ export interface DashboardMetrics {
     status: number;
   }[];
 }
+
+// -------------------------------------------------------------
+// 5. DEEP BUSINESS ANALYTICS & EXECUTIVE INTELLIGENCE
+// -------------------------------------------------------------
+
+export interface DeepBusinessAnalytics {
+  startDate: string;
+  endDate: string;
+  annualKPIs: {
+    salesThisYear: number;
+    costThisYear: number;
+    profitsThisYear: number;
+    marginPercentThisYear: number;
+    averageOrderValue: number;
+    totalInvoices: number;
+  };
+  periodKPIs: {
+    sales: number;
+    cost: number;
+    profits: number;
+    marginPercent: number;
+    invoiceCount: number;
+    averageOrderValue: number;
+    growthPercent: number;
+    comparisonText: string;
+  };
+  trendBuckets: {
+    key: string;
+    label: string;
+    sales: number;
+    cost: number;
+    profit: number;
+    invoiceCount: number;
+  }[];
+  salesByProduct: {
+    name: string;
+    category: string;
+    value: number;
+    percentage: number;
+  }[];
+  topPerformingItems: {
+    itemId: number;
+    itemName: string;
+    categoryName: string;
+    qtySold: number;
+    revenue: number;
+    profit: number;
+  }[];
+  mostProfitableItems: {
+    itemId: number;
+    itemName: string;
+    revenue: number;
+    cost: number;
+    profit: number;
+    marginPercent: number;
+  }[];
+  slowMovingItems: {
+    itemId: number;
+    itemName: string;
+    categoryName: string;
+    currentStock: number;
+    stockValue: number;
+    qtySoldInPeriod: number;
+  }[];
+  topCustomers: {
+    partyId: number;
+    partyName: string;
+    phone: string;
+    totalSales: number;
+    invoiceCount: number;
+    receivableBalance: number;
+  }[];
+  inactiveCustomers: {
+    partyId: number;
+    partyName: string;
+    phone: string;
+    lastTxnDate: string;
+    receivableBalance: number;
+  }[];
+  receivablesByCustomer: {
+    partyId: number;
+    partyName: string;
+    phone: string;
+    receivableBalance: number;
+    pendingInvoicesCount: number;
+  }[];
+}

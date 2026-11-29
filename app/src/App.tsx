@@ -6,8 +6,10 @@ import { SettingsView } from './features/settings/SettingsView';
 import { PartiesView } from './features/parties/PartiesView';
 import { ItemsView } from './features/items/ItemsView';
 import { SalesListView } from './features/sales/SalesListView';
+import { PaymentInView } from './features/sales/PaymentInView';
 import { POSBillingView } from './features/pos/POSBillingView';
 import { PurchasesListView } from './features/purchases/PurchasesListView';
+import { PaymentOutView } from './features/purchases/PaymentOutView';
 import { ExpensesView } from './features/expenses/ExpensesView';
 import { WarehousesView } from './features/inventory/WarehousesView';
 import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerView';
@@ -19,6 +21,7 @@ import { DataPortabilityView } from './features/data-portability/DataPortability
 import { SyncBackupView } from './features/sync-backup/SyncBackupView';
 import { UtilitiesView } from './features/utilities/UtilitiesView';
 import { MarketingView } from './features/marketing/MarketingView';
+import { MyCompanyView } from './features/company/MyCompanyView';
 import { useUIStore } from './store/ui.store';
 
 export const App: React.FC = () => {
@@ -38,19 +41,21 @@ export const App: React.FC = () => {
       case 'sales-invoices':
       case 'sales-estimates':
       case 'sales-proforma':
-      case 'sales-payment-in':
       case 'sales-orders':
       case 'sales-challans':
       case 'sales-returns':
         return <SalesListView />;
+      case 'sales-payment-in':
+        return <PaymentInView />;
       case 'pos':
         return <POSBillingView />;
       case 'purchases':
       case 'purchase-bills':
       case 'purchase-orders':
       case 'purchase-returns':
-      case 'purchase-payment-out':
         return <PurchasesListView />;
+      case 'purchase-payment-out':
+        return <PaymentOutView />;
       case 'purchase-expenses':
         return <ExpensesView />;
       case 'banking':
@@ -78,6 +83,8 @@ export const App: React.FC = () => {
         return <UtilitiesView />;
       case 'marketing':
         return <MarketingView />;
+      case 'my-company':
+        return <MyCompanyView />;
       case 'settings':
         return <SettingsView />;
       default:

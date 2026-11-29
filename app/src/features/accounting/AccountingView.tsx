@@ -16,7 +16,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useLedgerStore } from '../../store/ledger.store';
-import { ChartOfAccount, AccountCategory } from '../../types/ledger';
+import { ChartOfAccount, AccountCategory, TrialBalanceItem } from '../../types/ledger';
+import { useUIStore } from '../../store/ui.store';
+import { Printer } from 'lucide-react';
 
 export const AccountingView: React.FC = () => {
   const {
@@ -35,7 +37,35 @@ export const AccountingView: React.FC = () => {
     setSelectedAccountId,
   } = useLedgerStore();
 
+  const { setCurrentRoute } = useUIStore();
   const [activeTab, setActiveTab] = useState<'daybook' | 'chart' | 'trial'>('daybook');
+
+  const handleExportExcel = () => {
+    let csv = '';
+    if (activeTab === 'daybook') {
+      csv = `DAY BOOK TRANSACTIONS\nDate,Voucher #,Type,Particulars,Account,Debit,Credit\n`;
+      dayBook.forEach((r) => {
+        csv += `"${r.entry_date}","${r.voucher_number}","${r.voucher_type_name}","${r.party_name}","${r.account_name}",${r.debit_amount},${r.credit_amount}\n`;
+      });
+    } else if (activeTab === 'chart') {
+      csv = `CHART OF ACCOUNTS\nCode,Account Name,Category,System,Current Balance\n`;
+      accounts.forEach((a) => {
+        csv += `"${a.account_code}","${a.account_name}","${a.account_type}",${a.is_system ? 'Yes' : 'No'},${a.current_balance}\n`;
+      });
+    } else {
+      csv = `TRIAL BALANCE AS OF ${trialBalanceDate}\nCode,Account Name,Category,Debit Balance,Credit Balance\n`;
+      ((trialBalance?.items || []) as TrialBalanceItem[]).forEach((l) => {
+        csv += `"${l.account_code}","${l.account_name}","${l.account_type}",${l.debit_balance},${l.credit_balance}\n`;
+      });
+    }
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Day Book Filter
   const [dayBookDate, setDayBookDate] = useState({
@@ -167,7 +197,31 @@ export const AccountingView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleExportExcel}
+              className="px-3 py-2 text-xs font-semibold rounded-lg bg-card text-foreground hover:bg-secondary border border-border flex items-center gap-1.5 transition"
+              title="Export Current Accounting View to Excel"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Export</span>
+            </button>
+            <button
+              onClick={() => window.print()}
+              className="px-3 py-2 text-xs font-semibold rounded-lg bg-card text-foreground hover:bg-secondary border border-border flex items-center gap-1.5 transition"
+              title="Print View"
+            >
+              <Printer className="w-3.5 h-3.5 text-blue-600" />
+              <span>Print</span>
+            </button>
+            <button
+              onClick={() => setCurrentRoute('reports')}
+              className="px-3 py-2 text-xs font-semibold rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border flex items-center gap-1.5 transition"
+              title="View P&L and Balance Sheet Statements"
+            >
+              <TrendingUp className="w-3.5 h-3.5 text-purple-600" />
+              <span>Financial Statements &rarr;</span>
+            </button>
             <button
               onClick={() => setIsAccountModalOpen(true)}
               className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border flex items-center gap-1.5 transition"

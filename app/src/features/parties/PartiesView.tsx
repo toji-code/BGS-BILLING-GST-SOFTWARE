@@ -149,33 +149,30 @@ export const PartiesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilter({ type: 0 })}
-                className={`py-1 rounded ${
-                  filter.type === 0
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${filter.type === 0
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 All
               </button>
               <button
                 type="button"
                 onClick={() => setFilter({ type: 1 })}
-                className={`py-1 rounded ${
-                  filter.type === 1
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${filter.type === 1
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Customers
               </button>
               <button
                 type="button"
                 onClick={() => setFilter({ type: 2 })}
-                className={`py-1 rounded ${
-                  filter.type === 2
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${filter.type === 2
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Suppliers
               </button>
@@ -204,11 +201,10 @@ export const PartiesView: React.FC = () => {
                   <div
                     key={party.name_id}
                     onClick={() => selectParty(party)}
-                    className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-3 ${
-                      isSelected
-                        ? 'bg-primary/10 border-l-4 border-primary'
-                        : 'hover:bg-secondary/40'
-                    }`}
+                    className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-3 ${isSelected
+                      ? 'bg-primary/10 border-l-4 border-primary'
+                      : 'hover:bg-secondary/40'
+                      }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 mb-0.5">
@@ -331,13 +327,12 @@ export const PartiesView: React.FC = () => {
                       Net Current Balance
                     </span>
                     <span
-                      className={`text-lg font-bold ${
-                        selectedParty.amount > 0
-                          ? 'text-amber-500'
-                          : selectedParty.amount < 0
+                      className={`text-lg font-bold ${selectedParty.amount > 0
+                        ? 'text-amber-500'
+                        : selectedParty.amount < 0
                           ? 'text-emerald-500'
                           : 'text-foreground'
-                      }`}
+                        }`}
                     >
                       ₹{Math.abs(selectedParty.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </span>
@@ -345,8 +340,8 @@ export const PartiesView: React.FC = () => {
                       {selectedParty.amount > 0
                         ? '(To Receive / Receivable)'
                         : selectedParty.amount < 0
-                        ? '(To Pay / Payable)'
-                        : 'Settled'}
+                          ? '(To Pay / Payable)'
+                          : 'Settled'}
                     </span>
                   </div>
 
@@ -402,11 +397,10 @@ export const PartiesView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('profile')}
-                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${
-                    activeTab === 'profile'
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'profile'
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   <User className="w-4 h-4" />
                   Profile & Addresses
@@ -414,11 +408,10 @@ export const PartiesView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('transactions')}
-                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${
-                    activeTab === 'transactions'
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'transactions'
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   <FileText className="w-4 h-4" />
                   Transaction Ledger

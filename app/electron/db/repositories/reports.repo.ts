@@ -11,6 +11,7 @@ import {
   DashboardMetrics,
   SalesGraphPeriod,
   SalesGraphResponse,
+  DeepBusinessAnalytics,
 } from '../../../src/types/reports';
 
 export class ReportsRepository {
@@ -1274,6 +1275,431 @@ export class ReportsRepository {
       buckets,
       breakdownByParty,
       breakdownByPayment,
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 5. DEEP BUSINESS ANALYTICS & EXECUTIVE INTELLIGENCE
+  // -------------------------------------------------------------
+
+  public getDeepBusinessAnalytics(startDate?: string, endDate?: string): DeepBusinessAnalytics {
+    const conn = this.getConn();
+    const today = new Date().toISOString().slice(0, 10);
+    const sDate = startDate || new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+    const eDate = endDate || today;
+
+    // Current Year boundaries (Calendar Year / FY)
+    const currentYear = new Date().getFullYear();
+    const yearStart = `${currentYear}-01-01`;
+    const yearEnd = `${currentYear}-12-31`;
+
+    // 1. Annual KPIs
+    const annualSalesRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(CASE WHEN t.txn_type = 1 THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as sales_this_year,
+        COUNT(CASE WHEN t.txn_type = 1 THEN 1 END) as total_invoices
+      FROM kb_transactions t
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(yearStart, yearEnd) as any;
+
+    const salesThisYear = Math.max(0, Math.round((annualSalesRow?.sales_this_year || 0) * 100) / 100);
+    const totalInvoices = annualSalesRow?.total_invoices || 0;
+    const averageOrderValueAnnual = totalInvoices > 0 ? Math.round(salesThisYear / totalInvoices) : 0;
+
+    // Cost of sales this year from line items
+    const annualCostRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cost_this_year
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(yearStart, yearEnd) as any;
+
+    const costThisYear = Math.max(0, Math.round((annualCostRow?.cost_this_year || 0) * 100) / 100);
+    const profitsThisYear = Math.round((salesThisYear - costThisYear) * 100) / 100;
+    const marginPercentThisYear = salesThisYear > 0 ? Math.round((profitsThisYear / salesThisYear) * 10000) / 100 : 0;
+
+    // 2. Selected Period KPIs
+    const periodSalesRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(CASE WHEN t.txn_type = 1 THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as period_sales,
+        COUNT(CASE WHEN t.txn_type = 1 THEN 1 END) as period_invoices
+      FROM kb_transactions t
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(sDate, eDate) as any;
+
+    const periodSales = Math.max(0, Math.round((periodSalesRow?.period_sales || 0) * 100) / 100);
+    const periodInvoiceCount = periodSalesRow?.period_invoices || 0;
+    const periodAOV = periodInvoiceCount > 0 ? Math.round(periodSales / periodInvoiceCount) : 0;
+
+    const periodCostRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as period_cost
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(sDate, eDate) as any;
+
+    const periodCost = Math.max(0, Math.round((periodCostRow?.period_cost || 0) * 100) / 100);
+    const periodProfits = Math.round((periodSales - periodCost) * 100) / 100;
+    const periodMargin = periodSales > 0 ? Math.round((periodProfits / periodSales) * 10000) / 100 : 0;
+
+    // Previous period for comparison
+    const sTime = new Date(sDate).getTime();
+    const eTime = new Date(eDate).getTime();
+    const diffDays = Math.max(1, Math.round((eTime - sTime) / (1000 * 60 * 60 * 24)));
+    const prevStartDate = new Date(sTime - diffDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const prevEndDate = new Date(sTime - 1 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const prevRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(CASE WHEN t.txn_type = 1 THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_sales
+      FROM kb_transactions t
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(prevStartDate, prevEndDate) as any;
+
+    const prevSales = Math.max(0, Math.round((prevRow?.prev_sales || 0) * 100) / 100);
+    let growthPercent = 0;
+    if (prevSales > 0) {
+      growthPercent = Math.round(((periodSales - prevSales) / prevSales) * 100);
+    } else if (periodSales > 0) {
+      growthPercent = 100;
+    }
+    const comparisonText = `${Math.abs(growthPercent)}% ${growthPercent >= 0 ? 'more' : 'less'} than previous period`;
+
+    // 3. Trend Buckets
+    const isDaily = diffDays <= 45;
+    const trendBuckets: { key: string; label: string; sales: number; cost: number; profit: number; invoiceCount: number }[] = [];
+    const trendMap = new Map<string, { key: string; label: string; sales: number; cost: number; profit: number; invoiceCount: number }>();
+
+    if (isDaily) {
+      const cur = new Date(sDate);
+      const end = new Date(eDate);
+      while (cur <= end) {
+        const k = cur.toISOString().slice(0, 10);
+        const dayNum = cur.getDate();
+        const monthShort = cur.toLocaleString('en-US', { month: 'short' });
+        const entry = { key: k, label: `${dayNum} ${monthShort}`, sales: 0, cost: 0, profit: 0, invoiceCount: 0 };
+        trendBuckets.push(entry);
+        trendMap.set(k, entry);
+        cur.setDate(cur.getDate() + 1);
+      }
+    } else {
+      const cur = new Date(sDate);
+      cur.setDate(1);
+      const end = new Date(eDate);
+      while (cur <= end) {
+        const y = cur.getFullYear();
+        const m = String(cur.getMonth() + 1).padStart(2, '0');
+        const k = `${y}-${m}`;
+        const label = cur.toLocaleString('en-US', { month: 'short', year: '2-digit' });
+        const entry = { key: k, label, sales: 0, cost: 0, profit: 0, invoiceCount: 0 };
+        trendBuckets.push(entry);
+        trendMap.set(k, entry);
+        cur.setMonth(cur.getMonth() + 1);
+      }
+    }
+
+    // Populate trend buckets from transactions
+    const txnRows = conn.prepare(`
+      SELECT 
+        SUBSTR(t.txn_date, 1, 10) as date_key,
+        SUBSTR(t.txn_date, 1, 7) as month_key,
+        t.txn_type,
+        (t.txn_cash_amount + t.txn_balance_amount) as amount
+      FROM kb_transactions t
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).all(sDate, eDate) as any[];
+
+    for (const r of txnRows) {
+      const k = isDaily ? r.date_key : r.month_key;
+      const b = trendMap.get(k);
+      if (b) {
+        const netAmt = r.txn_type === 1 ? r.amount : -r.amount;
+        b.sales = Math.max(0, Math.round((b.sales + netAmt) * 100) / 100);
+        if (r.txn_type === 1) {
+          b.invoiceCount += 1;
+        }
+      }
+    }
+
+    // Populate costs in trend buckets from lineitems
+    const costLineRows = conn.prepare(`
+      SELECT 
+        SUBSTR(t.txn_date, 1, 10) as date_key,
+        SUBSTR(t.txn_date, 1, 7) as month_key,
+        COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cost_amt
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      GROUP BY ${isDaily ? "SUBSTR(t.txn_date, 1, 10)" : "SUBSTR(t.txn_date, 1, 7)"}
+    `).all(sDate, eDate) as any[];
+
+    for (const r of costLineRows) {
+      const k = isDaily ? r.date_key : r.month_key;
+      const b = trendMap.get(k);
+      if (b) {
+        b.cost = Math.round(r.cost_amt * 100) / 100;
+        b.profit = Math.round((b.sales - b.cost) * 100) / 100;
+      }
+    }
+
+    // 4. Sales by Product (Donut/Pie)
+    const productRows = conn.prepare(`
+      SELECT 
+        COALESCE(i.item_name, l.item_name, 'Unknown') as item_name,
+        COALESCE(c.category_name, 'General') as category_name,
+        COALESCE(SUM(l.total_amount), 0.0) as revenue
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      GROUP BY l.item_id, item_name
+      ORDER BY revenue DESC
+    `).all(sDate, eDate) as any[];
+
+    const totalProductRev = productRows.reduce((sum, p) => sum + (p.revenue || 0), 0);
+    let salesByProduct: { name: string; category: string; value: number; percentage: number }[] = [];
+    if (productRows.length <= 5) {
+      salesByProduct = productRows.map(p => ({
+        name: p.item_name,
+        category: p.category_name,
+        value: Math.round(p.revenue * 100) / 100,
+        percentage: totalProductRev > 0 ? Math.round((p.revenue / totalProductRev) * 1000) / 10 : 0
+      }));
+    } else {
+      const top4 = productRows.slice(0, 4).map(p => ({
+        name: p.item_name,
+        category: p.category_name,
+        value: Math.round(p.revenue * 100) / 100,
+        percentage: totalProductRev > 0 ? Math.round((p.revenue / totalProductRev) * 1000) / 10 : 0
+      }));
+      const othersVal = productRows.slice(4).reduce((sum, p) => sum + p.revenue, 0);
+      salesByProduct = [
+        ...top4,
+        {
+          name: 'Others',
+          category: 'Various',
+          value: Math.round(othersVal * 100) / 100,
+          percentage: totalProductRev > 0 ? Math.round((othersVal / totalProductRev) * 1000) / 10 : 0
+        }
+      ];
+    }
+
+    // 5. Top Performing Items
+    const topItemRows = conn.prepare(`
+      SELECT 
+        l.item_id as itemId,
+        COALESCE(i.item_name, l.item_name, 'Item') as itemName,
+        COALESCE(c.category_name, 'General') as categoryName,
+        COALESCE(SUM(l.quantity), 0) as qtySold,
+        COALESCE(SUM(l.total_amount), 0.0) as revenue,
+        COALESCE(SUM(l.total_amount - (l.quantity * COALESCE(i.item_purchase_unit_price, 0))), 0.0) as profit
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      GROUP BY l.item_id, itemName
+      ORDER BY revenue DESC
+      LIMIT 10
+    `).all(sDate, eDate) as any[];
+
+    const topPerformingItems = topItemRows.map(r => ({
+      itemId: r.itemId || 0,
+      itemName: r.itemName,
+      categoryName: r.categoryName,
+      qtySold: r.qtySold,
+      revenue: Math.round(r.revenue * 100) / 100,
+      profit: Math.round(r.profit * 100) / 100
+    }));
+
+    // 6. Most Profitable Items
+    const profitItemRows = conn.prepare(`
+      SELECT 
+        l.item_id as itemId,
+        COALESCE(i.item_name, l.item_name, 'Item') as itemName,
+        COALESCE(SUM(l.total_amount), 0.0) as revenue,
+        COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cost,
+        COALESCE(SUM(l.total_amount - (l.quantity * COALESCE(i.item_purchase_unit_price, 0))), 0.0) as profit
+      FROM kb_lineitems l
+      JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_items i ON l.item_id = i.item_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      GROUP BY l.item_id, itemName
+      HAVING revenue > 0
+      ORDER BY profit DESC
+      LIMIT 10
+    `).all(sDate, eDate) as any[];
+
+    const mostProfitableItems = profitItemRows.map(r => ({
+      itemId: r.itemId || 0,
+      itemName: r.itemName,
+      revenue: Math.round(r.revenue * 100) / 100,
+      cost: Math.round(r.cost * 100) / 100,
+      profit: Math.round(r.profit * 100) / 100,
+      marginPercent: r.revenue > 0 ? Math.round((r.profit / r.revenue) * 10000) / 100 : 0
+    }));
+
+    // 7. Slow-Moving Items (active items with stock > 0, lowest sales in period)
+    const slowRows = conn.prepare(`
+      SELECT 
+        i.item_id as itemId,
+        i.item_name as itemName,
+        COALESCE(c.category_name, 'General') as categoryName,
+        i.item_stock_quantity as currentStock,
+        (i.item_stock_quantity * i.item_purchase_unit_price) as stockValue,
+        COALESCE(s.sold_qty, 0) as qtySoldInPeriod
+      FROM kb_items i
+      LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+      LEFT JOIN (
+        SELECT l.item_id, SUM(l.quantity) as sold_qty
+        FROM kb_lineitems l
+        JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+        WHERE t.txn_type = 1 AND t.txn_status != 4
+          AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+        GROUP BY l.item_id
+      ) s ON i.item_id = s.item_id
+      WHERE i.item_is_active = 1 AND i.item_stock_quantity > 0
+      ORDER BY qtySoldInPeriod ASC, stockValue DESC
+      LIMIT 10
+    `).all(sDate, eDate) as any[];
+
+    const slowMovingItems = slowRows.map(r => ({
+      itemId: r.itemId,
+      itemName: r.itemName,
+      categoryName: r.categoryName,
+      currentStock: r.currentStock,
+      stockValue: Math.round((r.stockValue || 0) * 100) / 100,
+      qtySoldInPeriod: r.qtySoldInPeriod
+    }));
+
+    // 8. Top 10 Customers
+    const topCustomerRows = conn.prepare(`
+      SELECT 
+        p.party_id as partyId,
+        p.party_name as partyName,
+        COALESCE(p.party_phone_number, '') as phone,
+        COALESCE(SUM(t.txn_cash_amount + t.txn_balance_amount), 0.0) as totalSales,
+        COUNT(t.txn_id) as invoiceCount,
+        p.party_balance_amount as receivableBalance
+      FROM kb_parties p
+      JOIN kb_transactions t ON p.party_id = t.party_id
+      WHERE t.txn_type = 1 AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      GROUP BY p.party_id
+      ORDER BY totalSales DESC
+      LIMIT 10
+    `).all(sDate, eDate) as any[];
+
+    const topCustomers = topCustomerRows.map(r => ({
+      partyId: r.partyId,
+      partyName: r.partyName,
+      phone: r.phone,
+      totalSales: Math.round(r.totalSales * 100) / 100,
+      invoiceCount: r.invoiceCount,
+      receivableBalance: Math.round((r.receivableBalance || 0) * 100) / 100
+    }));
+
+    // 9. Inactive Customers (Customers with zero sales in period)
+    const inactiveRows = conn.prepare(`
+      SELECT 
+        p.party_id as partyId,
+        p.party_name as partyName,
+        COALESCE(p.party_phone_number, '') as phone,
+        COALESCE(MAX(t.txn_date), 'No Sales') as lastTxnDate,
+        p.party_balance_amount as receivableBalance
+      FROM kb_parties p
+      LEFT JOIN kb_transactions t ON p.party_id = t.party_id AND t.txn_type = 1 AND t.txn_status != 4
+      WHERE p.party_is_active = 1
+        AND p.party_type IN ('CUSTOMER', 'BOTH')
+        AND p.party_id NOT IN (
+          SELECT DISTINCT t2.party_id 
+          FROM kb_transactions t2 
+          WHERE t2.txn_type = 1 AND t2.txn_status != 4 
+            AND SUBSTR(t2.txn_date, 1, 10) >= ? AND SUBSTR(t2.txn_date, 1, 10) <= ?
+            AND t2.party_id IS NOT NULL
+        )
+      GROUP BY p.party_id
+      ORDER BY receivableBalance DESC, p.party_name ASC
+      LIMIT 10
+    `).all(sDate, eDate) as any[];
+
+    const inactiveCustomers = inactiveRows.map(r => ({
+      partyId: r.partyId,
+      partyName: r.partyName,
+      phone: r.phone,
+      lastTxnDate: r.lastTxnDate,
+      receivableBalance: Math.round((r.receivableBalance || 0) * 100) / 100
+    }));
+
+    // 10. Receivables by Customer
+    const recRows = conn.prepare(`
+      SELECT 
+        p.party_id as partyId,
+        p.party_name as partyName,
+        COALESCE(p.party_phone_number, '') as phone,
+        p.party_balance_amount as receivableBalance,
+        COUNT(CASE WHEN t.txn_type = 1 AND t.txn_status IN (1, 2) THEN 1 END) as pendingInvoicesCount
+      FROM kb_parties p
+      LEFT JOIN kb_transactions t ON p.party_id = t.party_id
+      WHERE p.party_is_active = 1 AND p.party_balance_amount > 0
+      GROUP BY p.party_id
+      ORDER BY p.party_balance_amount DESC
+      LIMIT 10
+    `).all() as any[];
+
+    const receivablesByCustomer = recRows.map(r => ({
+      partyId: r.partyId,
+      partyName: r.partyName,
+      phone: r.phone,
+      receivableBalance: Math.round(r.receivableBalance * 100) / 100,
+      pendingInvoicesCount: r.pendingInvoicesCount || 0
+    }));
+
+    return {
+      startDate: sDate,
+      endDate: eDate,
+      annualKPIs: {
+        salesThisYear,
+        costThisYear,
+        profitsThisYear,
+        marginPercentThisYear,
+        averageOrderValue: averageOrderValueAnnual,
+        totalInvoices,
+      },
+      periodKPIs: {
+        sales: periodSales,
+        cost: periodCost,
+        profits: periodProfits,
+        marginPercent: periodMargin,
+        invoiceCount: periodInvoiceCount,
+        averageOrderValue: periodAOV,
+        growthPercent,
+        comparisonText,
+      },
+      trendBuckets,
+      salesByProduct,
+      topPerformingItems,
+      mostProfitableItems,
+      slowMovingItems,
+      topCustomers,
+      inactiveCustomers,
+      receivablesByCustomer,
     };
   }
 }

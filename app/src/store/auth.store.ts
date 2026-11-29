@@ -98,8 +98,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     if (role === 'ACCOUNTANT') {
       // Accountant can access accounting, reports, sales, purchases, banking, parties, items, etc.
-      // But not administrative settings or data migration
-      return route !== 'settings';
+      // But not administrative settings or firm profile/RBAC configuration
+      return route !== 'settings' && route !== 'my-company';
     }
 
     if (role === 'BILLER') {

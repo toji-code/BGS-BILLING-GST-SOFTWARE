@@ -48,6 +48,34 @@ type SettingsCategory =
   | 'accounting'
   | 'multi-currency';
 
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  description?: string;
+}> = ({ checked, onChange, label, description }) => (
+  <div
+    onClick={() => onChange(!checked)}
+    className="flex items-start justify-between gap-3 cursor-pointer py-1.5 select-none group"
+  >
+    <div className="flex-1 pr-2">
+      <div className="font-semibold text-xs text-foreground group-hover:text-primary transition-colors">{label}</div>
+      {description && <div className="text-[11px] text-muted-foreground">{description}</div>}
+    </div>
+    <div
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+        checked ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+          checked ? 'translate-x-4' : 'translate-x-0'
+        }`}
+      />
+    </div>
+  </div>
+);
+
 export const SettingsView: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>('general');
   const [settings, setSettings] = useState<SettingsMap>({});
@@ -161,7 +189,7 @@ export const SettingsView: React.FC = () => {
       {/* Main Container: Left Navigation Sidebar + Right Content Area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Category Menu */}
-        <div className="w-64 border-r border-border bg-slate-900 text-slate-100 flex flex-col py-2 shrink-0 overflow-y-auto">
+        <div className="w-64 border-r border-border bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 flex flex-col py-2 shrink-0 overflow-y-auto">
           {navItems.map((item) => {
             const isActive = activeCategory === item.id;
             const Icon = item.icon;
@@ -170,12 +198,12 @@ export const SettingsView: React.FC = () => {
                 key={item.id}
                 onClick={() => setActiveCategory(item.id)}
                 className={`flex items-center justify-between px-4 py-3 text-xs font-semibold tracking-wider transition-all text-left ${isActive
-                  ? 'bg-blue-600 text-white font-bold border-l-4 border-red-500 shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  ? 'bg-blue-600 text-white font-bold shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
                   }`}
               >
                 <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
                   <span>{item.label}</span>
                 </div>
                 {isActive && <ChevronRight className="w-3.5 h-3.5 text-white/80" />}
@@ -197,18 +225,12 @@ export const SettingsView: React.FC = () => {
                       Application
                     </h3>
                     <div className="space-y-3">
-                      <label className="flex items-start gap-2.5 cursor-pointer text-xs">
-                        <input
-                          type="checkbox"
-                          checked={getBool('app_passcode_enabled')}
-                          onChange={(e) => updateSetting('app_passcode_enabled', e.target.checked)}
-                          className="mt-0.5 rounded border-border text-primary focus:ring-primary"
-                        />
-                        <div>
-                          <span className="font-semibold text-foreground">Enable Passcode</span>
-                          <p className="text-[11px] text-muted-foreground">Require user PIN on launch and unlock</p>
-                        </div>
-                      </label>
+                      <ToggleSwitch
+                        checked={getBool('app_passcode_enabled')}
+                        onChange={(val) => updateSetting('app_passcode_enabled', val)}
+                        label="Enable Passcode"
+                        description="Require user PIN on launch and unlock"
+                      />
 
                       <div className="pt-1">
                         <label className="text-xs font-semibold text-foreground block mb-1">

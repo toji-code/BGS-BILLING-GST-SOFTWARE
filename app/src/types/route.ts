@@ -33,4 +33,5 @@ export type AppRoute =
   | 'sync-backup'
   | 'data-portability'
   | 'utilities'
-  | 'settings';
+  | 'settings'
+  | 'my-company';

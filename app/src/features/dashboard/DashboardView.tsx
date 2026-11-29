@@ -107,17 +107,19 @@ export const DashboardView: React.FC = () => {
         {/* LEFT COLUMN: Hero Cards + Spline Chart (lg:col-span-8) */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           {/* Top Row: Total Receivable & Total Payable */}
+          {/* Top Row: Total Receivable & Total Payable */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Total Receivable */}
             <div
               onClick={() => setCurrentRoute('parties')}
-              className="bg-card border border-border/80 hover:border-emerald-500/50 rounded-xl p-5 shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+              className="bg-card border-2 border-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl p-5 shadow-sm transition-all cursor-pointer flex items-center justify-between group"
             >
               <div>
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
                   Total Receivable
                 </div>
-                <div className="text-2xl font-bold font-mono text-foreground mt-1">
+                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-foreground mt-1.5">
                   ₹ {(metrics?.receivables || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                 </div>
                 <div className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
@@ -129,26 +131,27 @@ export const DashboardView: React.FC = () => {
                       <span className="font-semibold text-foreground">
                         {metrics?.partyCountReceivable || 1} {metrics?.partyCountReceivable === 1 ? 'Party' : 'Parties'}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                      <ChevronRight className="w-3.5 h-3.5 text-emerald-600 group-hover:translate-x-1 transition-transform" />
                     </>
                   )}
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <ArrowDown className="w-5 h-5 stroke-[2.5]" />
+              <div className="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform shadow-xs">
+                <ArrowDown className="w-6 h-6 stroke-[2.5]" />
               </div>
             </div>
 
             {/* Total Payable */}
             <div
               onClick={() => setCurrentRoute('parties')}
-              className="bg-card border border-border/80 hover:border-rose-500/50 rounded-xl p-5 shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+              className="bg-card border-2 border-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl p-5 shadow-sm transition-all cursor-pointer flex items-center justify-between group"
             >
               <div>
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                <div className="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 inline-block animate-pulse" />
                   Total Payable
                 </div>
-                <div className="text-2xl font-bold font-mono text-foreground mt-1">
+                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-foreground mt-1.5">
                   ₹ {(metrics?.payables || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                 </div>
                 <div className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
@@ -160,13 +163,13 @@ export const DashboardView: React.FC = () => {
                       <span className="font-semibold text-foreground">
                         {metrics?.partyCountPayable || 1} {metrics?.partyCountPayable === 1 ? 'Party' : 'Parties'}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                      <ChevronRight className="w-3.5 h-3.5 text-rose-500 group-hover:translate-x-1 transition-transform" />
                     </>
                   )}
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-500 dark:bg-rose-950/60 dark:text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <ArrowUp className="w-5 h-5 stroke-[2.5]" />
+              <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-500 dark:bg-rose-950/70 dark:text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform shadow-xs">
+                <ArrowUp className="w-6 h-6 stroke-[2.5]" />
               </div>
             </div>
           </div>
@@ -177,118 +180,145 @@ export const DashboardView: React.FC = () => {
           <SalesGraphWidget enableDrillDown={true} />
         </div>
 
-        {/* RIGHT COLUMN: Dedicated Vertical Stack (Point 4)
+        {/* RIGHT COLUMN: Dedicated Vertical Stack (Step 2 - Bigger, Boxy & Color-Coded Cards)
             Order: Stock Value -> Purchase -> Expenses -> Cash in Hand -> Low Stock Items -> Total Bank Balance
         */}
-        <div className="lg:col-span-4 flex flex-col gap-3">
-          {/* Metric list in unified card matching reference screenshot */}
-          <div className="bg-card border border-border/80 rounded-xl divide-y divide-border/60 shadow-xs">
-            {/* 1. Stock Value */}
-            {activeWidgets.stockValue && (
-              <div
-                onClick={() => setCurrentRoute('items')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+        <div className="lg:col-span-4 flex flex-col gap-3.5">
+          {/* 1. Stock Value */}
+          {activeWidgets.stockValue && (
+            <div
+              onClick={() => setCurrentRoute('items')}
+              className="bg-card border-2 border-indigo-400 dark:border-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Boxes className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Stock Value</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
+                  <div className="text-xs text-indigo-700 dark:text-indigo-300 font-bold uppercase tracking-wider">Stock Value</div>
+                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
                     ₹ {(metrics?.stockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">As of Now</div>
               </div>
-            )}
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
+            </div>
+          )}
 
-            {/* 2. Purchases */}
-            {activeWidgets.purchases && (
-              <div
-                onClick={() => setCurrentRoute('purchase-bills')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+          {/* 2. Purchases */}
+          {activeWidgets.purchases && (
+            <div
+              onClick={() => setCurrentRoute('purchase-bills')}
+              className="bg-card border-2 border-amber-400 dark:border-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <ShoppingCart className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Purchases</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
+                  <div className="text-xs text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Purchases</div>
+                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
                     ₹ {(metrics?.totalPurchases || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">This Month</div>
               </div>
-            )}
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">This Month</span>
+            </div>
+          )}
 
-            {/* 3. Expenses */}
-            {activeWidgets.expenses && (
-              <div
-                onClick={() => setCurrentRoute('purchase-expenses')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+          {/* 3. Expenses */}
+          {activeWidgets.expenses && (
+            <div
+              onClick={() => setCurrentRoute('purchase-expenses')}
+              className="bg-card border-2 border-rose-400 dark:border-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-rose-100 text-rose-500 dark:bg-rose-950/70 dark:text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <FileText className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Expenses</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
+                  <div className="text-xs text-rose-700 dark:text-rose-300 font-bold uppercase tracking-wider">Expenses</div>
+                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
                     ₹ {(metrics?.totalExpenses || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">This Month</div>
               </div>
-            )}
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">This Month</span>
+            </div>
+          )}
 
-            {/* 4. Cash In Hand */}
-            {activeWidgets.cashInHand && (
-              <div
-                onClick={() => setCurrentRoute('banking-cash')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+          {/* 4. Cash In Hand */}
+          {activeWidgets.cashInHand && (
+            <div
+              onClick={() => setCurrentRoute('banking-cash')}
+              className="bg-card border-2 border-teal-400 dark:border-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-teal-100 text-teal-600 dark:bg-teal-950/70 dark:text-teal-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Wallet className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Cash In Hand</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
+                  <div className="text-xs text-teal-700 dark:text-teal-300 font-bold uppercase tracking-wider">Cash In Hand</div>
+                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
                     ₹ {(metrics?.cashInHand || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">As of Now</div>
               </div>
-            )}
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
+            </div>
+          )}
 
-            {/* 5. Low Stocks Items */}
-            {activeWidgets.lowStock && (
-              <div
-                onClick={() => setCurrentRoute('items')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+          {/* 5. Low Stocks Items */}
+          {activeWidgets.lowStock && (
+            <div
+              onClick={() => setCurrentRoute('items')}
+              className="bg-card border-2 border-yellow-400 dark:border-yellow-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-yellow-100 text-yellow-600 dark:bg-yellow-950/70 dark:text-yellow-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Low Stocks Items</div>
-                  <div className="text-xs text-muted-foreground mt-0.5 italic">
+                  <div className="text-xs text-yellow-700 dark:text-yellow-400 font-bold uppercase tracking-wider">Low Stocks Items</div>
+                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
                     {(metrics?.lowStockItems?.length || 0) > 0
                       ? `${metrics?.lowStockItems?.length} items alert`
                       : 'No items to show'}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">As of Now</div>
               </div>
-            )}
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
+            </div>
+          )}
 
-            {/* 6. Total Bank Balance */}
-            {activeWidgets.bankBalance && (
-              <div
-                onClick={() => setCurrentRoute('banking-banks')}
-                className="p-3.5 hover:bg-secondary/40 transition-colors cursor-pointer group flex items-center justify-between"
-              >
+          {/* 6. Total Bank Balance */}
+          {activeWidgets.bankBalance && (
+            <div
+              onClick={() => setCurrentRoute('banking-banks')}
+              className="bg-card border-2 border-cyan-400 dark:border-cyan-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-cyan-100 text-cyan-600 dark:bg-cyan-950/70 dark:text-cyan-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  <Landmark className="w-5 h-5" />
+                </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground font-medium">Total Bank Balance</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
+                  <div className="text-xs text-cyan-700 dark:text-cyan-300 font-bold uppercase tracking-wider">Total Bank Balance</div>
+                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
                     ₹ {(metrics?.bankBalances || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
                   </div>
                 </div>
-                <div className="text-[11px] text-muted-foreground">As of Now</div>
               </div>
-            )}
-          </div>
+              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
+            </div>
+          )}
 
           {/* Add Widget of Your Choice button */}
           <button
             onClick={() => setIsWidgetDrawerOpen(true)}
-            className="w-full py-2.5 px-4 bg-card hover:bg-secondary/60 border border-border/80 rounded-xl flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground transition-all shadow-xs"
+            className="w-full py-2.5 px-4 bg-card hover:bg-slate-100 dark:hover:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-foreground transition-all shadow-xs"
           >
             <span>Add Widget of Your Choice</span>
-            <Plus className="w-4 h-4 text-muted-foreground" />
+            <Plus className="w-4 h-4 text-primary" />
           </button>
         </div>
       </div>
@@ -320,10 +350,10 @@ export const DashboardView: React.FC = () => {
             <button
               key={item.label}
               onClick={() => setCurrentRoute(item.route)}
-              className="flex items-center justify-between p-3.5 rounded-xl border border-border/70 hover:border-sky-400/80 bg-background hover:bg-sky-50/20 text-xs font-medium text-foreground transition-all group"
+              className="flex items-center justify-between p-3.5 rounded-xl border-2 border-slate-200 dark:border-slate-800 hover:border-blue-500 bg-card hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-foreground transition-all cursor-pointer group shadow-xs"
             >
               <span>{item.label}</span>
-              <ChevronRight className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:translate-x-0.5 transition-transform" />
+              <ChevronRight className="w-4 h-4 text-primary group-hover:translate-x-1 transition-transform" />
             </button>
           ))}
         </div>
