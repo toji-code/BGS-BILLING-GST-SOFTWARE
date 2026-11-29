@@ -9,6 +9,8 @@ import { CreateCompanyModal } from '../../features/company/CreateCompanyModal';
 import { CompanyProfileModal } from '../../features/company/CompanyProfileModal';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import { LockScreenOverlay } from './LockScreenOverlay';
+import { AddEditPartyModal } from '../../features/parties/AddEditPartyModal';
+import { AddEditItemModal } from '../../features/items/AddEditItemModal';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -83,6 +85,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <CompanyProfileModal />
       <GlobalSearchModal />
       <LockScreenOverlay />
+      <AddEditPartyModal />
+      <AddEditItemModal />
     </div>
   );
 };

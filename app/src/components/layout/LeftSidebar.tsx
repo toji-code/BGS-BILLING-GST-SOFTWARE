@@ -41,6 +41,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
 import { usePartyStore } from '../../store/party.store';
+import { useItemStore } from '../../store/item.store';
 import { cn } from '../ui/button';
 import {
   TXN_TYPE_DELIVERY_CHALLAN,
@@ -71,6 +72,7 @@ export const LeftSidebar: React.FC = () => {
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
   const { openCreateModal: openPartyModal } = usePartyStore();
+  const { openCreateModal: openItemModal } = useItemStore();
 
   const [saleExpanded, setSaleExpanded] = useState(true);
   const [purchaseExpanded, setPurchaseExpanded] = useState(true);
@@ -105,11 +107,16 @@ export const LeftSidebar: React.FC = () => {
 
   return (
     <aside
-      onClick={(e) => {
+      onClickCapture={(e) => {
         if (sidebarCollapsed) {
           // Whole-sidebar clickable expand: when collapsed, clicking anywhere on the sidebar opens it
+          e.stopPropagation();
+          e.preventDefault();
           toggleSidebar();
-        } else if (e.target === e.currentTarget) {
+        }
+      }}
+      onClick={(e) => {
+        if (!sidebarCollapsed && e.target === e.currentTarget) {
           // Blank-space clickable collapse: when expanded, clicking any empty/blank space collapses it back
           toggleSidebar();
         }
@@ -123,9 +130,7 @@ export const LeftSidebar: React.FC = () => {
       {/* Navigation Links */}
       <div
         onClick={(e) => {
-          if (sidebarCollapsed) {
-            toggleSidebar();
-          } else if (e.target === e.currentTarget) {
+          if (!sidebarCollapsed && e.target === e.currentTarget) {
             toggleSidebar();
           }
         }}
@@ -219,9 +224,12 @@ export const LeftSidebar: React.FC = () => {
           </button>
           {!sidebarCollapsed && (
             <button
-              onClick={() => navigate('items')}
+              onClick={(e) => {
+                e.stopPropagation();
+                openItemModal();
+              }}
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Items Catalog"
+              title="Add New Item (+)"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -749,35 +757,6 @@ export const LeftSidebar: React.FC = () => {
           <Settings className="w-4 h-4 shrink-0" />
           {!sidebarCollapsed && <span className="truncate">Settings</span>}
         </button>
-
-        {/* 14. Plans & Pricing */}
-        <button
-          onClick={() => navigate('settings')}
-          className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left text-slate-300 hover:bg-slate-800 hover:text-white'
-          )}
-          title={sidebarCollapsed ? 'Plans & Pricing' : undefined}
-        >
-          <Crown className="w-4 h-4 shrink-0 text-amber-400" />
-          {!sidebarCollapsed && <span className="truncate">Plans & Pricing</span>}
-        </button>
-
-        {/* Premium Banner */}
-        {!sidebarCollapsed && (
-          <div className="mt-3 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 text-xs flex flex-col gap-1">
-            <div className="text-[12px] font-bold text-white">463 users</div>
-            <div className="text-[10px] text-slate-400 leading-tight">got Vyapar Premium in last 24hrs!</div>
-            <button
-              onClick={() => navigate('settings')}
-              className="mt-1 py-1.5 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-[11px] flex items-center justify-between transition-colors shadow-xs"
-            >
-              <span className="flex items-center gap-1.5">
-                <Crown className="w-3.5 h-3.5 fill-slate-950" /> Get Vyapar Premium
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Bottom Footer Area: My Company strictly at the very bottom (Point 23 / Step 2) */}
@@ -791,18 +770,7 @@ export const LeftSidebar: React.FC = () => {
           className="w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group"
           title="Company Profile (Click to View/Edit)"
         >
-          <div className="flex items-center gap-2 overflow-hidden">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setCreateModalOpen(true);
-              }}
-              title="Add New Company"
-              className="w-5 h-5 rounded hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+          <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-6 h-6 rounded bg-primary/25 text-primary flex items-center justify-center font-bold text-xs shrink-0">
               {activeCompany?.name ? activeCompany.name.charAt(0).toUpperCase() : 'B'}
             </div>

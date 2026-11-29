@@ -5,7 +5,6 @@ import { PartyStatementItem } from '../../types/reports';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card } from '../../components/ui/card';
-import { AddEditPartyModal } from './AddEditPartyModal';
 import {
   Archive,
   ArrowDownLeft,
@@ -88,8 +87,6 @@ export const PartiesView: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col bg-background overflow-hidden">
-      <AddEditPartyModal />
-
       {/* Top Stats Strip */}
       <div className="px-6 py-3 border-b border-border bg-card/40 flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-2">
@@ -539,8 +536,6 @@ export const PartiesView: React.FC = () => {
           )}
         </div>
       </div>
-
-      <AddEditPartyModal />
     </div>
   );
 };

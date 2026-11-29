@@ -39,7 +39,7 @@ interface ItemState {
   createUnit: (data: { unit_name: string; short_name: string }) => Promise<any>;
   createCategory: (data: { category_name: string; category_description?: string }) => Promise<any>;
   setFilter: (filter: Partial<ItemFilter>) => void;
-  openCreateModal: () => void;
+  openCreateModal: (initialData?: Partial<ItemInput>) => void;
   openEditModal: (item: Item) => void;
   closeModal: () => void;
   openAdjustStockModal: (item: Item) => void;
@@ -183,8 +183,11 @@ export const useItemStore = create<ItemState>((set, get) => ({
     get().loadItems();
   },
 
-  openCreateModal: () => {
-    set({ isAddEditModalOpen: true, editingItem: null });
+  openCreateModal: (initialData?: Partial<ItemInput>) => {
+    set({
+      isAddEditModalOpen: true,
+      editingItem: initialData ? ({ item_name: initialData.item_name || '' } as any) : null,
+    });
   },
 
   openEditModal: (item) => {

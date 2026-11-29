@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useItemStore } from '../../store/item.store';
 import { Item } from '../../types/item';
-import { AddEditItemModal } from './AddEditItemModal';
 import { AdjustStockModal } from './AdjustStockModal';
 import { BarcodeLabelModal } from './BarcodeLabelModal';
 import { BulkUpdateItemsModal } from './BulkUpdateItemsModal';
@@ -127,7 +126,7 @@ export const ItemsView: React.FC = () => {
             <span>Bulk Update</span>
           </button>
           <button
-            onClick={openCreateModal}
+            onClick={() => openCreateModal()}
             className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-md shadow-emerald-600/20 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -530,7 +529,6 @@ export const ItemsView: React.FC = () => {
       </div>
 
       {/* Modals */}
-      <AddEditItemModal />
       <AdjustStockModal />
       <BarcodeLabelModal
         item={barcodeModalItem}

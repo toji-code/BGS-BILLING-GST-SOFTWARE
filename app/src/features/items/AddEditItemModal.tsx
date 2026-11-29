@@ -126,7 +126,7 @@ export const AddEditItemModal: React.FC = () => {
     <Modal
       isOpen={isAddEditModalOpen}
       onClose={closeModal}
-      title={editingItem ? 'Edit Item / Product' : 'Add New Item / Service'}
+      title={editingItem && (editingItem.item_id || editingItem.id) ? 'Edit Item / Product' : 'Add New Item / Service'}
       size="xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">

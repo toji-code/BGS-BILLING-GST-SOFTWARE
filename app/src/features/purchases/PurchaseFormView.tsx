@@ -17,6 +17,10 @@ import {
   ArrowUpRight,
   UploadCloud,
   Check,
+  MessageSquare,
+  Mail,
+  Smartphone,
+  Copy,
 } from 'lucide-react';
 import { usePurchaseStore } from '../../store/purchase.store';
 import { usePartyStore } from '../../store/party.store';
@@ -109,8 +113,8 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     editorDocType,
   } = usePurchaseStore();
 
-  const { parties, loadParties, openCreateModal: openPartyModal } = usePartyStore();
-  const { items, loadItems, openCreateModal: openItemModal } = useItemStore();
+  const { parties, loadParties, openCreateModal: openPartyModal, selectedParty } = usePartyStore();
+  const { items, loadItems, openCreateModal: openItemModal, selectedItem } = useItemStore();
   const { stores, loadStores } = useInventoryStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { activeCompany } = useCompanyStore();
@@ -118,12 +122,20 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
 
   const docType = initialDocType || editorDocType || TXN_TYPE_PURCHASE_BILL;
 
-  // Refs for keyboard navigation pipeline
+  // Refs for keyboard navigation pipeline & auto-linking newly created items/parties
   const partyInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const itemInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const qtyInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const priceInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const pendingItemRowRef = useRef<number | null>(null);
+  const pendingPartySelectRef = useRef<boolean>(false);
+  const prevSelectedItemRef = useRef<Item | null>(null);
+  const prevSelectedPartyRef = useRef<Party | null>(null);
+
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   // Multi-tab draft state
   const [drafts, setDrafts] = useState<DraftPurchaseInvoice[]>([
@@ -187,7 +199,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
   // Initial load
   useEffect(() => {
     loadParties();
-    loadItems();
+    useItemStore.getState().setFilter({ search: '', category_id: 0, low_stock: false });
     loadStores();
     loadTaxCodes();
     loadPaymentTypes();
@@ -197,7 +209,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       partyInputRef.current?.focus();
       setIsPartyDropdownOpen(true);
     }, 120);
-  }, [loadParties, loadItems, loadStores, loadTaxCodes, loadPaymentTypes]);
+  }, [loadParties, loadStores, loadTaxCodes, loadPaymentTypes]);
 
   // Read autoFocusItemsAfterParty setting (default true)
   const shouldAutoFocusItems = useMemo(() => {
@@ -270,49 +282,42 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     }, 50);
   };
 
-  // Close draft tab
+  // Auto-fill newly created item into the pending line item
+  useEffect(() => {
+    if (selectedItem && selectedItem !== prevSelectedItemRef.current) {
+      prevSelectedItemRef.current = selectedItem;
+      if (pendingItemRowRef.current !== null) {
+        handleSelectInlineItem(pendingItemRowRef.current, selectedItem);
+        pendingItemRowRef.current = null;
+      }
+    }
+  }, [selectedItem]);
+
+  // Auto-fill newly created party
+  useEffect(() => {
+    if (selectedParty && selectedParty !== prevSelectedPartyRef.current) {
+      prevSelectedPartyRef.current = selectedParty;
+      if (pendingPartySelectRef.current) {
+        handleSelectParty(selectedParty);
+        pendingPartySelectRef.current = false;
+      }
+    }
+  }, [selectedParty]);
+
+  // Close draft tab (if last tab, close page and return to previous route)
   const handleCloseDraftTab = (idToClose: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (drafts.length === 1) {
-      updateActiveDraft(() => ({
-        id: idToClose,
-        tabTitle: 'Purchase #1',
-        selectedPartyId: null,
-        supplierName: '',
-        supplierPhone: '',
-        supplierAddress: '',
-        supplierGstin: '',
-        supplierInvoiceNumber: '',
-        supplierInvoiceDate: new Date().toISOString().split('T')[0],
-        placeOfSupply: activeCompany?.state || '29-Karnataka',
-        storeId: 1,
-        txnDate: new Date().toISOString().split('T')[0],
-        dueDate: new Date().toISOString().split('T')[0],
-        paymentTerms: 'Due On Receipt',
-        paymentTypeId: 1,
-        itcApplicable: 1,
-        reverseCharge: 0,
-        updatePurchasePrice: true,
-        priceIncludesTax: false,
-        lineItems: [createDefaultLine(), createDefaultLine()],
-        additionalCharges: [],
-        billDiscountPercent: 0,
-        billDiscountAmount: 0,
-        autoRoundOff: true,
-        amountPaid: 0,
-        isMarkedAsPaid: false,
-        notes: '',
-        terms: 'Goods received in good condition.',
-        hasDescription: false,
-        hasTerms: false,
-      }));
+    if (drafts.length <= 1) {
+      onClose();
       return;
     }
 
+    const idx = drafts.findIndex((d) => d.id === idToClose);
     const nextDrafts = drafts.filter((d) => d.id !== idToClose);
     setDrafts(nextDrafts);
     if (activeDraftId === idToClose) {
-      setActiveDraftId(nextDrafts[0].id);
+      const nextActive = nextDrafts[Math.max(0, idx - 1)] || nextDrafts[0];
+      setActiveDraftId(nextActive.id);
     }
   };
 
@@ -429,6 +434,102 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
         }
       }, 50);
     }
+  };
+
+  // Open create new item modal pre-filled with typed name
+  const handlePromptCreateNewItem = (idx: number, name: string) => {
+    setActiveItemDropdownIdx(null);
+    pendingItemRowRef.current = idx;
+    openItemModal({ item_name: name });
+  };
+
+  // Keyboard navigation on ITEM (Enter -> select matching or prompt new item)
+  const handleItemKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const currentName = activeDraft.lineItems[idx]?.item_name?.trim() || '';
+      if (!currentName) {
+        qtyInputRefs.current[idx]?.focus();
+        qtyInputRefs.current[idx]?.select();
+        return;
+      }
+
+      // Check for exact item match
+      const exact = items.find((it) => it.item_name.toLowerCase() === currentName.toLowerCase());
+      if (exact) {
+        handleSelectInlineItem(idx, exact);
+        return;
+      }
+
+      // Check for partial item match
+      const matching = items.filter(
+        (it) =>
+          it.item_name.toLowerCase().includes(currentName.toLowerCase()) ||
+          (it.item_code && it.item_code.toLowerCase().includes(currentName.toLowerCase()))
+      );
+      if (matching.length > 0) {
+        handleSelectInlineItem(idx, matching[0]);
+        return;
+      }
+
+      // Item not in catalog -> Prompt to create new item
+      handlePromptCreateNewItem(idx, currentName);
+    } else if (e.key === 'Escape') {
+      setActiveItemDropdownIdx(null);
+    }
+  };
+
+  // Share builders and handlers for Purchase
+  const buildShareSummary = () => {
+    const compName = activeCompany?.name || 'Our Company';
+    const lines = activeDraft.lineItems
+      .filter((l) => l.item_name)
+      .map((l) => `• ${l.item_name} x ${l.quantity} = ₹${((l.priceperunit || 0) * (l.quantity || 1)).toFixed(2)}`)
+      .join('\n');
+
+    return `*PURCHASE BILL: ${activeDraft.supplierInvoiceNumber || 'Draft'}*
+Receiver: ${compName}
+Date: ${activeDraft.txnDate}
+Supplier: ${activeDraft.supplierName}
+${lines ? `\nItems:\n${lines}\n` : ''}
+Total Amount: ₹${calculationResult.finalTotal.toFixed(2)}
+Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
+  };
+
+  const handleShareWhatsApp = () => {
+    setShowShareMenu(false);
+    const msg = buildShareSummary();
+    const cleanPhone = (activeDraft.supplierPhone || '').replace(/[^0-9]/g, '');
+    let url = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    if (cleanPhone.length >= 10) {
+      const fullPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+      url = `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
+    }
+    window.open(url, '_blank');
+  };
+
+  const handleShareEmail = () => {
+    setShowShareMenu(false);
+    const compName = activeCompany?.name || 'Company';
+    const subject = `Purchase Bill ${activeDraft.supplierInvoiceNumber || ''} - ${compName}`;
+    const body = buildShareSummary();
+    const url = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.open(url, '_blank');
+  };
+
+  const handleShareSMS = () => {
+    setShowShareMenu(false);
+    const msg = buildShareSummary();
+    const cleanPhone = (activeDraft.supplierPhone || '').replace(/[^0-9]/g, '');
+    const url = cleanPhone ? `sms:${cleanPhone}?body=${encodeURIComponent(msg)}` : `sms:?body=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank');
+  };
+
+  const handleCopySummary = () => {
+    const msg = buildShareSummary();
+    navigator.clipboard.writeText(msg);
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 2000);
   };
 
   const companyState = activeCompany?.state || '29-Karnataka';
@@ -601,7 +702,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
           </button>
         </div>
 
-        {/* Right tools: Calculator, Settings, Close */}
+        {/* Right tools: Calculator, Close */}
         <div className="flex items-center gap-3 text-slate-500">
           <button
             type="button"
@@ -610,15 +711,6 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
             className="p-1 hover:text-slate-800 dark:hover:text-white transition-colors"
           >
             <Calculator className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setCurrentRoute('settings')}
-            title="Transaction Settings"
-            className="p-1 hover:text-slate-800 dark:hover:text-white transition-colors relative"
-          >
-            <SettingsIcon className="w-4 h-4" />
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-0.5 right-0.5" />
           </button>
           <button
             type="button"
@@ -692,9 +784,10 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                         type="button"
                         onClick={() => {
                           setIsPartyDropdownOpen(false);
+                          pendingPartySelectRef.current = true;
                           openPartyModal();
                         }}
-                        className="text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1"
+                        className="text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1 text-xs"
                       >
                         <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                         <span>Add Party</span>
@@ -711,7 +804,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                           <div
                             key={party.name_id || (party as any).id}
                             onClick={() => handleSelectParty(party)}
-                            className="p-2 hover:bg-slate-50 dark:hover:bg-slate-800/80 cursor-pointer flex items-center justify-between transition-colors"
+                            className="p-2.5 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60"
                           >
                             <div>
                               <div className="font-semibold text-slate-800 dark:text-white">
@@ -797,14 +890,14 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
             {/* Bill Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Bill Date</span>
-              <div className="w-44 flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5">
+              <div className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors">
                 <input
                   type="date"
                   value={activeDraft.txnDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, txnDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer"
                 />
-                <Calendar className="w-3.5 h-3.5 text-blue-600 ml-1 shrink-0" />
+                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none" />
               </div>
             </div>
 
@@ -826,14 +919,14 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
             {/* Due Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Due Date</span>
-              <div className="w-44 flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5">
+              <div className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors">
                 <input
                   type="date"
                   value={activeDraft.dueDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer"
                 />
-                <Calendar className="w-3.5 h-3.5 text-blue-600 ml-1 shrink-0" />
+                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none" />
               </div>
             </div>
 
@@ -925,6 +1018,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                             handleUpdateLine(idx, 'item_name', e.target.value);
                             setActiveItemDropdownIdx(idx);
                           }}
+                          onKeyDown={(e) => handleItemKeyDown(idx, e)}
                           onBlur={() => setTimeout(() => setActiveItemDropdownIdx(null), 250)}
                           placeholder="Type item..."
                           className="w-full bg-transparent px-1 py-0.5 text-xs text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded"
@@ -933,22 +1027,27 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                         {/* Inline Item Dropdown matching screenshot f538b291.png */}
                         {activeItemDropdownIdx === idx && (
                           <div
-                            className="absolute left-0 top-full mt-0.5 w-[460px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-lg z-50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800"
+                            className="absolute left-0 top-full mt-0.5 w-[480px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-lg z-50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
                             onMouseDown={(e) => e.preventDefault()}
                           >
-                            <div className="p-2 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveItemDropdownIdx(null);
-                                  openItemModal();
-                                }}
-                                className="text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1 text-xs"
-                              >
-                                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                <span>Add Item</span>
-                              </button>
-                            </div>
+                            {/* Prompt to create new item if typed name not in catalog */}
+                            {li.item_name &&
+                              !items.some(
+                                (it) => it.item_name.toLowerCase() === li.item_name.trim().toLowerCase()
+                              ) && (
+                                <div
+                                  onClick={() => handlePromptCreateNewItem(idx, li.item_name)}
+                                  className="p-2.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer flex items-center justify-between text-blue-700 dark:text-blue-300 font-semibold border-b border-blue-200 dark:border-blue-800 transition-colors"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                                    <span>Create new item "{li.item_name}"</span>
+                                  </div>
+                                  <span className="text-[10px] bg-blue-200 dark:bg-blue-800/80 px-2 py-0.5 rounded text-blue-900 dark:text-blue-100 font-mono">
+                                    Press Enter ↵
+                                  </span>
+                                </div>
+                              )}
 
                             <div className="grid grid-cols-12 px-3 py-1 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-500 uppercase">
                               <div className="col-span-5">ITEM</div>
@@ -966,23 +1065,33 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
                                     (it.item_code &&
                                       it.item_code.toLowerCase().includes(li.item_name.toLowerCase()))
                                 )
-                                .slice(0, 15)
+                                .slice(0, 20)
                                 .map((item) => {
                                   const stock = item.item_stock_quantity || 0;
                                   return (
                                     <div
                                       key={item.item_id || item.id}
                                       onClick={() => handleSelectInlineItem(idx, item)}
-                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer items-center text-xs transition-colors"
+                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer items-center text-xs transition-colors border-b border-slate-100 dark:border-slate-800/60"
                                     >
                                       <div className="col-span-5 font-semibold text-slate-800 dark:text-white truncate">
-                                        {item.item_name}
+                                        <div>{item.item_name}</div>
+                                        {item.item_code && (
+                                          <div className="text-[10px] text-slate-400 font-mono font-normal">
+                                            #{item.item_code}
+                                          </div>
+                                        )}
                                       </div>
-                                      <div className="col-span-2 text-right font-mono text-slate-500">
-                                        {item.item_sale_unit_price || 0}
+                                      <div className="col-span-2 text-right font-mono text-slate-700 dark:text-slate-300">
+                                        <div>₹{item.item_sale_unit_price || 0}</div>
+                                        {item.item_mrp ? (
+                                          <div className="text-[9px] text-slate-400">
+                                            MRP {item.item_mrp}
+                                          </div>
+                                        ) : null}
                                       </div>
                                       <div className="col-span-3 text-right font-mono font-semibold text-slate-800 dark:text-white">
-                                        {item.item_purchase_unit_price || 0}
+                                        ₹{item.item_purchase_unit_price || 0}
                                       </div>
                                       <div
                                         className={`col-span-2 text-right font-mono font-bold ${
@@ -1389,18 +1498,84 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
         </button>
 
         {/* Right: Share & Save buttons */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 relative">
+          {/* Share Dropdown Menu */}
+          {showShareMenu && (
+            <div
+              className="absolute right-24 bottom-full mb-2 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 p-1 text-xs divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <div className="p-1 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={handleShareWhatsApp}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 rounded-lg transition-colors font-medium text-left"
+                >
+                  <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Share via WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareEmail}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-400 rounded-lg transition-colors font-medium text-left"
+                >
+                  <Mail className="w-4 h-4 text-rose-500 shrink-0" />
+                  <span>Share via Email / Gmail</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareSMS}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-blue-400 rounded-lg transition-colors font-medium text-left"
+                >
+                  <Smartphone className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span>Share via SMS</span>
+                </button>
+              </div>
+              <div className="p-1 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={handleCopySummary}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg transition-colors font-medium text-left"
+                >
+                  {copiedSummary ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-600 font-bold">Copied to Clipboard!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span>Copy Bill Summary</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareMenu(false);
+                    handleSubmit(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg transition-colors font-medium text-left"
+                >
+                  <Printer className="w-4 h-4 text-indigo-500 shrink-0" />
+                  <span>Print / Save as PDF</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center border border-slate-300 dark:border-slate-700 rounded text-xs font-semibold overflow-hidden">
             <button
               type="button"
-              onClick={() => handleSubmit(false)}
-              className="px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
+              onClick={() => setShowShareMenu(!showShareMenu)}
+              className="px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center gap-1.5"
             >
-              Share
+              <Share2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Share</span>
             </button>
             <button
               type="button"
-              onClick={() => handleSubmit(false)}
+              onClick={() => setShowShareMenu(!showShareMenu)}
               className="px-1.5 py-1.5 border-l border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
             >
               <ChevronDown className="w-3 h-3" />
