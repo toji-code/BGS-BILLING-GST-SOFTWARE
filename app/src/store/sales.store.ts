@@ -137,6 +137,9 @@ export const useSalesStore = create<SalesState>((set, get) => ({
       if (res.success && res.transaction) {
         await get().loadTransactions();
         await get().loadStats();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ isEditorOpen: false, isLoading: false });
         return res.transaction;
       } else {
@@ -158,6 +161,9 @@ export const useSalesStore = create<SalesState>((set, get) => ({
         set({ activeDocType: targetType });
         await get().loadTransactions();
         await get().loadStats();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ isLoading: false });
         return res.transaction;
       } else {
@@ -178,6 +184,9 @@ export const useSalesStore = create<SalesState>((set, get) => ({
       if (res.success) {
         await get().loadTransactions();
         await get().loadStats();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ isLoading: false });
         return true;
       } else {

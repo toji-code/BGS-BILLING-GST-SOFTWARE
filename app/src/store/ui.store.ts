@@ -39,9 +39,20 @@ const applyTextSize = (size: TextSizeOption) => {
 };
 
 // Initial setup from localStorage
-const initialTheme = (localStorage.getItem('billing_theme_v2') as 'dark' | 'light') || 'light';
-const initialTextSize = (localStorage.getItem('billing_text_size') as TextSizeOption) || 'comfortable';
-const initialSidebarSize = (localStorage.getItem('billing_sidebar_size') as SidebarSizeOption) || 'large';
+const getInitialStorage = (key: string) => {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const initialTheme = (getInitialStorage('billing_theme_v2') as 'dark' | 'light') || 'light';
+const initialTextSize = (getInitialStorage('billing_text_size') as TextSizeOption) || 'comfortable';
+const initialSidebarSize = (getInitialStorage('billing_sidebar_size') as SidebarSizeOption) || 'large';
 
 if (typeof document !== 'undefined') {
   applyTextSize(initialTextSize);

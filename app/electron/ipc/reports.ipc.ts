@@ -101,6 +101,17 @@ export function registerReportsIPC(db?: SQLiteConnection): void {
     }
   });
 
+  ipcMain.handle('reports:getSalesGraphData', async (_event, payload?: { period?: any }) => {
+    try {
+      const period = payload?.period || 'this_month';
+      const data = reportsRepo.getSalesGraphData(period);
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:getSalesGraphData error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
   // -------------------------------------------------------------
   // STATUTORY GST COMPLIANCE & NIC PAYLOADS
   // -------------------------------------------------------------

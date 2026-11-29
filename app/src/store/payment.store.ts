@@ -107,6 +107,9 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
       const res = await window.api.recordPayment(data);
       if (res.success) {
         await get().loadPayments();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ isPaymentModalOpen: false, loading: false });
         return true;
       }
@@ -124,6 +127,9 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
       const res = await window.api.deletePayment(txnId);
       if (res.success) {
         await get().loadPayments();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ loading: false });
         return true;
       }
@@ -141,6 +147,9 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
       const res = await window.api.recordExpense(data);
       if (res.success) {
         await get().loadExpenses();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({ isExpenseModalOpen: false, loading: false });
         return true;
       }

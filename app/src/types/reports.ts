@@ -448,12 +448,40 @@ export interface PartyAgingReport {
 }
 
 // -------------------------------------------------------------
-// 4. EXECUTIVE DASHBOARD METRICS
+// 4. EXECUTIVE DASHBOARD METRICS & SALES GRAPH
 // -------------------------------------------------------------
+
+export type SalesGraphPeriod =
+  | 'this_week'
+  | 'this_month'
+  | 'last_month'
+  | 'this_quarter'
+  | 'half_year'
+  | 'this_year';
+
+export interface SalesGraphBucket {
+  key: string;       // ISO date '2026-11-28' or month '2026-11'
+  label: string;     // Display tick e.g. '28 Nov' or 'Nov'
+  revenue: number;   // Exact sum from kb_transactions
+  invoiceCount: number;
+}
+
+export interface SalesGraphResponse {
+  period: SalesGraphPeriod;
+  periodLabel: string;
+  totalRevenue: number;
+  previousPeriodRevenue: number;
+  growthPercent: number; // e.g. +3694 or -66
+  comparisonText: string; // e.g. '3694% more than last month'
+  buckets: SalesGraphBucket[];
+  breakdownByParty: { name: string; value: number }[];
+  breakdownByPayment: { name: string; value: number }[];
+}
 
 export interface DashboardMetrics {
   totalSales: number;
   totalPurchases: number;
+  totalExpenses?: number;
   receivables: number;
   payables: number;
   partyCountReceivable?: number;

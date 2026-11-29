@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld('api', {
   getPartyStatement: (payload: any) => ipcRenderer.invoke('reports:getPartyStatement', payload),
   getPartyAgingReport: (payload: any) => ipcRenderer.invoke('reports:getPartyAging', payload),
   getDashboardMetrics: () => ipcRenderer.invoke('reports:getDashboardMetrics'),
+  getSalesGraphData: (period?: any) => ipcRenderer.invoke('reports:getSalesGraphData', { period }),
 
   // Statutory GST Compliance APIs
   getGSTR1Report: (filter?: any) => ipcRenderer.invoke('gst:getGSTR1', filter),

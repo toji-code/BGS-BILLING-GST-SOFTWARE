@@ -9,6 +9,8 @@ import {
   PartyStatement,
   PartyAgingReport,
   DashboardMetrics,
+  SalesGraphPeriod,
+  SalesGraphResponse,
 } from '../../../src/types/reports';
 
 export class ReportsRepository {
@@ -982,6 +984,296 @@ export class ReportsRepository {
       monthlyTrend,
       lowStockItems,
       recentTransactions,
+    };
+  }
+
+  // -------------------------------------------------------------
+  // 5. REAL-TIME SQLITE SALES GRAPH AGGREGATOR ENGINE
+  // -------------------------------------------------------------
+
+  public getSalesGraphData(period: SalesGraphPeriod = 'this_month'): SalesGraphResponse {
+    const conn = this.getConn();
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth(); // 0-indexed: 0=Jan, 10=Nov, 11=Dec
+    const currentDate = now.getDate();
+
+    let startDate = '';
+    let endDate = '';
+    let prevStartDate = '';
+    let prevEndDate = '';
+    let comparisonBase = '';
+    let periodLabel = '';
+    let isDaily = false;
+    const buckets: { key: string; label: string; revenue: number; invoiceCount: number }[] = [];
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    const formatISODate = (d: Date): string => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    switch (period) {
+      case 'this_week': {
+        periodLabel = 'This Week';
+        comparisonBase = 'than last week';
+        isDaily = true;
+        // Monday to Sunday of current week
+        const dayOfWeek = now.getDay();
+        const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+        const monday = new Date(currentYear, currentMonth, currentDate + diffToMon);
+        const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+        startDate = formatISODate(monday);
+        const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+        endDate = formatISODate(sunday);
+
+        const prevMonday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7);
+        const prevSunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 1);
+        prevStartDate = formatISODate(prevMonday);
+        prevEndDate = formatISODate(prevSunday);
+
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+          const key = formatISODate(d);
+          buckets.push({ key, label: dayNames[i], revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+
+      case 'this_month': {
+        periodLabel = 'This Month';
+        comparisonBase = 'than last month';
+        isDaily = true;
+        const firstDay = new Date(currentYear, currentMonth, 1);
+        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+        const lastDay = new Date(currentYear, currentMonth, daysInMonth);
+
+        startDate = formatISODate(firstDay);
+        endDate = formatISODate(lastDay);
+
+        const prevFirstDay = new Date(currentYear, currentMonth - 1, 1);
+        const prevDaysInMonth = new Date(currentYear, currentMonth, 0).getDate();
+        const prevLastDay = new Date(currentYear, currentMonth - 1, prevDaysInMonth);
+        prevStartDate = formatISODate(prevFirstDay);
+        prevEndDate = formatISODate(prevLastDay);
+
+        const shortMonth = monthNames[currentMonth];
+        for (let day = 1; day <= daysInMonth; day++) {
+          const d = new Date(currentYear, currentMonth, day);
+          const key = formatISODate(d);
+          buckets.push({ key, label: `${day} ${shortMonth}`, revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+
+      case 'last_month': {
+        periodLabel = 'Last Month';
+        comparisonBase = 'than last month';
+        isDaily = true;
+        const firstDay = new Date(currentYear, currentMonth - 1, 1);
+        const daysInPrevMonth = new Date(currentYear, currentMonth, 0).getDate();
+        const lastDay = new Date(currentYear, currentMonth - 1, daysInPrevMonth);
+
+        startDate = formatISODate(firstDay);
+        endDate = formatISODate(lastDay);
+
+        const twoMonthsAgoFirstDay = new Date(currentYear, currentMonth - 2, 1);
+        const twoMonthsAgoDays = new Date(currentYear, currentMonth - 1, 0).getDate();
+        const twoMonthsAgoLastDay = new Date(currentYear, currentMonth - 2, twoMonthsAgoDays);
+        prevStartDate = formatISODate(twoMonthsAgoFirstDay);
+        prevEndDate = formatISODate(twoMonthsAgoLastDay);
+
+        const prevMonthIdx = firstDay.getMonth();
+        const shortMonth = monthNames[prevMonthIdx];
+        for (let day = 1; day <= daysInPrevMonth; day++) {
+          const d = new Date(firstDay.getFullYear(), prevMonthIdx, day);
+          const key = formatISODate(d);
+          buckets.push({ key, label: `${day} ${shortMonth}`, revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+
+      case 'this_quarter': {
+        periodLabel = 'This Quarter';
+        comparisonBase = 'than last quarter';
+        isDaily = false;
+        const qIndex = Math.floor(currentMonth / 3); // 0=Q1, 1=Q2, 2=Q3, 3=Q4
+        const qStartMonth = qIndex * 3;
+        const qEndMonth = qStartMonth + 2;
+
+        const firstDay = new Date(currentYear, qStartMonth, 1);
+        const lastDay = new Date(currentYear, qEndMonth + 1, 0);
+        startDate = formatISODate(firstDay);
+        endDate = formatISODate(lastDay);
+
+        const prevQFirstDay = new Date(currentYear, qStartMonth - 3, 1);
+        const prevQLastDay = new Date(currentYear, qStartMonth, 0);
+        prevStartDate = formatISODate(prevQFirstDay);
+        prevEndDate = formatISODate(prevQLastDay);
+
+        for (let m = qStartMonth; m <= qEndMonth; m++) {
+          const d = new Date(currentYear, m, 1);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          buckets.push({ key, label: monthNames[d.getMonth()], revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+
+      case 'half_year': {
+        periodLabel = 'Half Year';
+        comparisonBase = 'than last half year';
+        isDaily = false;
+        // Last 6 months up to current month (e.g. Jun, Jul, Aug, Sep, Oct, Nov)
+        const firstDay = new Date(currentYear, currentMonth - 5, 1);
+        const lastDay = new Date(currentYear, currentMonth + 1, 0);
+        startDate = formatISODate(firstDay);
+        endDate = formatISODate(lastDay);
+
+        const prevFirstDay = new Date(currentYear, currentMonth - 11, 1);
+        const prevLastDay = new Date(currentYear, currentMonth - 5, 0);
+        prevStartDate = formatISODate(prevFirstDay);
+        prevEndDate = formatISODate(prevLastDay);
+
+        for (let offset = -5; offset <= 0; offset++) {
+          const d = new Date(currentYear, currentMonth + offset, 1);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          buckets.push({ key, label: monthNames[d.getMonth()], revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+
+      case 'this_year':
+      default: {
+        periodLabel = 'This Year';
+        comparisonBase = 'than last year';
+        isDaily = false;
+        startDate = `${currentYear}-01-01`;
+        endDate = `${currentYear}-12-31`;
+
+        prevStartDate = `${currentYear - 1}-01-01`;
+        prevEndDate = `${currentYear - 1}-12-31`;
+
+        for (let m = 0; m < 12; m++) {
+          const key = `${currentYear}-${String(m + 1).padStart(2, '0')}`;
+          buckets.push({ key, label: monthNames[m], revenue: 0, invoiceCount: 0 });
+        }
+        break;
+      }
+    }
+
+    // Query current period transactions (excluding cancelled txn_status = 4)
+    const rows = conn.prepare(`
+      SELECT 
+        SUBSTR(t.txn_date, 1, 10) as date_key,
+        SUBSTR(t.txn_date, 1, 7) as month_key,
+        t.txn_type,
+        (t.txn_cash_amount + t.txn_balance_amount) as amount,
+        COALESCE(n.full_name, 'Cash Customer') as customer_name,
+        t.txn_payment_type_id,
+        COALESCE(p.payment_type_name, CASE 
+          WHEN t.txn_payment_type_id = 1 THEN 'Cash'
+          WHEN t.txn_payment_type_id = 2 THEN 'Bank Account'
+          WHEN t.txn_payment_type_id = 3 THEN 'Cheque'
+          WHEN t.txn_payment_type_id = 4 THEN 'UPI'
+          ELSE 'Credit / Other'
+        END) as payment_name
+      FROM kb_transactions t
+      LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+      LEFT JOIN kb_paymentTypes p ON t.txn_payment_type_id = p.payment_type_id
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      ORDER BY t.txn_date ASC
+    `).all(startDate, endDate) as any[];
+
+    // Index buckets for instant lookup
+    const bucketMap = new Map<string, { key: string; label: string; revenue: number; invoiceCount: number }>();
+    buckets.forEach((b) => bucketMap.set(b.key, b));
+
+    const partyMap = new Map<string, number>();
+    const paymentMap = new Map<string, number>();
+
+    for (const r of rows) {
+      const key = isDaily ? r.date_key : r.month_key;
+      const bucket = bucketMap.get(key);
+      const netAmount = r.txn_type === 1 ? r.amount : -r.amount;
+
+      if (bucket) {
+        bucket.revenue = Math.max(0, Math.round((bucket.revenue + netAmount) * 100) / 100);
+        if (r.txn_type === 1) {
+          bucket.invoiceCount += 1;
+        }
+      }
+
+      if (r.txn_type === 1 && r.amount > 0) {
+        // Party breakdown
+        const party = r.customer_name || 'Cash Customer';
+        partyMap.set(party, (partyMap.get(party) || 0) + r.amount);
+
+        // Payment breakdown
+        const payment = r.payment_name || 'Cash';
+        paymentMap.set(payment, (paymentMap.get(payment) || 0) + r.amount);
+      }
+    }
+
+    const totalRevenue = Math.max(0, Math.round(buckets.reduce((acc, b) => acc + b.revenue, 0) * 100) / 100);
+
+    // Query previous period total revenue
+    const prevRow = conn.prepare(`
+      SELECT 
+        COALESCE(SUM(CASE WHEN t.txn_type = 1 THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_revenue
+      FROM kb_transactions t
+      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
+        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+    `).get(prevStartDate, prevEndDate) as any;
+
+    const previousPeriodRevenue = Math.max(0, Math.round((prevRow?.prev_revenue || 0) * 100) / 100);
+
+    let growthPercent = 0;
+    if (previousPeriodRevenue > 0) {
+      growthPercent = Math.round(((totalRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100);
+    } else if (totalRevenue > 0) {
+      growthPercent = 100;
+    }
+
+    const absGrowth = Math.abs(growthPercent);
+    const comparisonText =
+      growthPercent >= 0
+        ? `${absGrowth}% more ${comparisonBase}`
+        : `${absGrowth}% less ${comparisonBase}`;
+
+    // Format breakdownByParty (Top 5 + Others)
+    const sortedParties = Array.from(partyMap.entries())
+      .map(([name, value]) => ({ name, value: Math.round(value * 100) / 100 }))
+      .sort((a, b) => b.value - a.value);
+
+    let breakdownByParty: { name: string; value: number }[] = [];
+    if (sortedParties.length <= 5) {
+      breakdownByParty = sortedParties;
+    } else {
+      const top4 = sortedParties.slice(0, 4);
+      const othersVal = sortedParties.slice(4).reduce((sum, p) => sum + p.value, 0);
+      breakdownByParty = [...top4, { name: 'Others', value: Math.round(othersVal * 100) / 100 }];
+    }
+
+    // Format breakdownByPayment
+    const breakdownByPayment = Array.from(paymentMap.entries())
+      .map(([name, value]) => ({ name, value: Math.round(value * 100) / 100 }))
+      .sort((a, b) => b.value - a.value);
+
+    return {
+      period,
+      periodLabel,
+      totalRevenue,
+      previousPeriodRevenue,
+      growthPercent,
+      comparisonText,
+      buckets,
+      breakdownByParty,
+      breakdownByPayment,
     };
   }
 }

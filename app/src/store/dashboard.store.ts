@@ -1,28 +1,91 @@
 import { create } from 'zustand';
-import { DashboardMetrics } from '../types/reports';
+import { DashboardMetrics, SalesGraphPeriod, SalesGraphResponse } from '../types/reports';
 
 interface DashboardState {
   metrics: DashboardMetrics | null;
+  salesGraphData: SalesGraphResponse | null;
+  selectedGraphPeriod: SalesGraphPeriod;
+  selectedChartType: 'spline' | 'bar' | 'pie';
+  pieBreakdownMode: 'party' | 'payment';
   loading: boolean;
+  graphLoading: boolean;
   error?: string;
+  setGraphPeriod: (period: SalesGraphPeriod) => Promise<void>;
+  setChartType: (type: 'spline' | 'bar' | 'pie') => void;
+  setPieBreakdownMode: (mode: 'party' | 'payment') => void;
   loadMetrics: () => Promise<void>;
+  loadSalesGraphData: (period?: SalesGraphPeriod) => Promise<void>;
+  refreshAll: () => Promise<void>;
 }
 
-export const useDashboardStore = create<DashboardState>((set) => ({
+export const useDashboardStore = create<DashboardState>((set, get) => ({
   metrics: null,
+  salesGraphData: null,
+  selectedGraphPeriod: 'this_month',
+  selectedChartType: 'spline',
+  pieBreakdownMode: 'party',
   loading: false,
+  graphLoading: false,
+
+  setChartType: (type: 'spline' | 'bar' | 'pie') => {
+    set({ selectedChartType: type });
+  },
+
+  setPieBreakdownMode: (mode: 'party' | 'payment') => {
+    set({ pieBreakdownMode: mode });
+  },
+
+  setGraphPeriod: async (period: SalesGraphPeriod) => {
+    set({ selectedGraphPeriod: period });
+    await get().loadSalesGraphData(period);
+  },
 
   loadMetrics: async () => {
     set({ loading: true, error: undefined });
     try {
-      const res = await window.api.getDashboardMetrics();
-      if (res.success && res.data) {
-        set({ metrics: res.data, loading: false });
+      if (window.api?.getDashboardMetrics) {
+        const res = await window.api.getDashboardMetrics();
+        if (res.success && res.data) {
+          set({ metrics: res.data, loading: false });
+        } else {
+          set({ error: res.error, loading: false });
+        }
       } else {
-        set({ error: res.error, loading: false });
+        set({ loading: false });
       }
     } catch (err: any) {
       set({ error: err.message, loading: false });
     }
   },
+
+  loadSalesGraphData: async (periodOverride?: SalesGraphPeriod) => {
+    const period = periodOverride || get().selectedGraphPeriod || 'this_month';
+    set({ graphLoading: true });
+    try {
+      if (window.api?.getSalesGraphData) {
+        const res = await window.api.getSalesGraphData(period);
+        if (res.success && res.data) {
+          set({ salesGraphData: res.data, graphLoading: false });
+        } else {
+          set({ graphLoading: false });
+        }
+      } else {
+        set({ graphLoading: false });
+      }
+    } catch (err: any) {
+      console.error('[DashboardStore] loadSalesGraphData error:', err);
+      set({ graphLoading: false });
+    }
+  },
+
+  refreshAll: async () => {
+    await Promise.all([get().loadMetrics(), get().loadSalesGraphData()]);
+  },
 }));
+
+// Listen to universal data mutation events for immediate reactive updates
+if (typeof window !== 'undefined') {
+  window.addEventListener('bgs:data-changed', () => {
+    useDashboardStore.getState().refreshAll();
+  });
+}

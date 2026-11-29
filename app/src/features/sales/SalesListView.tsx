@@ -377,7 +377,6 @@ export const SalesListView: React.FC = () => {
             {/* Sort By Dropdown */}
             <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
               <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
-              <span className="text-muted-foreground text-[11px] font-medium">Sort By:</span>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
@@ -396,11 +395,10 @@ export const SalesListView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowSalesGraph(!showSalesGraph)}
-                className={`p-2 rounded-lg border transition-colors ${
-                  showSalesGraph
-                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                    : 'bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary'
-                }`}
+                className={`p-2 rounded-lg border transition-colors ${showSalesGraph
+                  ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                  : 'bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary'
+                  }`}
                 title="Toggle Sales Graph Trend"
               >
                 <BarChart3 className="w-4 h-4" />
@@ -433,51 +431,46 @@ export const SalesListView: React.FC = () => {
         <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
           <button
             onClick={() => handleStatusFilter(null)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              statusFilter === null
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === null
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+              }`}
           >
             All Status
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              statusFilter === TXN_STATUS_PAID
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PAID
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
+              }`}
           >
             Paid
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              statusFilter === TXN_STATUS_PARTIAL
-                ? 'bg-amber-600 text-white shadow-sm'
-                : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PARTIAL
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
+              }`}
           >
             Partial
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              statusFilter === TXN_STATUS_UNPAID
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_UNPAID
+              ? 'bg-rose-600 text-white shadow-sm'
+              : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
+              }`}
           >
             Unpaid
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_CANCELLED)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              statusFilter === TXN_STATUS_CANCELLED
-                ? 'bg-slate-700 text-white shadow-sm'
-                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_CANCELLED
+              ? 'bg-slate-700 text-white shadow-sm'
+              : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
+              }`}
           >
             Cancelled
           </button>

@@ -137,6 +137,9 @@ export const useMigrationStore = create<MigrationState>((set, get) => ({
         setAsActive: true,
       });
       set({ importResult: result, isImporting: false });
+      if (result.success && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+      }
     } catch (err: any) {
       set({
         importResult: {
@@ -354,6 +357,9 @@ export const useMigrationStore = create<MigrationState>((set, get) => ({
       set({ restoreResult: result, isRestoring: false });
       if (result.success) {
         await get().loadBackups();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
       }
     } catch (err: any) {
       set({

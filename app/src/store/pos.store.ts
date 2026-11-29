@@ -414,6 +414,9 @@ export const usePOSStore = create<POSState>((set, get) => ({
     try {
       const res = await window.api.createSalesTransaction(payload);
       if (res.success && res.transaction) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
         set({
           lastCompletedTxn: res.transaction,
           isReceiptModalOpen: true,
