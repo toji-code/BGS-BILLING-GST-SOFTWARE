@@ -12,9 +12,9 @@ import {
   Image as ImageIcon,
   Paperclip,
   Calculator,
-  Settings as SettingsIcon,
   ChevronDown,
   ArrowUpRight,
+  ArrowDownLeft,
   UploadCloud,
   Check,
   MessageSquare,
@@ -49,6 +49,14 @@ interface PurchaseFormViewProps {
   initialDocType?: number;
 }
 
+export interface FormAttachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  dataUrl?: string;
+}
+
 interface DraftPurchaseInvoice {
   id: string;
   tabTitle: string;
@@ -80,6 +88,7 @@ interface DraftPurchaseInvoice {
   terms: string;
   hasDescription: boolean;
   hasTerms: boolean;
+  attachments?: FormAttachment[];
 }
 
 const createDefaultLine = (): CreateLineItemInput => ({
@@ -128,6 +137,8 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
   const itemInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const qtyInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const priceInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
 
   const pendingItemRowRef = useRef<number | null>(null);
   const pendingPartySelectRef = useRef<boolean>(false);
@@ -170,6 +181,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       terms: 'Goods received in good condition.',
       hasDescription: false,
       hasTerms: false,
+      attachments: [],
     },
   ]);
 
@@ -273,6 +285,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       terms: 'Goods received in good condition.',
       hasDescription: false,
       hasTerms: false,
+      attachments: [],
     };
     setDrafts((prev) => [...prev, newDraft]);
     setActiveDraftId(newId);
@@ -281,6 +294,65 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       partyInputRef.current?.focus();
       setIsPartyDropdownOpen(true);
     }, 50);
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const dataUrl = evt.target?.result as string;
+        updateActiveDraft((prev) => ({
+          ...prev,
+          attachments: [
+            ...(prev.attachments || []),
+            {
+              id: `img-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+              name: file.name,
+              type: file.type || 'image',
+              size: file.size,
+              dataUrl,
+            },
+          ],
+        }));
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+  };
+
+  const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const dataUrl = evt.target?.result as string;
+        updateActiveDraft((prev) => ({
+          ...prev,
+          attachments: [
+            ...(prev.attachments || []),
+            {
+              id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+              name: file.name,
+              type: file.type || 'document',
+              size: file.size,
+              dataUrl,
+            },
+          ],
+        }));
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+  };
+
+  const handleRemoveAttachment = (attId: string) => {
+    updateActiveDraft((prev) => ({
+      ...prev,
+      attachments: (prev.attachments || []).filter((a) => a.id !== attId),
+    }));
   };
 
   // Auto-fill newly created item into the pending line item
@@ -829,9 +901,11 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                                 {Math.abs(bal)}
                               </span>
                               {bal !== 0 && (
-                                <ArrowUpRight
-                                  className={`w-3 h-3 ${isPayable ? 'text-rose-500' : 'text-emerald-600'}`}
-                                />
+                                isPayable ? (
+                                  <ArrowUpRight className="w-3 h-3 text-rose-500" />
+                                ) : (
+                                  <ArrowDownLeft className="w-3 h-3 text-emerald-600" />
+                                )
                               )}
                             </div>
                           </div>
@@ -841,11 +915,23 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   </div>
                 )}
 
-                {/* Party Current Balance Badge */}
+                {/* Party Current Balance Display */}
                 {selectedPartyObj && (
-                  <div className="text-[11px] font-mono mt-0.5">
-                    <span className="text-rose-600 font-bold">
-                      BAL: {selectedPartyObj.amount || 0}
+                  <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-500">Party Balance:</span>
+                    <span
+                      className={
+                        (selectedPartyObj.amount || 0) < 0
+                          ? 'text-rose-600 font-bold flex items-center gap-0.5'
+                          : (selectedPartyObj.amount || 0) > 0
+                          ? 'text-emerald-600 font-bold flex items-center gap-0.5'
+                          : 'text-slate-500 font-bold'
+                      }
+                    >
+                      {(selectedPartyObj.amount || 0) < 0 && <ArrowUpRight className="w-3 h-3 text-rose-600 inline" />}
+                      {(selectedPartyObj.amount || 0) > 0 && <ArrowDownLeft className="w-3 h-3 text-emerald-600 inline" />}
+                      ₹{Math.abs(selectedPartyObj.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      {(selectedPartyObj.amount || 0) < 0 ? ' (Payable)' : (selectedPartyObj.amount || 0) > 0 ? ' (Credit/Advance)' : ''}
                     </span>
                   </div>
                 )}
@@ -903,7 +989,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   type="date"
                   value={activeDraft.txnDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, txnDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:w-0"
                 />
                 <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
               </div>
@@ -940,7 +1026,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   type="date"
                   value={activeDraft.dueDate}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer"
+                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:w-0"
                 />
                 <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
               </div>
@@ -1326,14 +1412,25 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   ))}
                 </select>
               </div>
-              <button
-                type="button"
-                onClick={() => setCurrentRoute('banking')}
-                className="text-xs text-blue-600 hover:text-blue-700 font-semibold"
-              >
-                + Add Payment type
-              </button>
             </div>
+
+            {/* Hidden File Inputs for Image & Document Attachments */}
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleImageUpload}
+              className="hidden"
+            />
+            <input
+              ref={docInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,image/*"
+              multiple
+              onChange={handleDocUpload}
+              className="hidden"
+            />
 
             {/* Extra Attachment Actions */}
             <div className="flex items-center gap-2">
@@ -1347,6 +1444,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               </button>
               <button
                 type="button"
+                onClick={() => imageInputRef.current?.click()}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-600 dark:text-slate-400 hover:text-blue-600 font-medium shadow-xs"
               >
                 <ImageIcon className="w-3.5 h-3.5" />
@@ -1354,12 +1452,45 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               </button>
               <button
                 type="button"
+                onClick={() => docInputRef.current?.click()}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-600 dark:text-slate-400 hover:text-blue-600 font-medium shadow-xs"
               >
                 <Paperclip className="w-3.5 h-3.5" />
                 <span>ADD DOCUMENT</span>
               </button>
             </div>
+
+            {/* Attachment Chips Display */}
+            {activeDraft.attachments && activeDraft.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {activeDraft.attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs"
+                  >
+                    {att.type.startsWith('image') ? (
+                      <ImageIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                    ) : (
+                      <Paperclip className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    )}
+                    <span className="font-medium text-slate-800 dark:text-slate-200 max-w-[140px] truncate" title={att.name}>
+                      {att.name}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      ({(att.size / 1024).toFixed(0)} KB)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(att.id)}
+                      className="p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-400 hover:text-rose-500 transition-colors ml-0.5"
+                      title="Remove attachment"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {activeDraft.hasDescription && (
               <textarea
@@ -1582,6 +1713,60 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
             </div>
           )}
 
+          {/* Direct Print Button */}
+          <button
+            type="button"
+            onClick={() => {
+              const previewTxn = {
+                txn_id: 0,
+                txn_ref_number_char: activeDraft.supplierInvoiceNumber || 'BILL-DRAFT',
+                txn_type: docType,
+                customer_name: activeDraft.supplierName || 'Cash Supplier',
+                customer_phone: activeDraft.supplierPhone,
+                customer_address: activeDraft.supplierAddress,
+                customer_gstin: activeDraft.supplierGstin,
+                txn_date: activeDraft.txnDate,
+                txn_due_date: activeDraft.dueDate,
+                txn_total_amount: calculationResult.finalTotal,
+                txn_cash_amount: activeDraft.isMarkedAsPaid ? calculationResult.finalTotal : activeDraft.amountPaid || 0,
+                txn_balance_amount: calculationResult.balanceDue,
+                txn_round_off_amount: calculationResult.roundOffAmount,
+                txn_tax_amount: calculationResult.totalTax,
+                txn_cgst_amount: calculationResult.totalCgst,
+                txn_sgst_amount: calculationResult.totalSgst,
+                txn_igst_amount: calculationResult.totalIgst,
+                txn_notes: activeDraft.notes,
+                txn_terms: activeDraft.terms,
+                party_balance: selectedPartyObj?.amount || 0,
+                line_items: activeDraft.lineItems.filter((l) => l.item_name).map((li, idx) => {
+                  const computed = calculationResult.lines[idx];
+                  return {
+                    lineitem_id: idx + 1,
+                    item_name: li.item_name,
+                    quantity: li.quantity,
+                    priceperunit: li.priceperunit,
+                    lineitem_tax_rate: li.tax_rate,
+                    tax_rate: li.tax_rate,
+                    lineitem_tax_amount: computed?.taxAmount || 0,
+                    lineitem_taxable_amount: computed?.taxableAmount || 0,
+                    lineitem_cgst_amount: computed?.cgst || 0,
+                    lineitem_sgst_amount: computed?.sgst || 0,
+                    lineitem_igst_amount: computed?.igst || 0,
+                    total_amount: computed?.lineTotal || 0,
+                    unit_name: li.unit_name,
+                    hsn_sac_code: li.hsn_sac_code,
+                  };
+                }),
+              };
+              openPrintModal(previewTxn as any);
+            }}
+            className="px-3.5 py-1.5 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            title="Print Current Draft"
+          >
+            <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+            <span>Print</span>
+          </button>
+
           <div className="flex items-center border border-slate-300 dark:border-slate-700 rounded text-xs font-semibold overflow-hidden">
             <button
               type="button"
@@ -1599,6 +1784,18 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               <ChevronDown className="w-3 h-3" />
             </button>
           </div>
+
+          {/* Prominent Save & Print Button */}
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => handleSubmit(true)}
+            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold transition-colors shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+            title="Save Bill & Open Print Preview"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Save & Print</span>
+          </button>
 
           <button
             type="button"

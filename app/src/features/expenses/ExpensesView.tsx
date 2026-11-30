@@ -221,14 +221,14 @@ export const ExpensesView: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold shadow-sm transition-all"
           >
             <Tag className="w-3.5 h-3.5 text-primary" />
-            <span>+ Category</span>
+            <span>Add Category</span>
           </button>
           <button
             onClick={() => setIsAddModalOpen(true)}
             className="flex items-center gap-1.5 px-4 py-2 bg-rose-600 text-white rounded-xl text-xs font-semibold shadow-md shadow-rose-600/20 hover:bg-rose-700 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Record Expense</span>
+            <span>Record Expense</span>
           </button>
         </div>
       </div>

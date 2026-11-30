@@ -461,6 +461,15 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
                       ₹{transaction.txn_balance_amount.toFixed(2)}
                     </span>
                   </div>
+
+                  {(transaction as any).party_balance !== undefined && (transaction as any).party_balance !== null && (transaction as any).party_balance !== 0 && (
+                    <div className="flex justify-between items-center py-1.5 px-2 mt-2 bg-amber-50/60 border border-amber-200/80 rounded text-[10px]">
+                      <span className="text-zinc-600 font-sans font-medium">Previous Pending Balance (Reminder):</span>
+                      <span className={(transaction as any).party_balance > 0 ? "font-mono font-bold text-emerald-700" : "font-mono font-bold text-rose-700"}>
+                        ₹{Math.abs((transaction as any).party_balance).toFixed(2)} {(transaction as any).party_balance > 0 ? '(Receivable)' : '(Payable)'}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -542,6 +551,14 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
                   <div className="flex justify-between font-bold text-rose-600">
                     <span>Balance Due:</span>
                     <span>₹{transaction.txn_balance_amount.toFixed(2)}</span>
+                  </div>
+                )}
+                {(transaction as any).party_balance !== undefined && (transaction as any).party_balance !== null && (transaction as any).party_balance !== 0 && (
+                  <div className="flex justify-between text-[10px] pt-1 border-t border-dotted border-zinc-400 text-zinc-600">
+                    <span>Prev Bal (Reminder):</span>
+                    <span className="font-bold">
+                      ₹{Math.abs((transaction as any).party_balance).toFixed(2)} {(transaction as any).party_balance > 0 ? '(Dr)' : '(Cr)'}
+                    </span>
                   </div>
                 )}
               </div>

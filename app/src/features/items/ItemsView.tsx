@@ -20,11 +20,14 @@ import { AdjustStockModal } from './AdjustStockModal';
 import { BarcodeLabelModal } from './BarcodeLabelModal';
 import { BulkUpdateItemsModal } from './BulkUpdateItemsModal';
 import { PartyRatesModal } from './PartyRatesModal';
+import { ItemHistoryDrawer } from './ItemHistoryDrawer';
 
 export const ItemsView: React.FC = () => {
   const [barcodeModalItem, setBarcodeModalItem] = React.useState<Item | null>(null);
   const [isBulkUpdateOpen, setIsBulkUpdateOpen] = React.useState(false);
   const [isPartyRatesOpen, setIsPartyRatesOpen] = React.useState(false);
+  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = React.useState(false);
+  const [drawerItem, setDrawerItem] = React.useState<Item | null>(null);
   const {
     items,
     categories,
@@ -130,7 +133,7 @@ export const ItemsView: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-md shadow-emerald-600/20 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Add Item</span>
+            <span>Add Item</span>
           </button>
         </div>
       </div>
@@ -325,7 +328,11 @@ export const ItemsView: React.FC = () => {
                   return (
                     <tr
                       key={itemId}
-                      onClick={() => selectItem(item)}
+                      onClick={() => {
+                        selectItem(item);
+                        setDrawerItem(item);
+                        setIsHistoryDrawerOpen(true);
+                      }}
                       className={`hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer ${isSearchMatch ? 'bg-slate-100 dark:bg-slate-800/80 font-medium' : isSelected ? 'bg-primary/5' : ''
                         }`}
                     >
@@ -541,6 +548,14 @@ export const ItemsView: React.FC = () => {
         isOpen={isPartyRatesOpen}
         onClose={() => setIsPartyRatesOpen(false)}
         items={items}
+      />
+      <ItemHistoryDrawer
+        item={drawerItem}
+        isOpen={isHistoryDrawerOpen}
+        onClose={() => {
+          setIsHistoryDrawerOpen(false);
+          setDrawerItem(null);
+        }}
       />
     </div>
   );

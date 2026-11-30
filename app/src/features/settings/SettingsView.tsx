@@ -297,6 +297,18 @@ export const SettingsView: React.FC = () => {
                         </select>
                       </div>
 
+                      {/* Point 24: Keep Left Sidebar sub-menus expanded on startup */}
+                      <ToggleSwitch
+                        checked={getBool('sidebarSubmenusExpandedByDefault', false)}
+                        onChange={(val) => {
+                          updateSetting('sidebarSubmenusExpandedByDefault', val);
+                          localStorage.setItem('sidebarSubmenusExpandedByDefault', String(val));
+                          window.dispatchEvent(new Event('sidebarSubmenusPreferenceChanged'));
+                        }}
+                        label="Keep Left Sidebar sub-menus expanded on startup"
+                        description="When enabled, Sale, Purchase, Cash & Bank, and Inventory submenus will stay expanded by default on launch"
+                      />
+
                       <label className="flex items-start gap-2.5 cursor-pointer text-xs pt-1">
                         <input
                           type="checkbox"

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Wallet,
   QrCode,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { usePaymentStore } from '../../store/payment.store';
 import { usePartyStore } from '../../store/party.store';
@@ -40,8 +41,12 @@ export const PaymentInView: React.FC = () => {
   const { activeCompany } = useCompanyStore();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [dateFilter, setDateFilter] = useState<
+    'All' | 'This Week' | 'This Month' | 'Last Month' | 'This Quarter' | 'Half Year' | 'This Year' | 'Custom Range'
+  >('All');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -67,21 +72,68 @@ export const PaymentInView: React.FC = () => {
     loadAccounts();
   }, [loadPayments, loadParties, loadAccounts]);
 
-  // Filter payments strictly for Payment-In (Receipts)
+  // Filter and sort payments strictly for Payment-In (Receipts)
   const receipts = useMemo(() => {
-    return payments.filter((p) => {
-      if (p.txn_type !== TXN_TYPE_PAYMENT_IN) return false;
-      if (searchTerm) {
-        const q = searchTerm.toLowerCase();
+    let list = payments.filter((p) => p.txn_type === TXN_TYPE_PAYMENT_IN);
+
+    if (searchTerm) {
+      const q = searchTerm.toLowerCase();
+      list = list.filter((p) => {
         const matchParty = p.party_name?.toLowerCase().includes(q);
         const matchRef = p.txn_ref_number_char?.toLowerCase().includes(q);
-        if (!matchParty && !matchRef) return false;
+        return matchParty || matchRef;
+      });
+    }
+
+    const now = new Date();
+    if (dateFilter === 'This Week') {
+      const oneWeekAgo = new Date();
+      oneWeekAgo.setDate(now.getDate() - 7);
+      list = list.filter((p) => new Date(p.txn_date) >= oneWeekAgo);
+    } else if (dateFilter === 'This Month') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      list = list.filter((p) => new Date(p.txn_date) >= startOfMonth);
+    } else if (dateFilter === 'Last Month') {
+      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+      list = list.filter((p) => {
+        const d = new Date(p.txn_date);
+        return d >= startOfLastMonth && d <= endOfLastMonth;
+      });
+    } else if (dateFilter === 'This Quarter') {
+      const currentQuarter = Math.floor(now.getMonth() / 3);
+      const startOfQuarter = new Date(now.getFullYear(), currentQuarter * 3, 1);
+      list = list.filter((p) => new Date(p.txn_date) >= startOfQuarter);
+    } else if (dateFilter === 'Half Year') {
+      const halfYearAgo = new Date();
+      halfYearAgo.setMonth(now.getMonth() - 6);
+      list = list.filter((p) => new Date(p.txn_date) >= halfYearAgo);
+    } else if (dateFilter === 'This Year') {
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      list = list.filter((p) => new Date(p.txn_date) >= startOfYear);
+    } else if (dateFilter === 'Custom Range') {
+      if (customStartDate) {
+        list = list.filter((p) => p.txn_date >= customStartDate);
       }
-      if (startDate && p.txn_date < startDate) return false;
-      if (endDate && p.txn_date > endDate) return false;
-      return true;
+      if (customEndDate) {
+        list = list.filter((p) => p.txn_date <= customEndDate);
+      }
+    }
+
+    // Sort By
+    list.sort((a, b) => {
+      if (sortBy === 'date_asc') {
+        return new Date(a.txn_date).getTime() - new Date(b.txn_date).getTime();
+      } else if (sortBy === 'amount_desc') {
+        return (b.total_amount || 0) - (a.total_amount || 0);
+      } else if (sortBy === 'amount_asc') {
+        return (a.total_amount || 0) - (b.total_amount || 0);
+      }
+      return new Date(b.txn_date).getTime() - new Date(a.txn_date).getTime();
     });
-  }, [payments, searchTerm, startDate, endDate]);
+
+    return list;
+  }, [payments, searchTerm, dateFilter, customStartDate, customEndDate, sortBy]);
 
   // KPIs
   const totalReceived = useMemo(() => {
@@ -246,7 +298,7 @@ export const PaymentInView: React.FC = () => {
             className="gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Record Payment-In</span>
+            <span>Record Payment-In</span>
           </Button>
         </div>
       </div>
@@ -304,30 +356,70 @@ export const PaymentInView: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <div className="flex items-center gap-1.5 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {/* Presets */}
+            <div className="flex items-center gap-1 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
               <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
-              />
-              <span className="text-muted-foreground">to</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
-              />
+              <select
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value as any)}
+                className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
+              >
+                <option value="All">All Time</option>
+                <option value="This Week">This Week</option>
+                <option value="This Month">This Month</option>
+                <option value="Last Month">Last Month</option>
+                <option value="This Quarter">This Quarter</option>
+                <option value="Half Year">Half Year</option>
+                <option value="This Year">This Year</option>
+                <option value="Custom Range">Custom Range</option>
+              </select>
             </div>
-            {(startDate || endDate || searchTerm) && (
+
+            {/* Custom Range Picker */}
+            {dateFilter === 'Custom Range' && (
+              <div className="flex items-center gap-1.5 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
+                  title="From Date"
+                />
+                <span className="text-muted-foreground">to</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
+                  title="To Date"
+                />
+              </div>
+            )}
+
+            {/* Sort Selector */}
+            <div className="flex items-center gap-1 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
+              >
+                <option value="date_desc">Date: Newest First</option>
+                <option value="date_asc">Date: Oldest First</option>
+                <option value="amount_desc">Amount: High to Low</option>
+                <option value="amount_asc">Amount: Low to High</option>
+              </select>
+            </div>
+
+            {(dateFilter !== 'All' || customStartDate || customEndDate || searchTerm) && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setStartDate('');
-                  setEndDate('');
+                  setDateFilter('All');
+                  setCustomStartDate('');
+                  setCustomEndDate('');
                   setSearchTerm('');
                 }}
                 className="text-xs h-7 px-2 text-muted-foreground hover:text-foreground"
@@ -572,30 +664,54 @@ export const PaymentInView: React.FC = () => {
 
                   {!paymentForm.auto_allocate_fifo && (
                     <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                      {unpaidInvoices.map((inv) => (
-                        <div
-                          key={inv.txn_id}
-                          className="flex items-center justify-between p-1.5 bg-background border border-border rounded text-xs"
-                        >
-                          <div>
-                            <span className="font-semibold">{inv.txn_ref_number_char}</span>
-                            <span className="text-[10px] text-muted-foreground ml-2">
-                              Due: ₹{inv.txn_balance_amount}
-                            </span>
+                      {unpaidInvoices.map((inv) => {
+                        const isAllocated = (manualAllocations[inv.txn_id] || 0) > 0;
+                        return (
+                          <div
+                            key={inv.txn_id}
+                            className={`flex items-center justify-between p-2 rounded text-xs transition-colors border ${
+                              isAllocated
+                                ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
+                                : 'bg-background border-border'
+                            }`}
+                          >
+                            <label className="flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={isAllocated}
+                                onChange={(e) => {
+                                  handleManualAllocationChange(
+                                    inv.txn_id,
+                                    e.target.checked ? inv.txn_balance_amount : 0
+                                  );
+                                }}
+                                className="rounded text-emerald-600 focus:ring-emerald-500"
+                              />
+                              <div>
+                                <span className="font-semibold text-foreground">{inv.txn_ref_number_char}</span>
+                                <span className="text-[10px] text-muted-foreground ml-2 font-mono">
+                                  Due: ₹{inv.txn_balance_amount.toFixed(2)}
+                                </span>
+                              </div>
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-muted-foreground">Allocate: ₹</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max={inv.txn_balance_amount}
+                                placeholder="0.00"
+                                value={manualAllocations[inv.txn_id] || ''}
+                                onChange={(e) =>
+                                  handleManualAllocationChange(inv.txn_id, parseFloat(e.target.value) || 0)
+                                }
+                                className="w-24 bg-secondary/50 border border-border rounded px-2 py-0.5 text-right font-mono text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
+                              />
+                            </div>
                           </div>
-                          <input
-                            type="number"
-                            step="0.01"
-                            max={inv.txn_balance_amount}
-                            placeholder="Amount"
-                            value={manualAllocations[inv.txn_id] || ''}
-                            onChange={(e) =>
-                              handleManualAllocationChange(inv.txn_id, parseFloat(e.target.value) || 0)
-                            }
-                            className="w-24 bg-secondary/40 border border-border rounded px-2 py-0.5 text-right font-mono text-xs"
-                          />
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

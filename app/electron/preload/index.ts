@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('api', {
   listCategories: () => ipcRenderer.invoke('item:listCategories'),
   createCategory: (name: string, description?: string) => ipcRenderer.invoke('item:createCategory', name, description),
   getItemStats: () => ipcRenderer.invoke('item:stats'),
+  getItemHistory: (itemId: number, itemName?: string) => ipcRenderer.invoke('item:getHistory', itemId, itemName),
 
   // Party-wise Item Rates & Bulk Updates
   getPartyRate: (partyId: number, itemId: number) => ipcRenderer.invoke('item:getPartyRate', partyId, itemId),

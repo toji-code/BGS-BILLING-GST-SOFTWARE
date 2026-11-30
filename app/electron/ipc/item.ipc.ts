@@ -130,6 +130,15 @@ export function registerItemIPC(): void {
     }
   });
 
+  ipcMain.handle('item:getHistory', async (_, itemId: number, itemName?: string) => {
+    try {
+      return repo.getItemTransactionHistory(itemId, itemName);
+    } catch (err: any) {
+      console.error('[IPC] item:getHistory error:', err);
+      return [];
+    }
+  });
+
   // --- PARTY-WISE ITEM RATES ---
   ipcMain.handle('item:getPartyRate', async (_, partyId: number, itemId: number) => {
     try {

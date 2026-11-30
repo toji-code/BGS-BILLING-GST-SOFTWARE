@@ -47,7 +47,7 @@ export const SalesAnalyticsView: React.FC = () => {
 
   const [startDate, setStartDate] = useState(monthStartStr);
   const [endDate, setEndDate] = useState(todayStr);
-  const [activeChip, setActiveChip] = useState<'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'custom'>('this_month');
+  const [activeChip, setActiveChip] = useState<'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year' | 'custom'>('this_month');
 
   // View state
   const [analytics, setAnalytics] = useState<DeepBusinessAnalytics | null>(null);
@@ -77,13 +77,18 @@ export const SalesAnalyticsView: React.FC = () => {
   }, [startDate, endDate]);
 
   // Quick Date Filter Handlers
-  const handleQuickFilter = (type: 'this_month' | 'last_month' | 'this_quarter' | 'this_year') => {
+  const handleQuickFilter = (type: 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year') => {
     const now = new Date();
     setActiveChip(type);
     let s = '';
     let e = todayStr;
 
-    if (type === 'this_month') {
+    if (type === 'this_week') {
+      const oneWeekAgo = new Date();
+      oneWeekAgo.setDate(now.getDate() - 7);
+      s = oneWeekAgo.toISOString().slice(0, 10);
+      e = todayStr;
+    } else if (type === 'this_month') {
       s = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
       e = todayStr;
     } else if (type === 'last_month') {
@@ -92,6 +97,11 @@ export const SalesAnalyticsView: React.FC = () => {
     } else if (type === 'this_quarter') {
       const currentQuarter = Math.floor(now.getMonth() / 3);
       s = new Date(now.getFullYear(), currentQuarter * 3, 1).toISOString().slice(0, 10);
+      e = todayStr;
+    } else if (type === 'half_year') {
+      const halfYearAgo = new Date();
+      halfYearAgo.setMonth(now.getMonth() - 6);
+      s = halfYearAgo.toISOString().slice(0, 10);
       e = todayStr;
     } else if (type === 'this_year') {
       s = `${now.getFullYear()}-01-01`;
@@ -232,6 +242,14 @@ export const SalesAnalyticsView: React.FC = () => {
           {/* Quick Filter Chips */}
           <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-border text-xs font-medium">
             <button
+              onClick={() => handleQuickFilter('this_week')}
+              className={`px-2.5 py-1 rounded-md transition-all ${
+                activeChip === 'this_week' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              This Week
+            </button>
+            <button
               onClick={() => handleQuickFilter('this_month')}
               className={`px-2.5 py-1 rounded-md transition-all ${
                 activeChip === 'this_month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
@@ -254,6 +272,14 @@ export const SalesAnalyticsView: React.FC = () => {
               }`}
             >
               This Quarter
+            </button>
+            <button
+              onClick={() => handleQuickFilter('half_year')}
+              className={`px-2.5 py-1 rounded-md transition-all ${
+                activeChip === 'half_year' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Half Year
             </button>
             <button
               onClick={() => handleQuickFilter('this_year')}

@@ -209,7 +209,7 @@ export const PartySearchSelect: React.FC<PartySearchSelectProps> = ({
                 }}
                 className="w-full py-1.5 px-3 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:text-primary hover:border-primary/50 flex items-center justify-center gap-1.5 transition-all shadow-sm"
               >
-                <Plus className="w-3.5 h-3.5 text-primary" /> + Add New Party
+                <Plus className="w-3.5 h-3.5 text-primary" /> Add New Party
               </button>
             </div>
           )}

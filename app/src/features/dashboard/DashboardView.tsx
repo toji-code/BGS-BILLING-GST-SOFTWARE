@@ -26,6 +26,7 @@ import {
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useDashboardStore } from '../../store/dashboard.store';
+import { usePartyStore } from '../../store/party.store';
 import { Card, CardContent } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
@@ -111,7 +112,10 @@ export const DashboardView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Total Receivable */}
             <div
-              onClick={() => setCurrentRoute('parties')}
+              onClick={() => {
+                usePartyStore.getState().setBalanceFilter('receivable');
+                setCurrentRoute('parties');
+              }}
               className="bg-card border-2 border-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl p-5 shadow-sm transition-all cursor-pointer flex items-center justify-between group"
             >
               <div>
@@ -143,7 +147,10 @@ export const DashboardView: React.FC = () => {
 
             {/* Total Payable */}
             <div
-              onClick={() => setCurrentRoute('parties')}
+              onClick={() => {
+                usePartyStore.getState().setBalanceFilter('payable');
+                setCurrentRoute('parties');
+              }}
               className="bg-card border-2 border-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl p-5 shadow-sm transition-all cursor-pointer flex items-center justify-between group"
             >
               <div>

@@ -74,10 +74,28 @@ export const LeftSidebar: React.FC = () => {
   const { openCreateModal: openPartyModal } = usePartyStore();
   const { openCreateModal: openItemModal } = useItemStore();
 
-  const [saleExpanded, setSaleExpanded] = useState(true);
-  const [purchaseExpanded, setPurchaseExpanded] = useState(true);
-  const [bankingExpanded, setBankingExpanded] = useState(false);
-  const [inventoryExpanded, setInventoryExpanded] = useState(false);
+  const getInitialSubmenuState = () => {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
+    const pref = localStorage.getItem('sidebarSubmenusExpandedByDefault') || localStorage.getItem('setting_sidebarSubmenusExpandedByDefault');
+    return pref === 'true' || pref === '1';
+  };
+
+  const [saleExpanded, setSaleExpanded] = useState(getInitialSubmenuState);
+  const [purchaseExpanded, setPurchaseExpanded] = useState(getInitialSubmenuState);
+  const [bankingExpanded, setBankingExpanded] = useState(getInitialSubmenuState);
+  const [inventoryExpanded, setInventoryExpanded] = useState(getInitialSubmenuState);
+
+  React.useEffect(() => {
+    const handlePrefChange = () => {
+      const state = getInitialSubmenuState();
+      setSaleExpanded(state);
+      setPurchaseExpanded(state);
+      setBankingExpanded(state);
+      setInventoryExpanded(state);
+    };
+    window.addEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
+    return () => window.removeEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
+  }, []);
 
   const navigate = (route: AppRoute) => {
     if (canAccessRoute(route)) {
@@ -128,7 +146,7 @@ export const LeftSidebar: React.FC = () => {
         }
       }}
       className={cn(
-        'h-full border-r border-border bg-slate-900 text-slate-100 flex flex-col justify-between transition-all duration-200 select-none z-20 shrink-0',
+        'h-full border-r border-slate-800/80 bg-gradient-to-r from-[#0B132B] to-[#050816] text-slate-100 flex flex-col justify-between transition-all duration-200 select-none z-20 shrink-0 shadow-md',
         sidebarCollapsed ? 'cursor-pointer' : 'cursor-default',
         sidebarWidthClass
       )}

@@ -7,6 +7,7 @@ interface PartyState {
   stats: PartySummaryStats | null;
   groups: PartyGroup[];
   filter: PartyFilter;
+  balanceFilter: 'all' | 'receivable' | 'payable';
   isAddEditModalOpen: boolean;
   editingParty: Party | null;
   isLoading: boolean;
@@ -17,6 +18,7 @@ interface PartyState {
   loadStats: () => Promise<void>;
   loadGroups: () => Promise<void>;
   setFilter: (filter: Partial<PartyFilter>) => void;
+  setBalanceFilter: (filter: 'all' | 'receivable' | 'payable') => void;
   openCreateModal: () => void;
   openEditModal: (party: Party) => void;
   closeModal: () => void;
@@ -30,6 +32,7 @@ export const usePartyStore = create<PartyState>((set, get) => ({
   stats: null,
   groups: [],
   filter: { search: '', type: 0, group_id: 0 },
+  balanceFilter: 'all',
   isAddEditModalOpen: false,
   editingParty: null,
   isLoading: false,
@@ -79,6 +82,10 @@ export const usePartyStore = create<PartyState>((set, get) => ({
   setFilter: (newFilter) => {
     set((state) => ({ filter: { ...state.filter, ...newFilter } }));
     get().loadParties();
+  },
+
+  setBalanceFilter: (balanceFilter) => {
+    set({ balanceFilter });
   },
 
   openCreateModal: () => {

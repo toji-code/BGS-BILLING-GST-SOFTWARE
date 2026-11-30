@@ -20,8 +20,14 @@ import {
   Calendar,
   ArrowUpDown,
   Filter,
+  MoreVertical,
+  Mail,
+  MessageSquare,
+  Copy,
+  Trash2,
 } from 'lucide-react';
 import { useSalesStore } from '../../store/sales.store';
+import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import {
   SalesTransaction,
@@ -42,7 +48,8 @@ import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 
 export const SalesListView: React.FC = () => {
-  const { currentRoute } = useUIStore();
+  const { currentRoute, setCurrentRoute } = useUIStore();
+  const { activeCompany } = useCompanyStore();
   const {
     transactions,
     stats,
@@ -65,9 +72,13 @@ export const SalesListView: React.FC = () => {
   } = useSalesStore();
 
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
-  const [dateFilter, setDateFilter] = useState<'All' | 'This Week' | 'This Month' | 'This Quarter' | 'This Year'>('All');
+  const [dateFilter, setDateFilter] = useState<
+    'All' | 'This Week' | 'This Month' | 'Last Month' | 'This Quarter' | 'Half Year' | 'This Year' | 'Custom Range'
+  >('All');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
   const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
-  const [showSalesGraph, setShowSalesGraph] = useState(false);
+  const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
 
   // Point 15: Map current route from LeftSidebar directly to activeDocType
   useEffect(() => {
@@ -151,9 +162,35 @@ export const SalesListView: React.FC = () => {
     document.body.removeChild(link);
   };
 
+  const handleShareRowWhatsApp = (txn: SalesTransaction) => {
+    const text = encodeURIComponent(
+      `Hello ${txn.customer_name || 'Customer'},\nHere are your bill details from ${activeCompany?.name || 'our store'}:\nInvoice #: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nAmount Received: ₹${txn.txn_cash_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\nThank you for your business!`
+    );
+    window.open(`https://wa.me/${txn.customer_phone ? txn.customer_phone.replace(/[^0-9]/g, '') : ''}?text=${text}`, '_blank');
+  };
+
+  const handleShareRowEmail = (txn: SalesTransaction) => {
+    const subject = encodeURIComponent(`Invoice ${txn.txn_ref_number_char} from ${activeCompany?.name || 'Business'}`);
+    const body = encodeURIComponent(
+      `Dear ${txn.customer_name || 'Customer'},\n\nPlease find your invoice summary:\nInvoice Number: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\n\nThank you!`
+    );
+    window.open(`mailto:${(txn as any).customer_email || ''}?subject=${subject}&body=${body}`, '_blank');
+  };
+
+  const handleCopyRowSummary = (txn: SalesTransaction) => {
+    const text = `Invoice: ${txn.txn_ref_number_char} | Customer: ${txn.customer_name || 'Walk-in'} | Date: ${txn.txn_date} | Total: ₹${txn.txn_total_amount.toFixed(2)} | Balance Due: ₹${txn.txn_balance_amount.toFixed(2)}`;
+    navigator.clipboard.writeText(text);
+    alert('Invoice summary copied to clipboard!');
+  };
+
   // Sort and date filtering
   const sortedAndFilteredTxns = useMemo(() => {
     let list = [...transactions];
+
+    // Status filter
+    if (statusFilter !== null) {
+      list = list.filter((t) => t.txn_status === statusFilter);
+    }
 
     // Date filter
     const now = new Date();
@@ -164,13 +201,31 @@ export const SalesListView: React.FC = () => {
     } else if (dateFilter === 'This Month') {
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
       list = list.filter((t) => new Date(t.txn_date) >= startOfMonth);
+    } else if (dateFilter === 'Last Month') {
+      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+      list = list.filter((t) => {
+        const d = new Date(t.txn_date);
+        return d >= startOfLastMonth && d <= endOfLastMonth;
+      });
     } else if (dateFilter === 'This Quarter') {
       const currentQuarter = Math.floor(now.getMonth() / 3);
       const startOfQuarter = new Date(now.getFullYear(), currentQuarter * 3, 1);
       list = list.filter((t) => new Date(t.txn_date) >= startOfQuarter);
+    } else if (dateFilter === 'Half Year') {
+      const halfYearAgo = new Date();
+      halfYearAgo.setMonth(now.getMonth() - 6);
+      list = list.filter((t) => new Date(t.txn_date) >= halfYearAgo);
     } else if (dateFilter === 'This Year') {
       const startOfYear = new Date(now.getFullYear(), 0, 1);
       list = list.filter((t) => new Date(t.txn_date) >= startOfYear);
+    } else if (dateFilter === 'Custom Range') {
+      if (customStartDate) {
+        list = list.filter((t) => t.txn_date >= customStartDate);
+      }
+      if (customEndDate) {
+        list = list.filter((t) => t.txn_date <= customEndDate);
+      }
     }
 
     // Sort By
@@ -186,7 +241,16 @@ export const SalesListView: React.FC = () => {
     });
 
     return list;
-  }, [transactions, dateFilter, sortBy]);
+  }, [transactions, statusFilter, dateFilter, customStartDate, customEndDate, sortBy]);
+
+  // Dynamic KPI Cards Synced to Active Filter (Point 8 & 9)
+  const dynamicKpis = useMemo(() => {
+    const totalAmount = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_total_amount || 0), 0);
+    const receivedAmount = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_cash_amount || 0), 0);
+    const balanceDue = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_balance_amount || 0), 0);
+    const count = sortedAndFilteredTxns.length;
+    return { totalAmount, receivedAmount, balanceDue, count };
+  }, [sortedAndFilteredTxns]);
 
   // Dynamic Page Title
   const getDocTypeTitle = () => {
@@ -239,30 +303,30 @@ export const SalesListView: React.FC = () => {
               loadTransactions();
               loadStats();
             }}
-            className="p-2 rounded-xl border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
             title="Refresh"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
             onClick={() => openCreateEditor(activeDocType)}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground font-semibold rounded-xl text-xs shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
+            className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all"
           >
-            <Plus className="w-4 h-4" />
-            <span>+ Add {getDocTypeTitle().split(' ')[0]}</span>
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>Add {getDocTypeTitle().split(' ')[0]}</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Stats Strip */}
+      {/* Dynamic KPI Stats Strip (Point 8 & 9) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs text-muted-foreground font-medium">Total Revenue</p>
             <h3 className="text-xl font-bold font-mono text-foreground mt-1">
-              ₹{(stats?.totalSalesAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              ₹{dynamicKpis.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </h3>
-            <span className="text-[10px] text-muted-foreground">Active tax invoices</span>
+            <span className="text-[10px] text-muted-foreground">Filtered timeframe sales</span>
           </div>
           <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
             <DollarSign className="w-5 h-5" />
@@ -273,7 +337,7 @@ export const SalesListView: React.FC = () => {
           <div>
             <p className="text-xs text-muted-foreground font-medium">Amount Received</p>
             <h3 className="text-xl font-bold font-mono text-emerald-500 mt-1">
-              ₹{(stats?.totalReceivedAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              ₹{dynamicKpis.receivedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </h3>
             <span className="text-[10px] text-muted-foreground">Collected payments</span>
           </div>
@@ -286,7 +350,7 @@ export const SalesListView: React.FC = () => {
           <div>
             <p className="text-xs text-muted-foreground font-medium">Receivables / Balance Due</p>
             <h3 className="text-xl font-bold font-mono text-rose-500 mt-1">
-              ₹{(stats?.totalBalanceDue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              ₹{dynamicKpis.balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </h3>
             <span className="text-[10px] text-muted-foreground">Pending customer dues</span>
           </div>
@@ -297,12 +361,12 @@ export const SalesListView: React.FC = () => {
 
         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-xs text-muted-foreground font-medium">Documents Count</p>
+            <p className="text-xs text-muted-foreground font-medium">Total Sales Count</p>
             <h3 className="text-xl font-bold font-mono text-foreground mt-1">
-              {stats?.totalInvoicesCount || 0}
+              {dynamicKpis.count}
             </h3>
             <span className="text-[10px] text-muted-foreground">
-              {stats?.paidInvoicesCount || 0} Paid &bull; {stats?.unpaidInvoicesCount || 0} Unpaid
+              Vouchers in active filter
             </span>
           </div>
           <div className="p-3 bg-primary/10 text-primary rounded-xl">
@@ -311,38 +375,7 @@ export const SalesListView: React.FC = () => {
         </div>
       </div>
 
-      {/* Point 14: Mini Sales Volume Trend Bar (toggled by Graph icon) */}
-      {showSalesGraph && (
-        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm animate-in fade-in duration-150">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Sales Volume Trend
-            </span>
-            <span className="text-[11px] text-muted-foreground font-mono">
-              {sortedAndFilteredTxns.length} Invoices Rendered
-            </span>
-          </div>
-          <div className="h-16 flex items-end gap-1.5 pt-2">
-            {sortedAndFilteredTxns.slice(0, 30).map((t, idx) => {
-              const maxAmt = Math.max(...sortedAndFilteredTxns.map((x) => x.txn_total_amount), 1000);
-              const heightPct = Math.max(12, Math.round((t.txn_total_amount / maxAmt) * 100));
-              return (
-                <div
-                  key={idx}
-                  className="flex-1 bg-primary/30 hover:bg-primary rounded-t transition-colors relative group"
-                  style={{ height: `${heightPct}%` }}
-                >
-                  <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-popover border border-border px-1.5 py-0.5 rounded text-[9px] font-mono whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none">
-                    ₹{t.txn_total_amount.toLocaleString('en-IN')}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Point 14: Filter, Sort & 3 Action Icons Bar */}
+      {/* Filter, Sort & Action Icons Bar */}
       <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           {/* Search Input */}
@@ -357,10 +390,10 @@ export const SalesListView: React.FC = () => {
             />
           </div>
 
-          {/* Filter by Date Dropdown */}
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          {/* Filter by Date Dropdown & Custom Range Picker */}
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
+              <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
               <select
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value as any)}
@@ -369,14 +402,35 @@ export const SalesListView: React.FC = () => {
                 <option value="All">All Time</option>
                 <option value="This Week">This Week</option>
                 <option value="This Month">This Month</option>
+                <option value="Last Month">Last Month</option>
                 <option value="This Quarter">This Quarter</option>
+                <option value="Half Year">Half Year</option>
                 <option value="This Year">This Year</option>
+                <option value="Custom Range">Custom Range</option>
               </select>
             </div>
 
+            {dateFilter === 'Custom Range' && (
+              <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2 py-1 text-xs">
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
+                />
+                <span className="text-muted-foreground text-[10px]">to</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
+                />
+              </div>
+            )}
+
             {/* Sort By Dropdown */}
             <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
-              <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-primary shrink-0" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
@@ -389,19 +443,16 @@ export const SalesListView: React.FC = () => {
               </select>
             </div>
 
-            {/* Point 14: 3 Functional Icon Buttons (Graph, XLS, Print) */}
+            {/* 3 Functional Icon Buttons (Graph -> Analytics, XLS, Print) */}
             <div className="flex items-center gap-1 border-l border-border pl-2">
-              {/* 1. Graph Toggle Button */}
+              {/* 1. Graph Toggle Button -> Opens Sales Analytics View (Point 4) */}
               <button
                 type="button"
-                onClick={() => setShowSalesGraph(!showSalesGraph)}
-                className={`p-2 rounded-lg border transition-colors ${showSalesGraph
-                  ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                  : 'bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary'
-                  }`}
-                title="Toggle Sales Graph Trend"
+                onClick={() => setCurrentRoute('sales-analytics')}
+                className="p-2 rounded-lg border bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary transition-colors"
+                title="Open Sales Analytics Dashboard"
               >
-                <BarChart3 className="w-4 h-4" />
+                <BarChart3 className="w-4 h-4 text-blue-600" />
               </button>
 
               {/* 2. XLS Export Button */}
@@ -427,7 +478,7 @@ export const SalesListView: React.FC = () => {
           </div>
         </div>
 
-        {/* Status Filter Pills */}
+        {/* Status Filter Pills (Point 6: Cancelled tab removed) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
           <button
             onClick={() => handleStatusFilter(null)}
@@ -464,15 +515,6 @@ export const SalesListView: React.FC = () => {
               }`}
           >
             Unpaid
-          </button>
-          <button
-            onClick={() => handleStatusFilter(TXN_STATUS_CANCELLED)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_CANCELLED
-              ? 'bg-slate-700 text-white shadow-sm'
-              : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
-              }`}
-          >
-            Cancelled
           </button>
         </div>
       </div>
@@ -570,7 +612,7 @@ export const SalesListView: React.FC = () => {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 relative">
                           <button
                             onClick={() => openPrintModal(txn)}
                             className="p-1.5 rounded-lg border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
@@ -590,15 +632,89 @@ export const SalesListView: React.FC = () => {
                                 <ArrowRightLeft className="w-3.5 h-3.5" />
                               </button>
                             )}
-                          {!isCancelled && (
+
+                          {/* Point 6: 3-Dot Action Menu */}
+                          <div className="relative">
                             <button
-                              onClick={() => handleCancel(txn)}
-                              className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors"
-                              title="Cancel Invoice"
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuTxnId(openMenuTxnId === txn.txn_id ? null : txn.txn_id);
+                              }}
+                              className="p-1.5 rounded-lg border border-border hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                              title="More Options"
                             >
-                              <XCircle className="w-3.5 h-3.5" />
+                              <MoreVertical className="w-3.5 h-3.5" />
                             </button>
-                          )}
+
+                            {openMenuTxnId === txn.txn_id && (
+                              <div
+                                className="absolute right-0 top-full mt-1 w-44 bg-card border border-border rounded-xl shadow-2xl p-1 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-border/60 text-xs text-left"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="p-1 space-y-0.5">
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      openPrintModal(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Printer className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                    <span>Print / PDF</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleShareRowWhatsApp(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 font-medium"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleShareRowEmail(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Mail className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                    <span>Email</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleCopyRowSummary(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                    <span>Copy Details</span>
+                                  </button>
+                                </div>
+
+                                {!isCancelled && (
+                                  <div className="p-1">
+                                    <button
+                                      onClick={() => {
+                                        setOpenMenuTxnId(null);
+                                        handleCancel(txn);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 font-medium"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Cancel Invoice</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>

@@ -47,6 +47,7 @@ interface ItemState {
   saveItem: (data: ItemInput) => Promise<boolean>;
   archiveItem: (id: number) => Promise<boolean>;
   adjustStock: (data: StockAdjustmentInput) => Promise<boolean>;
+  getItemHistory: (itemId: number, itemName?: string) => Promise<any[]>;
 }
 
 export const useItemStore = create<ItemState>((set, get) => ({
@@ -270,6 +271,16 @@ export const useItemStore = create<ItemState>((set, get) => ({
       console.error('[ItemStore] adjustStock error:', err);
       set({ error: err.message || 'Error adjusting stock', isLoading: false });
       return false;
+    }
+  },
+
+  getItemHistory: async (itemId, itemName) => {
+    try {
+      const history = await window.api.getItemHistory(itemId, itemName);
+      return history || [];
+    } catch (err: any) {
+      console.error('[ItemStore] getItemHistory error:', err);
+      return [];
     }
   },
 }));

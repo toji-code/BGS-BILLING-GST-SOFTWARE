@@ -147,6 +147,7 @@ export interface ElectronAPI {
   listCategories: () => Promise<ItemCategory[]>;
   createCategory: (name: string, description?: string) => Promise<{ success: boolean; category?: ItemCategory; error?: string }>;
   getItemStats: () => Promise<InventorySummaryStats>;
+  getItemHistory: (itemId: number, itemName?: string) => Promise<any[]>;
   getPartyRate: (partyId: number, itemId: number) => Promise<{ success: boolean; customRate?: number | null; error?: string }>;
   setPartyRate: (partyId: number, itemId: number, customRate: number) => Promise<{ success: boolean; error?: string }>;
   listPartyRates: (partyId: number) => Promise<{ success: boolean; rates?: any[]; error?: string }>;

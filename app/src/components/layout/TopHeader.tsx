@@ -98,7 +98,7 @@ export const TopHeader: React.FC = () => {
   };
 
   return (
-    <header className="h-14 border-b border-[#0A1D34] bg-[#0F294A] px-4 flex items-center justify-between gap-4 select-none z-30 shadow-md">
+    <header className="h-14 border-b border-slate-800/80 bg-gradient-to-r from-[#0B132B] to-[#050816] px-4 flex items-center justify-between gap-4 select-none z-30 shadow-md">
       {/* Left: Company Switcher Dropdown */}
       <div className="relative">
         <button
@@ -172,7 +172,7 @@ export const TopHeader: React.FC = () => {
                 className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-foreground hover:bg-secondary transition-colors"
               >
                 <Plus className="w-4 h-4 text-primary" />
-                <span className="font-medium">+ Create New Company</span>
+                <span className="font-medium">Create New Company</span>
               </button>
 
               <button

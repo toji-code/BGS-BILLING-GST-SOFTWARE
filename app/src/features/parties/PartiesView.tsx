@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { usePartyStore } from '../../store/party.store';
 import { Party } from '../../types/party';
 import { PartyStatementItem } from '../../types/reports';
@@ -31,6 +31,8 @@ export const PartiesView: React.FC = () => {
     groups,
     filter,
     setFilter,
+    balanceFilter,
+    setBalanceFilter,
     loadParties,
     loadStats,
     loadGroups,
@@ -43,6 +45,18 @@ export const PartiesView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'profile' | 'transactions'>('transactions');
   const [partyTransactions, setPartyTransactions] = useState<PartyStatementItem[]>([]);
   const [isLoadingTxns, setIsLoadingTxns] = useState(false);
+
+  const filteredAndSortedParties = useMemo(() => {
+    let list = [...parties];
+    if (balanceFilter === 'receivable') {
+      list = list.filter((p) => (p.amount || 0) > 0);
+      list.sort((a, b) => (b.amount || 0) - (a.amount || 0));
+    } else if (balanceFilter === 'payable') {
+      list = list.filter((p) => (p.amount || 0) < 0);
+      list.sort((a, b) => Math.abs(b.amount || 0) - Math.abs(a.amount || 0));
+    }
+    return list;
+  }, [parties, balanceFilter]);
 
   useEffect(() => {
     loadParties();
@@ -179,20 +193,43 @@ export const PartiesView: React.FC = () => {
             </div>
           </div>
 
+          {/* Active Balance Filter Pill (Point 23) */}
+          {balanceFilter !== 'all' && (
+            <div className="flex items-center justify-between px-3 py-1.5 bg-blue-500/10 border-b border-blue-500/20 text-xs shrink-0">
+              <span className="font-semibold text-blue-500 text-[11px]">
+                {balanceFilter === 'receivable' ? 'Receivables Only (Amount > 0)' : 'Payables Only (Amount < 0)'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setBalanceFilter('all')}
+                className="text-slate-400 hover:text-white text-[10px] px-1.5 py-0.5 rounded bg-slate-800 transition-colors"
+                title="Reset balance filter"
+              >
+                Clear ✕
+              </button>
+            </div>
+          )}
+
           {/* Parties Scroll List */}
           <div className="flex-1 overflow-y-auto divide-y divide-border/50">
-            {isLoading && parties.length === 0 ? (
+            {isLoading && filteredAndSortedParties.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">Loading parties...</div>
-            ) : parties.length === 0 ? (
+            ) : filteredAndSortedParties.length === 0 ? (
               <div className="p-8 text-center space-y-3">
                 <Users className="w-8 h-8 text-muted-foreground/40 mx-auto" />
                 <p className="text-xs text-muted-foreground">No parties found</p>
-                <Button size="sm" variant="outline" onClick={openCreateModal}>
-                  + Add First Party
-                </Button>
+                {balanceFilter !== 'all' ? (
+                  <Button size="sm" variant="outline" onClick={() => setBalanceFilter('all')}>
+                    Clear Filter
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={openCreateModal}>
+                    + Add First Party
+                  </Button>
+                )}
               </div>
             ) : (
-              parties.map((party) => {
+              filteredAndSortedParties.map((party) => {
                 const isSelected = selectedParty?.name_id === party.name_id;
                 const isReceivable = party.amount > 0;
                 const isPayable = party.amount < 0;

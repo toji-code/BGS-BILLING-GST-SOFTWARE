@@ -354,4 +354,38 @@ export class ItemRepository {
       servicesCount,
     };
   }
+
+  public getItemTransactionHistory(itemId: number, itemName?: string): any[] {
+    const conn = this.getConn();
+    const safeName = (itemName || '').trim();
+    const rows = conn.prepare(`
+      SELECT 
+        li.lineitem_id,
+        li.lineitem_txn_id,
+        li.item_id,
+        li.item_name,
+        li.quantity,
+        li.priceperunit,
+        li.total_amount,
+        li.lineitem_tax_amount,
+        li.lineitem_discount_amount,
+        t.txn_id,
+        t.txn_type,
+        t.txn_ref_number_char,
+        t.txn_date,
+        t.txn_status,
+        COALESCE(t.txn_date_created, t.txn_date) AS created_at,
+        n.name_id AS party_id,
+        COALESCE(n.full_name, 'Cash Party') AS party_name,
+        COALESCE(n.phone_number, '') AS party_phone
+      FROM kb_lineitems li
+      JOIN kb_transactions t ON li.lineitem_txn_id = t.txn_id
+      LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+      WHERE (li.item_id = ? OR (li.item_name = ? AND ? != ''))
+        AND t.txn_status != 4
+      ORDER BY t.txn_date DESC, t.txn_id DESC
+    `).all(itemId, safeName, safeName);
+
+    return rows;
+  }
 }
