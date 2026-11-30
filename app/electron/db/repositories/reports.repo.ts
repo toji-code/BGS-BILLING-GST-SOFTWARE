@@ -1466,7 +1466,7 @@ export class ReportsRepository {
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
       WHERE t.txn_type = 1 AND t.txn_status != 4
         AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-      GROUP BY l.item_id, item_name
+      GROUP BY 1, 2
       ORDER BY revenue DESC
     `).all(sDate, eDate) as any[];
 
@@ -1513,7 +1513,7 @@ export class ReportsRepository {
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
       WHERE t.txn_type = 1 AND t.txn_status != 4
         AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-      GROUP BY l.item_id, itemName
+      GROUP BY 1, 2, 3
       ORDER BY revenue DESC
       LIMIT 10
     `).all(sDate, eDate) as any[];
@@ -1540,7 +1540,7 @@ export class ReportsRepository {
       LEFT JOIN kb_items i ON l.item_id = i.item_id
       WHERE t.txn_type = 1 AND t.txn_status != 4
         AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-      GROUP BY l.item_id, itemName
+      GROUP BY 1, 2
       HAVING revenue > 0
       ORDER BY profit DESC
       LIMIT 10
@@ -1562,7 +1562,7 @@ export class ReportsRepository {
         i.item_name as itemName,
         COALESCE(c.category_name, 'General') as categoryName,
         i.item_stock_quantity as currentStock,
-        (i.item_stock_quantity * i.item_purchase_unit_price) as stockValue,
+        (i.item_stock_quantity * COALESCE(i.item_purchase_unit_price, 0)) as stockValue,
         COALESCE(s.sold_qty, 0) as qtySoldInPeriod
       FROM kb_items i
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
@@ -1591,17 +1591,17 @@ export class ReportsRepository {
     // 8. Top 10 Customers
     const topCustomerRows = conn.prepare(`
       SELECT 
-        p.party_id as partyId,
-        p.party_name as partyName,
-        COALESCE(p.party_phone_number, '') as phone,
+        n.name_id as partyId,
+        n.full_name as partyName,
+        COALESCE(n.phone_number, '') as phone,
         COALESCE(SUM(t.txn_cash_amount + t.txn_balance_amount), 0.0) as totalSales,
         COUNT(t.txn_id) as invoiceCount,
-        p.party_balance_amount as receivableBalance
-      FROM kb_parties p
-      JOIN kb_transactions t ON p.party_id = t.party_id
+        COALESCE(n.amount, 0.0) as receivableBalance
+      FROM kb_names n
+      JOIN kb_transactions t ON n.name_id = t.txn_name_id
       WHERE t.txn_type = 1 AND t.txn_status != 4
         AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-      GROUP BY p.party_id
+      GROUP BY n.name_id
       ORDER BY totalSales DESC
       LIMIT 10
     `).all(sDate, eDate) as any[];
@@ -1618,24 +1618,24 @@ export class ReportsRepository {
     // 9. Inactive Customers (Customers with zero sales in period)
     const inactiveRows = conn.prepare(`
       SELECT 
-        p.party_id as partyId,
-        p.party_name as partyName,
-        COALESCE(p.party_phone_number, '') as phone,
+        n.name_id as partyId,
+        n.full_name as partyName,
+        COALESCE(n.phone_number, '') as phone,
         COALESCE(MAX(t.txn_date), 'No Sales') as lastTxnDate,
-        p.party_balance_amount as receivableBalance
-      FROM kb_parties p
-      LEFT JOIN kb_transactions t ON p.party_id = t.party_id AND t.txn_type = 1 AND t.txn_status != 4
-      WHERE p.party_is_active = 1
-        AND p.party_type IN ('CUSTOMER', 'BOTH')
-        AND p.party_id NOT IN (
-          SELECT DISTINCT t2.party_id 
+        COALESCE(n.amount, 0.0) as receivableBalance
+      FROM kb_names n
+      LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id AND t.txn_type = 1 AND t.txn_status != 4
+      WHERE n.name_is_active = 1
+        AND n.name_type IN (1, 3)
+        AND n.name_id NOT IN (
+          SELECT DISTINCT t2.txn_name_id 
           FROM kb_transactions t2 
           WHERE t2.txn_type = 1 AND t2.txn_status != 4 
             AND SUBSTR(t2.txn_date, 1, 10) >= ? AND SUBSTR(t2.txn_date, 1, 10) <= ?
-            AND t2.party_id IS NOT NULL
+            AND t2.txn_name_id IS NOT NULL
         )
-      GROUP BY p.party_id
-      ORDER BY receivableBalance DESC, p.party_name ASC
+      GROUP BY n.name_id
+      ORDER BY receivableBalance DESC, n.full_name ASC
       LIMIT 10
     `).all(sDate, eDate) as any[];
 
@@ -1650,16 +1650,16 @@ export class ReportsRepository {
     // 10. Receivables by Customer
     const recRows = conn.prepare(`
       SELECT 
-        p.party_id as partyId,
-        p.party_name as partyName,
-        COALESCE(p.party_phone_number, '') as phone,
-        p.party_balance_amount as receivableBalance,
+        n.name_id as partyId,
+        n.full_name as partyName,
+        COALESCE(n.phone_number, '') as phone,
+        COALESCE(n.amount, 0.0) as receivableBalance,
         COUNT(CASE WHEN t.txn_type = 1 AND t.txn_status IN (1, 2) THEN 1 END) as pendingInvoicesCount
-      FROM kb_parties p
-      LEFT JOIN kb_transactions t ON p.party_id = t.party_id
-      WHERE p.party_is_active = 1 AND p.party_balance_amount > 0
-      GROUP BY p.party_id
-      ORDER BY p.party_balance_amount DESC
+      FROM kb_names n
+      LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id
+      WHERE n.name_is_active = 1 AND n.amount > 0 AND n.name_type IN (1, 3)
+      GROUP BY n.name_id
+      ORDER BY n.amount DESC
       LIMIT 10
     `).all() as any[];
 

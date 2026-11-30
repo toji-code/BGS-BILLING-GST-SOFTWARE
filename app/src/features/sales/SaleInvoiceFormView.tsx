@@ -979,8 +979,8 @@ Thank you for your business!`;
                         (selectedPartyObj.amount || 0) < 0
                           ? 'text-rose-600 font-bold flex items-center gap-0.5'
                           : (selectedPartyObj.amount || 0) > 0
-                          ? 'text-emerald-600 font-bold flex items-center gap-0.5'
-                          : 'text-slate-500 font-bold'
+                            ? 'text-emerald-600 font-bold flex items-center gap-0.5'
+                            : 'text-slate-500 font-bold'
                       }
                     >
                       {(selectedPartyObj.amount || 0) > 0 && <ArrowDownLeft className="w-3 h-3 text-emerald-600 inline" />}
@@ -1034,7 +1034,7 @@ Thank you for your business!`;
                 onClick={(e) => {
                   const input = e.currentTarget.querySelector('input');
                   if (input && 'showPicker' in input) {
-                    try { (input as any).showPicker(); } catch {}
+                    try { (input as any).showPicker(); } catch { }
                   }
                 }}
                 className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
@@ -1071,7 +1071,7 @@ Thank you for your business!`;
                 onClick={(e) => {
                   const input = e.currentTarget.querySelector('input');
                   if (input && 'showPicker' in input) {
-                    try { (input as any).showPicker(); } catch {}
+                    try { (input as any).showPicker(); } catch { }
                   }
                 }}
                 className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
@@ -1793,23 +1793,23 @@ Thank you for your business!`;
                 txn_notes: activeDraft.notes,
                 txn_terms: activeDraft.terms,
                 party_balance: selectedPartyObj?.amount || 0,
-                line_items: activeDraft.lineItems.filter((l) => l.item_name).map((li, idx) => {
+                line_items: activeDraft.lineItems.map((li: any, idx: number) => {
                   const computed = calculationResult.lines[idx];
                   return {
                     lineitem_id: idx + 1,
-                    item_name: li.item_name,
-                    quantity: li.quantity,
-                    priceperunit: li.priceperunit,
-                    lineitem_tax_rate: li.tax_rate,
-                    tax_rate: li.tax_rate,
+                    item_name: li.item_name || 'Item',
+                    quantity: li.quantity || 1,
+                    priceperunit: li.priceperunit || 0,
+                    lineitem_tax_rate: li.tax_rate || 0,
+                    tax_rate: li.tax_rate || 0,
                     lineitem_tax_amount: computed?.taxAmount || 0,
                     lineitem_taxable_amount: computed?.taxableAmount || 0,
                     lineitem_cgst_amount: computed?.cgst || 0,
                     lineitem_sgst_amount: computed?.sgst || 0,
                     lineitem_igst_amount: computed?.igst || 0,
                     total_amount: computed?.lineTotal || 0,
-                    unit_name: li.unit_name,
-                    hsn_sac_code: li.hsn_sac_code,
+                    unit_name: li.unit_name || 'NONE',
+                    hsn_sac_code: li.hsn_sac_code || '',
                   };
                 }),
               };
