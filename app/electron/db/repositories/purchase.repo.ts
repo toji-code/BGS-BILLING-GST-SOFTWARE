@@ -488,6 +488,243 @@ export class PurchaseRepository {
     return this.convertPurchaseOrderToBill(poTxnId);
   }
 
+  private reverseAccountingAndInventoryEffects(txn: PurchaseTransaction): void {
+    const conn = this.getConn();
+    const storeId = txn.store_id || 1;
+
+    if (txn.txn_type === TXN_TYPE_PURCHASE_BILL) {
+      for (const li of txn.line_items) {
+        if (!li.item_id) continue;
+
+        conn
+          .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?')
+          .run(li.quantity, li.item_id);
+
+        conn
+          .prepare('UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?')
+          .run(li.quantity, storeId, li.item_id);
+
+        conn
+          .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
+          .run(li.item_id);
+
+        if (li.batch_number && li.batch_number.trim()) {
+          conn
+            .prepare(
+              'UPDATE kb_item_batches SET available_qty = MAX(0, available_qty - ?) WHERE item_id = ? AND store_id = ? AND batch_number = ?'
+            )
+            .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
+        }
+
+        if (li.serial_numbers && li.serial_numbers.length > 0) {
+          for (const s of li.serial_numbers) {
+            conn
+              .prepare('DELETE FROM kb_serial_details WHERE serial_number = ? AND item_id = ?')
+              .run(s.trim(), li.item_id);
+          }
+        }
+      }
+
+      if (txn.txn_name_id && txn.txn_balance_amount > 0) {
+        conn
+          .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
+          .run(txn.txn_balance_amount, txn.txn_name_id);
+      }
+    } else if (txn.txn_type === TXN_TYPE_PURCHASE_RETURN) {
+      for (const li of txn.line_items) {
+        if (!li.item_id) continue;
+
+        conn
+          .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?')
+          .run(li.quantity, li.item_id);
+
+        conn
+          .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE store_id = ? AND item_id = ?')
+          .run(li.quantity, storeId, li.item_id);
+
+        conn
+          .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
+          .run(li.item_id);
+
+        if (li.batch_number && li.batch_number.trim()) {
+          conn
+            .prepare(
+              'UPDATE kb_item_batches SET available_qty = available_qty + ? WHERE item_id = ? AND store_id = ? AND batch_number = ?'
+            )
+            .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
+        }
+      }
+
+      if (txn.txn_name_id && txn.txn_total_amount > 0) {
+        conn
+          .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
+          .run(txn.txn_total_amount, txn.txn_name_id);
+      }
+    }
+  }
+
+  public updatePurchaseTransaction(txnId: number, rawInput: CreatePurchaseTransactionInput): PurchaseTransaction {
+    const input = CreatePurchaseTransactionSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const existing = this.getPurchaseTransactionById(txnId);
+      if (!existing) {
+        throw new Error(`Purchase transaction #${txnId} not found.`);
+      }
+      if (existing.txn_status === TXN_STATUS_CANCELLED) {
+        throw new Error('Cancelled purchase bills cannot be edited.');
+      }
+
+      if (existing.txn_type === TXN_TYPE_PURCHASE_BILL && input.txn_name_id) {
+        const billNumToCheck = (input.supplier_invoice_number || '').trim();
+        if (billNumToCheck) {
+          const dup = conn
+            .prepare(`
+              SELECT txn_id FROM kb_transactions
+              WHERE txn_type = ? AND txn_name_id = ? AND txn_status != 4 AND txn_id != ?
+                AND (supplier_invoice_number = ? OR txn_ref_number_char = ?)
+              LIMIT 1
+            `)
+            .get(existing.txn_type, input.txn_name_id, txnId, billNumToCheck, billNumToCheck);
+          if (dup) {
+            throw new Error(`Duplicate Bill Number: Supplier already has a Purchase Bill with number "${billNumToCheck}".`);
+          }
+        }
+      }
+
+      this.reverseAccountingAndInventoryEffects(existing);
+
+      const companyState = this.getCompanyState();
+      const placeOfSupply = input.txn_place_of_supply || input.supplier_state || companyState;
+      const isInterState =
+        companyState.substring(0, 2).toUpperCase() !== placeOfSupply.substring(0, 2).toUpperCase();
+
+      const calcLines = input.line_items.map((li) => ({
+        quantity: li.quantity,
+        pricePerUnit: li.priceperunit,
+        discountPercent: li.discount_percent,
+        discountAmount: li.discount_amount,
+        taxRatePercent: li.tax_rate || 0,
+        taxType: li.lineitem_tax_type || 1,
+        cessPercent: li.cess_percent,
+        cessPerUnit: li.cess_per_unit,
+        isInterState,
+      }));
+
+      const calc = calculateInvoice({
+        lineItems: calcLines,
+        additionalCharges: input.additional_charges,
+        billDiscountPercent: input.bill_discount_percent,
+        billDiscountAmount: input.bill_discount_amount,
+        autoRoundOff: input.auto_round_off !== false,
+        amountReceived: input.amount_paid,
+        isInterState,
+      });
+
+      const refNumber = (input.txn_ref_number_char || '').trim() || existing.txn_ref_number_char;
+
+      conn
+        .prepare(`
+          UPDATE kb_transactions SET
+            txn_name_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
+            txn_date = ?, txn_due_date = ?, txn_discount_percent = ?, txn_discount_amount = ?,
+            txn_tax_amount = ?, txn_cgst_amount = ?, txn_sgst_amount = ?, txn_igst_amount = ?,
+            txn_cess_amount = ?, txn_ref_number_char = ?, txn_status = ?, txn_reverse_charge = ?,
+            txn_itc_applicable = ?, supplier_invoice_number = ?, supplier_invoice_date = ?,
+            store_id = ?, txn_place_of_supply = ?, txn_round_off_amount = ?, txn_payment_type_id = ?,
+            txn_additional_charges_json = ?, txn_notes = ?, txn_terms = ?,
+            txn_date_modified = CURRENT_TIMESTAMP
+          WHERE txn_id = ?
+        `)
+        .run(
+          input.txn_name_id || null,
+          calc.amountReceived,
+          calc.balanceDue,
+          calc.finalTotal,
+          input.txn_date,
+          input.txn_due_date || input.txn_date,
+          input.bill_discount_percent || 0,
+          calc.billDiscountAmount || 0,
+          calc.totalTax,
+          calc.totalCgst,
+          calc.totalSgst,
+          calc.totalIgst,
+          calc.totalCess,
+          refNumber,
+          calc.paymentStatus,
+          input.txn_reverse_charge || 0,
+          input.txn_itc_applicable !== undefined ? input.txn_itc_applicable : 1,
+          input.supplier_invoice_number || '',
+          input.supplier_invoice_date || '',
+          input.store_id || 1,
+          placeOfSupply,
+          calc.roundOffAmount,
+          input.txn_payment_type_id || 1,
+          JSON.stringify(calc.additionalCharges),
+          input.txn_notes || '',
+          input.txn_terms || '',
+          txnId
+        );
+
+      conn.prepare('DELETE FROM kb_lineitems WHERE lineitem_txn_id = ?').run(txnId);
+
+      const insertLineStmt = conn.prepare(`
+        INSERT INTO kb_lineitems (
+          lineitem_txn_id, item_id, item_name, quantity, priceperunit,
+          lineitem_discount_percent, lineitem_discount_amount, total_amount, lineitem_unit_id,
+          lineitem_tax_id, lineitem_tax_type, lineitem_tax_amount,
+          lineitem_taxable_amount, lineitem_cgst_amount, lineitem_sgst_amount,
+          lineitem_igst_amount, lineitem_cess_percent, lineitem_cess_amount,
+          lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
+          lineitem_batch_number, lineitem_serial_number
+        ) VALUES (
+          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?,
+          ?, ?, ?,
+          ?, ?, ?,
+          ?, ?, ?,
+          ?, ?,
+          ?, ?
+        )
+      `);
+
+      for (let i = 0; i < input.line_items.length; i++) {
+        const itemInput = input.line_items[i];
+        const lineCalc = calc.lines[i];
+        const serialsJson = JSON.stringify(itemInput.serial_numbers || []);
+        insertLineStmt.run(
+          txnId,
+          itemInput.item_id || null,
+          itemInput.item_name,
+          itemInput.quantity,
+          itemInput.priceperunit,
+          itemInput.discount_percent || 0,
+          lineCalc.discountAmount,
+          lineCalc.lineTotal,
+          itemInput.lineitem_unit_id || 1,
+          itemInput.lineitem_tax_id || 1,
+          itemInput.lineitem_tax_type || 1,
+          lineCalc.taxAmount,
+          lineCalc.taxableAmount,
+          lineCalc.cgst,
+          lineCalc.sgst,
+          lineCalc.igst,
+          itemInput.cess_percent || 0,
+          lineCalc.cessAmount,
+          itemInput.hsn_sac_code || '',
+          itemInput.conversion_rate || 1.0,
+          itemInput.batch_number || '',
+          serialsJson
+        );
+      }
+
+      this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId);
+
+      return this.getPurchaseTransactionById(txnId)!;
+    });
+  }
+
   public cancelPurchaseTransaction(txnId: number): boolean {
     const conn = this.getConn();
     return conn.transaction(() => {
@@ -496,94 +733,7 @@ export class PurchaseRepository {
         return false;
       }
 
-      const storeId = txn.store_id || 1;
-
-      // 1. Rollback inventory and batches/serials
-      if (txn.txn_type === TXN_TYPE_PURCHASE_BILL) {
-        // Purchase bill added stock -> cancelling deducts stock back
-        for (const li of txn.line_items) {
-          if (!li.item_id) continue;
-
-          conn
-            .prepare(
-              'UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?'
-            )
-            .run(li.quantity, li.item_id);
-
-          conn
-            .prepare(
-              'UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?'
-            )
-            .run(li.quantity, storeId, li.item_id);
-
-          conn
-            .prepare(
-              'UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?'
-            )
-            .run(li.item_id);
-
-          if (li.batch_number && li.batch_number.trim()) {
-            conn
-              .prepare(
-                'UPDATE kb_item_batches SET available_qty = MAX(0, available_qty - ?) WHERE item_id = ? AND store_id = ? AND batch_number = ?'
-              )
-              .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
-          }
-
-          if (li.serial_numbers && li.serial_numbers.length > 0) {
-            for (const s of li.serial_numbers) {
-              conn
-                .prepare('DELETE FROM kb_serial_details WHERE serial_number = ? AND item_id = ?')
-                .run(s.trim(), li.item_id);
-            }
-          }
-        }
-
-        // Supplier ledger rollback: Increase balance back by balanceDue
-        if (txn.txn_name_id && txn.txn_balance_amount > 0) {
-          conn
-            .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
-            .run(txn.txn_balance_amount, txn.txn_name_id);
-        }
-      } else if (txn.txn_type === TXN_TYPE_PURCHASE_RETURN) {
-        // Purchase return deducted stock -> cancelling restores stock
-        for (const li of txn.line_items) {
-          if (!li.item_id) continue;
-
-          conn
-            .prepare(
-              'UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?'
-            )
-            .run(li.quantity, li.item_id);
-
-          conn
-            .prepare(
-              'UPDATE store_stock SET quantity = quantity + ? WHERE store_id = ? AND item_id = ?'
-            )
-            .run(li.quantity, storeId, li.item_id);
-
-          conn
-            .prepare(
-              'UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?'
-            )
-            .run(li.item_id);
-
-          if (li.batch_number && li.batch_number.trim()) {
-            conn
-              .prepare(
-                'UPDATE kb_item_batches SET available_qty = available_qty + ? WHERE item_id = ? AND store_id = ? AND batch_number = ?'
-              )
-              .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
-          }
-        }
-
-        // Supplier ledger rollback: Decrease balance back by total
-        if (txn.txn_name_id && txn.txn_total_amount > 0) {
-          conn
-            .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
-            .run(txn.txn_total_amount, txn.txn_name_id);
-        }
-      }
+      this.reverseAccountingAndInventoryEffects(txn);
 
       // Mark transaction as Cancelled
       conn

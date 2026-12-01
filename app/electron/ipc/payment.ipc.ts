@@ -38,6 +38,16 @@ export function registerPaymentIPC(): void {
     }
   });
 
+  ipcMain.handle('payment:update', async (_event, txnId: number, input: CreatePaymentInput) => {
+    try {
+      const transaction = paymentRepo.updatePayment(txnId, input);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] payment:update error:', err);
+      return { success: false, error: err.message || 'Failed to update payment' };
+    }
+  });
+
   ipcMain.handle('payment:delete', async (_event, txnId: number) => {
     try {
       const ok = paymentRepo.deletePayment(txnId);
@@ -65,6 +75,16 @@ export function registerPaymentIPC(): void {
     } catch (err: any) {
       console.error('[IPC] payment:record-expense error:', err);
       return { success: false, error: err.message || 'Failed to record expense' };
+    }
+  });
+
+  ipcMain.handle('payment:update-expense', async (_event, txnId: number, input: CreateExpenseInput) => {
+    try {
+      const expense = paymentRepo.updateExpense(txnId, input);
+      return { success: true, expense };
+    } catch (err: any) {
+      console.error('[IPC] payment:update-expense error:', err);
+      return { success: false, error: err.message || 'Failed to update expense' };
     }
   });
 

@@ -34,8 +34,10 @@ interface PaymentState {
     allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
   ) => Promise<{ success: boolean; error?: string }>;
   recordPayment: (data: CreatePaymentInput) => Promise<boolean>;
+  updatePayment: (txnId: number, data: CreatePaymentInput) => Promise<boolean>;
   deletePayment: (txnId: number) => Promise<boolean>;
   recordExpense: (data: CreateExpenseInput) => Promise<boolean>;
+  updateExpense: (txnId: number, data: CreateExpenseInput) => Promise<boolean>;
   createExpenseCategory: (name: string, description?: string) => Promise<boolean>;
 }
 
@@ -148,6 +150,26 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
     }
   },
 
+  updatePayment: async (txnId: number, data: CreatePaymentInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.updatePayment(txnId, data);
+      if (res.success) {
+        await get().loadPayments();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
+        set({ isPaymentModalOpen: false, loading: false });
+        return true;
+      }
+      set({ error: res.error, loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
   deletePayment: async (txnId: number) => {
     set({ loading: true, error: null });
     try {
@@ -172,6 +194,26 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await window.api.recordExpense(data);
+      if (res.success) {
+        await get().loadExpenses();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
+        set({ isExpenseModalOpen: false, loading: false });
+        return true;
+      }
+      set({ error: res.error, loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  updateExpense: async (txnId: number, data: CreateExpenseInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.updateExpense(txnId, data);
       if (res.success) {
         await get().loadExpenses();
         if (typeof window !== 'undefined') {

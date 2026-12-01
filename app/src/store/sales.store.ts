@@ -20,6 +20,7 @@ interface SalesState {
   paymentTypes: { payment_type_id: number; payment_type_name: string }[];
   isEditorOpen: boolean;
   editorDocType: number;
+  editingTransaction: SalesTransaction | null;
   isPrintModalOpen: boolean;
   printingTransaction: SalesTransaction | null;
   isLoading: boolean;
@@ -32,10 +33,12 @@ interface SalesState {
   setFilter: (newFilter: Partial<SalesFilter>) => void;
   setActiveDocType: (docType: number) => void;
   openCreateEditor: (docType?: number) => void;
+  openEditEditor: (txn: SalesTransaction) => Promise<void>;
   closeEditor: () => void;
   openPrintModal: (txn: SalesTransaction) => void;
   closePrintModal: () => void;
   createTransaction: (data: CreateSalesTransactionInput) => Promise<SalesTransaction | null>;
+  updateTransaction: (txnId: number, data: CreateSalesTransactionInput) => Promise<SalesTransaction | null>;
   convertTransaction: (sourceId: number, targetType: number) => Promise<SalesTransaction | null>;
   cancelTransaction: (id: number) => Promise<boolean>;
 }
@@ -49,6 +52,7 @@ export const useSalesStore = create<SalesState>((set, get) => ({
   paymentTypes: [],
   isEditorOpen: false,
   editorDocType: TXN_TYPE_SALE_INVOICE,
+  editingTransaction: null,
   isPrintModalOpen: false,
   printingTransaction: null,
   isLoading: false,
@@ -110,11 +114,20 @@ export const useSalesStore = create<SalesState>((set, get) => ({
 
   openCreateEditor: (docType) => {
     const targetType = docType || get().activeDocType || TXN_TYPE_SALE_INVOICE;
-    set({ isEditorOpen: true, editorDocType: targetType, error: null });
+    set({ isEditorOpen: true, editorDocType: targetType, editingTransaction: null, error: null });
+  },
+
+  openEditEditor: async (txn) => {
+    let full = txn;
+    if (!txn.line_items || txn.line_items.length === 0) {
+      const loaded = await window.api.getSalesTransaction(txn.txn_id);
+      if (loaded) full = loaded;
+    }
+    set({ isEditorOpen: true, editorDocType: full.txn_type, editingTransaction: full, error: null });
   },
 
   closeEditor: () => {
-    set({ isEditorOpen: false, error: null });
+    set({ isEditorOpen: false, editingTransaction: null, error: null });
   },
 
   openPrintModal: async (txn) => {
@@ -140,7 +153,7 @@ export const useSalesStore = create<SalesState>((set, get) => ({
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('bgs:data-changed'));
         }
-        set({ isEditorOpen: false, isLoading: false });
+        set({ isEditorOpen: false, editingTransaction: null, isLoading: false });
         return res.transaction;
       } else {
         set({ error: res.error || 'Failed to save transaction', isLoading: false });
@@ -149,6 +162,29 @@ export const useSalesStore = create<SalesState>((set, get) => ({
     } catch (err: any) {
       console.error('[SalesStore] createTransaction error:', err);
       set({ error: err.message || 'Error creating transaction', isLoading: false });
+      return null;
+    }
+  },
+
+  updateTransaction: async (txnId, data) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await window.api.updateSalesTransaction(txnId, data);
+      if (res.success && res.transaction) {
+        await get().loadTransactions();
+        await get().loadStats();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
+        set({ isEditorOpen: false, editingTransaction: null, isLoading: false });
+        return res.transaction;
+      } else {
+        set({ error: res.error || 'Failed to update transaction', isLoading: false });
+        return null;
+      }
+    } catch (err: any) {
+      console.error('[SalesStore] updateTransaction error:', err);
+      set({ error: err.message || 'Error updating transaction', isLoading: false });
       return null;
     }
   },

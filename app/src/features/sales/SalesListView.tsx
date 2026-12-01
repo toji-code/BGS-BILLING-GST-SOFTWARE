@@ -72,6 +72,7 @@ export const SalesListView: React.FC = () => {
     setActiveDocType,
     setFilter,
     openCreateEditor,
+    openEditEditor,
     closeEditor,
     openPrintModal,
     closePrintModal,
@@ -468,7 +469,14 @@ export const SalesListView: React.FC = () => {
                   const isCancelled = txn.txn_status === TXN_STATUS_CANCELLED;
 
                   return (
-                    <tr key={txn.txn_id} className="hover:bg-secondary/30 transition-colors">
+                    <tr
+                      key={txn.txn_id}
+                      onClick={() => {
+                        if (!isCancelled) openEditEditor(txn);
+                      }}
+                      title={isCancelled ? 'Cancelled bill' : 'Click to open editable bill'}
+                      className={`hover:bg-primary/5 transition-colors ${!isCancelled ? 'cursor-pointer' : ''}`}
+                    >
                       <td className="py-3 px-4 font-mono font-semibold text-foreground">
                         {txn.txn_ref_number_char}
                         {txn.converted_from_ref_number && (
@@ -518,7 +526,7 @@ export const SalesListView: React.FC = () => {
                           </Badge>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5 relative">
                           <button
                             onClick={() => openPrintModal(txn)}

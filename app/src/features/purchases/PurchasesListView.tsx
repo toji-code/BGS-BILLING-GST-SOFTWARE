@@ -68,6 +68,7 @@ export const PurchasesListView: React.FC = () => {
     setActiveDocType,
     setFilter,
     openCreateEditor,
+    openEditEditor,
     closeEditor,
     openPrintModal,
     closePrintModal,
@@ -458,7 +459,16 @@ export const PurchasesListView: React.FC = () => {
                 </tr>
               ) : (
                 sortedAndFilteredTxns.map((txn) => (
-                  <tr key={txn.txn_id} className="hover:bg-muted/20 transition-colors">
+                  <tr
+                    key={txn.txn_id}
+                    onClick={() => {
+                      if (txn.txn_status !== TXN_STATUS_CANCELLED) openEditEditor(txn);
+                    }}
+                    title={txn.txn_status === TXN_STATUS_CANCELLED ? 'Cancelled bill' : 'Click to open editable purchase bill'}
+                    className={`hover:bg-primary/5 transition-colors ${
+                      txn.txn_status !== TXN_STATUS_CANCELLED ? 'cursor-pointer' : ''
+                    }`}
+                  >
                     <td className="py-3 px-4 font-mono font-bold text-foreground">
                       {txn.txn_ref_number_char}
                       {txn.converted_from_ref_number && (
@@ -507,7 +517,7 @@ export const PurchasesListView: React.FC = () => {
                     <td className="py-3 px-4 text-center">
                       {getStatusBadge(txn.txn_status)}
                     </td>
-                    <td className="py-3 px-4 text-right relative">
+                    <td className="py-3 px-4 text-right relative" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {/* Quick Print button */}
                         <button

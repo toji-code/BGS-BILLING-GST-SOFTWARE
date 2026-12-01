@@ -950,21 +950,28 @@ export class ReportsRepository {
           t.txn_status as status
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+        WHERE t.txn_status != 4
         ORDER BY t.txn_date DESC, t.txn_id DESC
-        LIMIT 7
+        LIMIT 25
       `)
       .all() as any[];
 
     const recentTransactions = recentTxns.map((t) => {
       let voucher_name = 'Voucher';
       if (t.txn_type === 1) voucher_name = 'Sale Invoice';
+      else if (t.txn_type === 101) voucher_name = 'POS Sale';
       else if (t.txn_type === 2) voucher_name = 'Purchase Bill';
       else if (t.txn_type === 3) voucher_name = 'Payment In';
       else if (t.txn_type === 4) voucher_name = 'Payment Out';
       else if (t.txn_type === 7) voucher_name = 'Expense';
       else if (t.txn_type === 21) voucher_name = 'Credit Note';
       else if (t.txn_type === 23) voucher_name = 'Debit Note';
+      else if (t.txn_type === 24) voucher_name = 'Sale Order';
       else if (t.txn_type === 25) voucher_name = 'Contra Transfer';
+      else if (t.txn_type === 27) voucher_name = 'Estimate';
+      else if (t.txn_type === 28) voucher_name = 'Purchase Order';
+      else if (t.txn_type === 30) voucher_name = 'Delivery Challan';
+      else if (t.txn_type === 83) voucher_name = 'Proforma Invoice';
 
       return {
         txn_id: t.txn_id,

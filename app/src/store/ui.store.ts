@@ -17,6 +17,7 @@ interface UIState {
   isSearchOpen: boolean;
   isCompanyProfileModalOpen: boolean;
   dbHealth: DatabaseHealth | null;
+  globalEditorTarget: { txnId: number; txnType: number; openedAt: number } | null;
 
   toggleTheme: () => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -27,6 +28,8 @@ interface UIState {
   setAnalyticsMode: (mode: 'sales' | 'purchase') => void;
   setSearchOpen: (open: boolean) => void;
   setCompanyProfileModalOpen: (open: boolean) => void;
+  openEditableTransaction: (txnId: number, txnType: number) => void;
+  closeEditableTransaction: () => void;
   fetchDbHealth: () => Promise<void>;
 }
 
@@ -70,6 +73,7 @@ export const useUIStore = create<UIState>((set) => ({
   isSearchOpen: false,
   isCompanyProfileModalOpen: false,
   dbHealth: null,
+  globalEditorTarget: null,
 
   toggleTheme: () =>
     set((state) => {
@@ -109,6 +113,9 @@ export const useUIStore = create<UIState>((set) => ({
   setAnalyticsMode: (mode: 'sales' | 'purchase') => set({ analyticsMode: mode }),
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
   setCompanyProfileModalOpen: (open: boolean) => set({ isCompanyProfileModalOpen: open }),
+  openEditableTransaction: (txnId: number, txnType: number) =>
+    set({ globalEditorTarget: { txnId, txnType, openedAt: Date.now() } }),
+  closeEditableTransaction: () => set({ globalEditorTarget: null }),
 
   fetchDbHealth: async () => {
     try {

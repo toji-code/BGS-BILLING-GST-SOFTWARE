@@ -4,6 +4,7 @@ import { DateRangePickers } from './CalendarDatePicker';
 import { toLocalYMD } from '../../utils/date';
 
 export type StandardDatePreset =
+  | 'today'
   | 'this_week'
   | 'this_month'
   | 'last_month'
@@ -13,6 +14,7 @@ export type StandardDatePreset =
   | 'custom';
 
 export const PRESET_LABELS: { id: Exclude<StandardDatePreset, 'custom'>; label: string }[] = [
+  { id: 'today', label: 'Today' },
   { id: 'this_week', label: 'This Week' },
   { id: 'this_month', label: 'This Month' },
   { id: 'last_month', label: 'Last Month' },
@@ -30,6 +32,9 @@ export function getPresetDateRange(preset: Exclude<StandardDatePreset, 'custom'>
   const todayStr = toLocalYMD(now);
 
   switch (preset) {
+    case 'today': {
+      return { startDate: todayStr, endDate: todayStr };
+    }
     case 'this_week': {
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
       return { startDate: toLocalYMD(start), endDate: todayStr };
@@ -103,17 +108,17 @@ export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
 }) => {
   return (
     <div className="bg-card border border-border/80 rounded-2xl p-3.5 shadow-sm space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
         {/* Left: Compact Horizontal Search Bar + Optional Category/Filter Control */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="relative w-44 sm:w-52">
+          <div className="relative w-40 xl:w-44">
             <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full bg-secondary/30 border border-border rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full bg-secondary/30 border border-border rounded-xl pl-8 pr-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>
           {extraLeftControls}
@@ -131,7 +136,7 @@ export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
                   const range = getPresetDateRange(preset.id);
                   onPresetChange(preset.id, range.startDate, range.endDate);
                 }}
-                className={`px-2.5 py-1 rounded-lg transition-all whitespace-nowrap ${
+                className={`px-2 py-1 rounded-lg transition-all whitespace-nowrap ${
                   isActive
                     ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'

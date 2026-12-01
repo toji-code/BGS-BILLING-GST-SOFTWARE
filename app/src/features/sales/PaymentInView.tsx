@@ -18,7 +18,6 @@ import { useUIStore } from '../../store/ui.store';
 import { TXN_TYPE_PAYMENT_IN } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
-import { LinkPaymentModal } from '../../components/common/LinkPaymentModal';
 import {
   TransactionFilterBar,
   StandardDatePreset,
@@ -37,6 +36,7 @@ export const PaymentInView: React.FC = () => {
     loadPayments,
     loadUnpaidInvoices,
     recordPayment,
+    updatePayment,
     deletePayment,
   } = usePaymentStore();
 
@@ -69,8 +69,7 @@ export const PaymentInView: React.FC = () => {
   });
   const [manualAllocations, setManualAllocations] = useState<Record<number, number>>({});
   const [billLookupScope, setBillLookupScope] = useState<'SALE' | 'PURCHASE' | 'ALL'>('SALE');
-  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
-  const [linkingTargetPayment, setLinkingTargetPayment] = useState<PaymentTransaction | null>(null);
+  const [editingPaymentId, setEditingPaymentId] = useState<number | null>(null);
 
   useEffect(() => {
     loadPayments();
@@ -161,10 +160,57 @@ export const PaymentInView: React.FC = () => {
     setPaymentForm((prev) => ({ ...prev, total_amount: sum }));
   };
 
+  const openNewPaymentModal = () => {
+    setEditingPaymentId(null);
+    setBillLookupScope('SALE');
+    setPaymentForm({
+      party_id: 0,
+      payment_date: toLocalYMD(new Date()),
+      total_amount: 0,
+      payment_mode: 'CASH',
+      bank_account_id: accounts[0]?.account_id || 1,
+      cheque_number: '',
+      cheque_date: toLocalYMD(new Date()),
+      cheque_bank_name: '',
+      reference_number: '',
+      notes: '',
+      auto_allocate_fifo: true,
+    });
+    setManualAllocations({});
+    setIsModalOpen(true);
+  };
+
+  const openEditPaymentModal = async (r: PaymentTransaction) => {
+    setEditingPaymentId(r.txn_id);
+    setBillLookupScope('SALE');
+    setPaymentForm({
+      party_id: r.party_id || 0,
+      payment_date: (r.txn_date || '').slice(0, 10) || toLocalYMD(new Date()),
+      total_amount: r.total_amount || 0,
+      payment_mode: (r.payment_mode as any) || 'CASH',
+      bank_account_id: r.bank_account_id || 1,
+      cheque_number: r.cheque_number || '',
+      cheque_date: r.cheque_date || toLocalYMD(new Date()),
+      cheque_bank_name: '',
+      reference_number: r.reference_number || '',
+      notes: r.notes || '',
+      auto_allocate_fifo: (r.allocated_invoices || []).length === 0,
+    });
+    const preAlloc: Record<number, number> = {};
+    (r.allocated_invoices || []).forEach((inv) => {
+      preAlloc[inv.invoice_txn_id] = inv.allocated_amount;
+    });
+    setManualAllocations(preAlloc);
+    setIsModalOpen(true);
+    if (r.party_id > 0) {
+      await loadUnpaidInvoices(r.party_id, 'SALE');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!paymentForm.party_id) {
-      alert('Please select a customer.');
+      alert('Please select a party.');
       return;
     }
     if (paymentForm.total_amount <= 0) {
@@ -180,8 +226,8 @@ export const PaymentInView: React.FC = () => {
           .filter(([_, amt]) => amt > 0)
           .map(([invId, amt]) => ({ invoice_txn_id: Number(invId), allocated_amount: amt }));
 
-      const success = await recordPayment({
-        txn_type: TXN_TYPE_PAYMENT_IN,
+      const payload = {
+        txn_type: TXN_TYPE_PAYMENT_IN as 3 | 4,
         party_id: paymentForm.party_id,
         total_amount: Number(paymentForm.total_amount),
         payment_date: paymentForm.payment_date,
@@ -198,23 +244,15 @@ export const PaymentInView: React.FC = () => {
         notes: paymentForm.notes || '',
         auto_allocate_fifo: paymentForm.auto_allocate_fifo,
         allocations,
-      });
+      };
+
+      const success = editingPaymentId
+        ? await updatePayment(editingPaymentId, payload)
+        : await recordPayment(payload);
 
       if (success) {
         setIsModalOpen(false);
-        setPaymentForm({
-          party_id: 0,
-          payment_date: new Date().toISOString().split('T')[0],
-          total_amount: 0,
-          payment_mode: 'CASH',
-          bank_account_id: accounts[0]?.account_id || 1,
-          cheque_number: '',
-          cheque_date: new Date().toISOString().split('T')[0],
-          cheque_bank_name: '',
-          reference_number: '',
-          notes: '',
-          auto_allocate_fifo: true,
-        });
+        setEditingPaymentId(null);
         setManualAllocations({});
         loadPayments();
       }
@@ -277,20 +315,7 @@ export const PaymentInView: React.FC = () => {
           </button>
 
           <button
-            type="button"
-            onClick={() => {
-              setLinkingTargetPayment(null);
-              setIsLinkModalOpen(true);
-            }}
-            className="flex items-center gap-2 py-2.5 px-4 border border-border bg-card hover:bg-secondary text-foreground font-semibold rounded-xl text-xs shadow-sm transition-all"
-            title="Link an existing Payment-In receipt to unpaid bills of that party"
-          >
-            <Link2 className="w-4 h-4 text-primary" />
-            <span>Link Payment</span>
-          </button>
-
-          <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={openNewPaymentModal}
             className="flex items-center gap-2 py-3 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm shadow-md transition-all"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -417,7 +442,12 @@ export const PaymentInView: React.FC = () => {
                 </tr>
               ) : (
                 receipts.map((r) => (
-                  <tr key={r.txn_id} className="hover:bg-secondary/40 transition-colors">
+                  <tr
+                    key={r.txn_id}
+                    onClick={() => openEditPaymentModal(r)}
+                    title="Click to open editable payment receipt"
+                    className="hover:bg-primary/5 cursor-pointer transition-colors"
+                  >
                     <td className="py-2.5 px-3 font-mono text-muted-foreground">{r.txn_date}</td>
                     <td className="py-2.5 px-3 font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       {r.txn_ref_number_char}
@@ -448,28 +478,14 @@ export const PaymentInView: React.FC = () => {
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       ₹ {r.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLinkingTargetPayment(r);
-                            setIsLinkModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-semibold text-[11px] transition-colors"
-                          title="Link Payment to Bills"
-                        >
-                          <Link2 className="w-3 h-3" />
-                          <span>Link Payment</span>
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r.txn_id)}
-                          className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
-                          title="Delete Receipt"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => handleDelete(r.txn_id)}
+                        className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
+                        title="Delete Receipt"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -486,7 +502,7 @@ export const PaymentInView: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <ArrowDownLeft className="w-5 h-5 text-emerald-600" />
-                <span>Record Payment-In</span>
+                <span>{editingPaymentId ? 'Edit Payment-In Receipt' : 'Record Payment-In'}</span>
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -597,41 +613,41 @@ export const PaymentInView: React.FC = () => {
                 </div>
               )}
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold">Amount Received (₹) *</label>
-                  {paymentForm.party_id > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPaymentForm((prev) => ({
-                          ...prev,
-                          auto_allocate_fifo: !prev.auto_allocate_fifo,
-                        }))
-                      }
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                        !paymentForm.auto_allocate_fifo
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-primary/10 text-primary hover:bg-primary/20'
-                      }`}
-                    >
-                      <Link2 className="w-3 h-3" />
-                      <span>{!paymentForm.auto_allocate_fifo ? 'Linking Bills' : 'Link Payment'}</span>
-                    </button>
-                  )}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-7">
+                  <label className="block font-semibold mb-1">Amount Received (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={paymentForm.total_amount || ''}
+                    onChange={(e) =>
+                      setPaymentForm({ ...paymentForm, total_amount: parseFloat(e.target.value) || 0 })
+                    }
+                    required
+                    placeholder="0.00"
+                    className="w-full bg-secondary/40 border border-border rounded-lg p-2.5 text-base font-bold font-mono text-emerald-600 focus:outline-none"
+                  />
                 </div>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={paymentForm.total_amount || ''}
-                  onChange={(e) =>
-                    setPaymentForm({ ...paymentForm, total_amount: parseFloat(e.target.value) || 0 })
-                  }
-                  required
-                  placeholder="0.00"
-                  className="w-full bg-secondary/40 border border-border rounded-lg p-2.5 text-base font-bold font-mono text-emerald-600 focus:outline-none"
-                />
+                <div className="sm:col-span-5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!paymentForm.party_id) {
+                        alert('Please select a party first to view and link their bills.');
+                        return;
+                      }
+                      setPaymentForm((prev) => ({
+                        ...prev,
+                        auto_allocate_fifo: !prev.auto_allocate_fifo,
+                      }));
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                  >
+                    <Link2 className="w-4 h-4" />
+                    <span>{!paymentForm.auto_allocate_fifo ? 'Hide Link Bills' : 'Link Payment'}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Link Payment / Unpaid Bills Allocation */}
@@ -756,27 +772,13 @@ export const PaymentInView: React.FC = () => {
                   disabled={isSubmitting}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                 >
-                  {isSubmitting ? 'Recording...' : 'Record Payment-In'}
+                  {isSubmitting ? 'Saving...' : editingPaymentId ? 'Update Payment-In' : 'Record Payment-In'}
                 </Button>
               </div>
             </form>
           </div>
         </div>
       )}
-
-      {/* Link Existing Payment to Party Bills Modal */}
-      <LinkPaymentModal
-        isOpen={isLinkModalOpen}
-        payment={linkingTargetPayment}
-        availablePayments={receipts}
-        defaultDirection="SALE"
-        accentColor="emerald"
-        onClose={() => {
-          setIsLinkModalOpen(false);
-          setLinkingTargetPayment(null);
-        }}
-        onLinked={() => loadPayments()}
-      />
     </div>
   );
 };

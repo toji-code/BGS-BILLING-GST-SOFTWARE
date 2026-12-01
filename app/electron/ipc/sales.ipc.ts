@@ -15,6 +15,16 @@ export function registerSalesIPC(): void {
     }
   });
 
+  ipcMain.handle('sales:update', async (_, txnId: number, data: CreateSalesTransactionInput) => {
+    try {
+      const transaction = repo.updateSalesTransaction(txnId, data);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] sales:update error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
   ipcMain.handle('sales:list', async (_, filter?: SalesFilter) => {
     try {
       return repo.listSalesTransactions(filter);

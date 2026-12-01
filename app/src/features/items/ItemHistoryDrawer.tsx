@@ -19,11 +19,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Item } from '../../types/item';
-import { SalesTransaction } from '../../types/transaction';
-import { PurchaseTransaction } from '../../types/purchase';
 import { useItemStore } from '../../store/item.store';
-import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
-import { PurchasePrintPreviewModal } from '../purchases/PurchasePrintPreviewModal';
+import { useUIStore } from '../../store/ui.store';
 
 interface ItemHistoryDrawerProps {
   item: Item | null;
@@ -54,56 +51,36 @@ interface ItemTxnRecord {
 
 export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOpen, onClose }) => {
   const { getItemHistory } = useItemStore();
+  const { openEditableTransaction } = useUIStore();
   const [history, setHistory] = useState<ItemTxnRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [filterType, setFilterType] = useState<'ALL' | 'SALES' | 'PURCHASES'>('ALL');
-  const [selectedSaleTxn, setSelectedSaleTxn] = useState<SalesTransaction | null>(null);
-  const [selectedPurchaseTxn, setSelectedPurchaseTxn] = useState<PurchaseTransaction | null>(null);
-  const [isOpeningTxnId, setIsOpeningTxnId] = useState<number | null>(null);
 
-  const handleOpenLinkedBill = async (txn: ItemTxnRecord) => {
-    if (!window.api || !txn.txn_id) return;
-    const isPurchaseType = txn.txn_type === 2 || txn.txn_type === 23 || txn.txn_type === 28;
-    const isSaleType =
-      txn.txn_type === 1 ||
-      txn.txn_type === 21 ||
-      txn.txn_type === 24 ||
-      txn.txn_type === 27 ||
-      txn.txn_type === 30 ||
-      txn.txn_type === 83 ||
-      txn.txn_type === 101;
-    if (!isPurchaseType && !isSaleType) return;
-
-    setIsOpeningTxnId(txn.txn_id);
-    try {
-      if (isPurchaseType) {
-        const full = await window.api.getPurchaseTransaction(txn.txn_id);
-        if (full) setSelectedPurchaseTxn(full);
-      } else {
-        const full = await window.api.getSalesTransaction(txn.txn_id);
-        if (full) setSelectedSaleTxn(full);
-      }
-    } catch (err) {
-      console.error('Failed to open linked transaction:', err);
-    } finally {
-      setIsOpeningTxnId(null);
-    }
+  const handleOpenLinkedBill = (txn: ItemTxnRecord) => {
+    if (!txn.txn_id) return;
+    openEditableTransaction(txn.txn_id, txn.txn_type);
   };
 
   useEffect(() => {
-    if (isOpen && item) {
-      setIsLoading(true);
-      const itemId = item.item_id || item.id || 0;
-      getItemHistory(itemId, item.item_name)
-        .then((data) => {
-          setHistory(data || []);
-        })
-        .finally(() => {
-          setIsLoading(false);
-        });
-    } else {
-      setHistory([]);
-    }
+    const loadHistory = () => {
+      if (isOpen && item) {
+        setIsLoading(true);
+        const itemId = item.item_id || item.id || 0;
+        getItemHistory(itemId, item.item_name)
+          .then((data) => {
+            setHistory(data || []);
+          })
+          .finally(() => {
+            setIsLoading(false);
+          });
+      } else {
+        setHistory([]);
+      }
+    };
+
+    loadHistory();
+    window.addEventListener('bgs:data-changed', loadHistory);
+    return () => window.removeEventListener('bgs:data-changed', loadHistory);
   }, [isOpen, item, getItemHistory]);
 
   const filteredHistory = useMemo(() => {
@@ -252,31 +229,28 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
           <div className="flex items-center gap-1.5 text-xs">
             <button
               onClick={() => setFilterType('ALL')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                filterType === 'ALL'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted'
-              }`}
+              className={`px-3 py-1 rounded-lg font-semibold transition-all ${filterType === 'ALL'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-muted'
+                }`}
             >
               All Movements ({history.length})
             </button>
             <button
               onClick={() => setFilterType('SALES')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                filterType === 'SALES'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted'
-              }`}
+              className={`px-3 py-1 rounded-lg font-semibold transition-all ${filterType === 'SALES'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:bg-muted'
+                }`}
             >
               Sales Outward
             </button>
             <button
               onClick={() => setFilterType('PURCHASES')}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                filterType === 'PURCHASES'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted'
-              }`}
+              className={`px-3 py-1 rounded-lg font-semibold transition-all ${filterType === 'PURCHASES'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:bg-muted'
+                }`}
             >
               Purchases Inward
             </button>
@@ -329,11 +303,6 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
                         {txn.txn_ref_number_char}
                         <ExternalLink className="w-3 h-3 opacity-50 group-hover:opacity-100 text-primary" />
                       </span>
-                      {isOpeningTxnId === txn.txn_id && (
-                        <span className="text-[10px] text-primary animate-pulse font-medium">
-                          Opening bill...
-                        </span>
-                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 text-muted-foreground text-[11px] font-mono">
@@ -379,7 +348,7 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
         {/* Footer Summary Strip */}
         <div className="p-3 bg-muted/60 border-t border-border flex items-center justify-between text-xs shrink-0">
           <div className="text-muted-foreground text-[11px]">
-            Click any entry to open the full invoice or purchase bill
+            Click any entry to open the editable invoice or purchase bill
           </div>
           <button
             onClick={onClose}
@@ -389,18 +358,6 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
           </button>
         </div>
       </div>
-
-      {/* Linked Sale Invoice / Purchase Bill Modals */}
-      <InvoicePrintPreviewModal
-        transaction={selectedSaleTxn}
-        isOpen={!!selectedSaleTxn}
-        onClose={() => setSelectedSaleTxn(null)}
-      />
-      <PurchasePrintPreviewModal
-        transaction={selectedPurchaseTxn}
-        isOpen={!!selectedPurchaseTxn}
-        onClose={() => setSelectedPurchaseTxn(null)}
-      />
     </div>
   );
 };

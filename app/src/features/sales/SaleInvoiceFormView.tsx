@@ -32,6 +32,7 @@ import { useUIStore } from '../../store/ui.store';
 import {
   CreateLineItemInput,
   CreateSalesTransactionInput,
+  SalesTransaction,
   TXN_TYPE_DELIVERY_CHALLAN,
   TXN_TYPE_ESTIMATE,
   TXN_TYPE_PROFORMA_INVOICE,
@@ -51,6 +52,7 @@ interface SaleInvoiceFormViewProps {
   onClose: () => void;
   onSuccess?: () => void;
   initialDocType?: number;
+  editingTransaction?: SalesTransaction | null;
 }
 
 export interface FormAttachment {
@@ -113,14 +115,19 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   onClose,
   onSuccess,
   initialDocType,
+  editingTransaction: propEditingTxn,
 }) => {
   const {
     createTransaction,
+    updateTransaction,
     openPrintModal,
     paymentTypes,
     loadPaymentTypes,
     editorDocType,
+    editingTransaction: storeEditingTxn,
   } = useSalesStore();
+
+  const editingTxn = propEditingTxn ?? storeEditingTxn;
 
   const { parties, loadParties, openCreateModal: openPartyModal, selectedParty } = usePartyStore();
   const { items, loadItems, openCreateModal: openItemModal, selectedItem } = useItemStore();
@@ -213,18 +220,81 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
     loadTaxCodes();
     loadPaymentTypes();
 
-    window.api.getNextVoucherNumber(docType).then((res) => {
-      setDrafts((prev) =>
-        prev.map((d, i) => (i === 0 && !d.voucherNumber ? { ...d, voucherNumber: res.refNumber } : d))
-      );
-    });
+    if (!editingTxn) {
+      window.api.getNextVoucherNumber(docType).then((res) => {
+        setDrafts((prev) =>
+          prev.map((d, i) => (i === 0 && !d.voucherNumber ? { ...d, voucherNumber: res.refNumber } : d))
+        );
+      });
 
-    // Auto-focus party input on mount
-    setTimeout(() => {
-      partyInputRef.current?.focus();
-      setIsPartyDropdownOpen(true);
-    }, 120);
-  }, [docType, loadParties, loadItems, loadTaxCodes, loadPaymentTypes]);
+      setTimeout(() => {
+        partyInputRef.current?.focus();
+        setIsPartyDropdownOpen(true);
+      }, 120);
+    }
+  }, [docType, editingTxn, loadParties, loadItems, loadTaxCodes, loadPaymentTypes]);
+
+  // Hydrate original transaction values when editing an existing sale bill/order/estimate
+  useEffect(() => {
+    if (!editingTxn) return;
+    const mappedLines: CreateLineItemInput[] =
+      editingTxn.line_items && editingTxn.line_items.length > 0
+        ? editingTxn.line_items.map((li) => ({
+            item_id: li.item_id || undefined,
+            item_name: li.item_name || '',
+            quantity: li.quantity || 1,
+            priceperunit: li.priceperunit || 0,
+            discount_percent: li.discount_percent || 0,
+            discount_amount: li.discount_amount || 0,
+            tax_rate: li.tax_rate || 0,
+            lineitem_tax_id: li.lineitem_tax_id || 1,
+            lineitem_tax_type: (li.lineitem_tax_type === 2 ? 2 : 1) as 1 | 2,
+            cess_percent: li.cess_percent || 0,
+            cess_per_unit: li.cess_per_unit || 0,
+            hsn_sac_code: li.hsn_sac_code || '',
+            unit_name: li.unit_name || 'NONE',
+            lineitem_unit_id: li.lineitem_unit_id || 1,
+            conversion_rate: li.conversion_rate || 1,
+            mrp: li.mrp || 0,
+          }))
+        : [createDefaultLine()];
+
+    const isPaidFull = editingTxn.txn_balance_amount <= 0.001 && editingTxn.txn_cash_amount > 0;
+    const editDraft: DraftSaleInvoice = {
+      id: `edit-${editingTxn.txn_id}`,
+      tabTitle: editingTxn.txn_ref_number_char || 'Edit Bill',
+      selectedPartyId: editingTxn.txn_name_id || null,
+      customerName: editingTxn.customer_name || 'Cash Sale',
+      customerPhone: editingTxn.customer_phone || '',
+      customerAddress: editingTxn.customer_address || '',
+      customerGstin: editingTxn.customer_gstin || '',
+      placeOfSupply: editingTxn.txn_place_of_supply || activeCompany?.state || '29-Karnataka',
+      voucherNumber: editingTxn.txn_ref_number_char || '',
+      txnDate: editingTxn.txn_date || new Date().toISOString().split('T')[0],
+      dueDate: editingTxn.txn_due_date || editingTxn.txn_date || new Date().toISOString().split('T')[0],
+      paymentTerms: 'Due On Receipt',
+      paymentTypeId: editingTxn.txn_payment_type_id || 1,
+      reverseCharge: editingTxn.txn_reverse_charge || 0,
+      isCashSale: !editingTxn.txn_name_id,
+      priceIncludesTax: false,
+      lineItems: mappedLines,
+      shippingCharge: '0',
+      packagingCharge: '0',
+      billDiscountPercent: String(editingTxn.txn_discount_percent || 0),
+      billDiscountAmount: String(editingTxn.txn_discount_amount || 0),
+      autoRoundOff: true,
+      amountReceived: String(editingTxn.txn_cash_amount || 0),
+      isMarkedAsPaid: isPaidFull,
+      notes: editingTxn.txn_notes || '',
+      terms: editingTxn.txn_terms || 'Thank you for your business!',
+      hasDescription: Boolean(editingTxn.txn_notes),
+      hasTerms: Boolean(editingTxn.txn_terms),
+      attachments: [],
+    };
+    setDrafts([editDraft]);
+    setActiveDraftId(editDraft.id);
+    setIsPartyDropdownOpen(false);
+  }, [editingTxn, activeCompany?.state]);
 
   // Read autoFocusItemsAfterParty setting (default true)
   const shouldAutoFocusItems = useMemo(() => {
@@ -701,8 +771,9 @@ Thank you for your business!`;
     setIsSubmitting(true);
 
     const payload: CreateSalesTransactionInput = {
-      txn_type: docType,
+      txn_type: editingTxn ? editingTxn.txn_type : docType,
       txn_sub_type: 1,
+      txn_ref_number_char: activeDraft.voucherNumber || undefined,
       txn_name_id: activeDraft.selectedPartyId,
       customer_name: activeDraft.customerName || 'Cash Sale',
       customer_phone: activeDraft.customerPhone,
@@ -726,15 +797,19 @@ Thank you for your business!`;
       line_items: validLines,
     };
 
-    const createdTxn = await createTransaction(payload);
+    const savedTxn = editingTxn
+      ? await updateTransaction(editingTxn.txn_id, payload)
+      : await createTransaction(payload);
     setIsSubmitting(false);
 
-    if (createdTxn) {
+    if (savedTxn) {
       if (andPrint) {
-        openPrintModal(createdTxn);
+        openPrintModal(savedTxn);
       }
       if (onSuccess) onSuccess();
       onClose();
+    } else {
+      setFormError(useSalesStore.getState().error || 'Failed to save transaction.');
     }
   };
 
@@ -1830,7 +1905,7 @@ Thank you for your business!`;
             title="Save Invoice & Open Print Preview"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>Save & Print</span>
+            <span>{editingTxn ? 'Update & Print' : 'Save & Print'}</span>
           </button>
 
           <button
@@ -1839,7 +1914,7 @@ Thank you for your business!`;
             onClick={() => handleSubmit(false)}
             className="px-6 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold transition-colors shadow-xs disabled:opacity-50"
           >
-            {isSubmitting ? 'Saving...' : 'Save'}
+            {isSubmitting ? 'Saving...' : editingTxn ? 'Update' : 'Save'}
           </button>
         </div>
       </div>

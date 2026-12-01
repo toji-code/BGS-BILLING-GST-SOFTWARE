@@ -15,6 +15,16 @@ export function registerPurchaseIPC(): void {
     }
   });
 
+  ipcMain.handle('purchase:update', async (_event, txnId: number, input: CreatePurchaseTransactionInput) => {
+    try {
+      const transaction = purchaseRepo.updatePurchaseTransaction(txnId, input);
+      return { success: true, transaction };
+    } catch (err: any) {
+      console.error('[IPC] purchase:update error:', err);
+      return { success: false, error: err.message || 'Failed to update purchase transaction' };
+    }
+  });
+
   ipcMain.handle('purchase:list', async (_event, filter?: PurchaseFilter) => {
     try {
       return purchaseRepo.listPurchaseTransactions(filter);

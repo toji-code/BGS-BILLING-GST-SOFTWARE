@@ -18,6 +18,7 @@ interface PurchaseState {
   paymentTypes: { payment_type_id: number; payment_type_name: string }[];
   isEditorOpen: boolean;
   editorDocType: number;
+  editingTransaction: PurchaseTransaction | null;
   isPrintModalOpen: boolean;
   printingTransaction: PurchaseTransaction | null;
   isLoading: boolean;
@@ -30,10 +31,12 @@ interface PurchaseState {
   setFilter: (newFilter: Partial<PurchaseFilter>) => void;
   setActiveDocType: (docType: number) => void;
   openCreateEditor: (docType?: number) => void;
+  openEditEditor: (txn: PurchaseTransaction) => Promise<void>;
   closeEditor: () => void;
   openPrintModal: (txn: PurchaseTransaction) => void;
   closePrintModal: () => void;
   createTransaction: (data: CreatePurchaseTransactionInput) => Promise<PurchaseTransaction | null>;
+  updateTransaction: (txnId: number, data: CreatePurchaseTransactionInput) => Promise<PurchaseTransaction | null>;
   convertOrder: (poTxnId: number) => Promise<PurchaseTransaction | null>;
   cancelTransaction: (id: number) => Promise<boolean>;
 }
@@ -47,6 +50,7 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
   paymentTypes: [],
   isEditorOpen: false,
   editorDocType: TXN_TYPE_PURCHASE_BILL,
+  editingTransaction: null,
   isPrintModalOpen: false,
   printingTransaction: null,
   isLoading: false,
@@ -100,11 +104,26 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     set({
       isEditorOpen: true,
       editorDocType: docType !== undefined ? docType : get().activeDocType,
+      editingTransaction: null,
+    });
+  },
+
+  openEditEditor: async (txn: PurchaseTransaction) => {
+    let full = txn;
+    if (!txn.line_items || txn.line_items.length === 0) {
+      const loaded = await window.api.getPurchaseTransaction(txn.txn_id);
+      if (loaded) full = loaded;
+    }
+    set({
+      isEditorOpen: true,
+      editorDocType: full.txn_type,
+      editingTransaction: full,
+      error: null,
     });
   },
 
   closeEditor: () => {
-    set({ isEditorOpen: false });
+    set({ isEditorOpen: false, editingTransaction: null });
   },
 
   openPrintModal: async (txn: PurchaseTransaction) => {
@@ -129,11 +148,35 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
       }
       await get().loadTransactions();
       await get().loadStats();
-      set({ isLoading: false, isEditorOpen: false });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+      }
+      set({ isLoading: false, isEditorOpen: false, editingTransaction: null });
       return result.transaction;
     } catch (err: any) {
       console.error('[PurchaseStore] createTransaction error:', err);
       set({ isLoading: false, error: err.message || 'Failed to create transaction' });
+      return null;
+    }
+  },
+
+  updateTransaction: async (txnId: number, data: CreatePurchaseTransactionInput) => {
+    set({ isLoading: true, error: null });
+    try {
+      const result = await window.api.updatePurchaseTransaction(txnId, data);
+      if (!result.success || !result.transaction) {
+        throw new Error(result.error || 'Failed to update purchase transaction');
+      }
+      await get().loadTransactions();
+      await get().loadStats();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+      }
+      set({ isLoading: false, isEditorOpen: false, editingTransaction: null });
+      return result.transaction;
+    } catch (err: any) {
+      console.error('[PurchaseStore] updateTransaction error:', err);
+      set({ isLoading: false, error: err.message || 'Failed to update transaction' });
       return null;
     }
   },

@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Sales APIs
   createSalesTransaction: (data: any) => ipcRenderer.invoke('sales:create', data),
+  updateSalesTransaction: (txnId: number, data: any) => ipcRenderer.invoke('sales:update', txnId, data),
   listSalesTransactions: (filter?: any) => ipcRenderer.invoke('sales:list', filter),
   getSalesTransaction: (id: number) => ipcRenderer.invoke('sales:get', id),
   convertSalesTransaction: (sourceId: number, targetType: number) => ipcRenderer.invoke('sales:convert', sourceId, targetType),
@@ -70,6 +71,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Purchase APIs
   createPurchaseTransaction: (data: any) => ipcRenderer.invoke('purchase:create', data),
+  updatePurchaseTransaction: (txnId: number, data: any) => ipcRenderer.invoke('purchase:update', txnId, data),
   listPurchaseTransactions: (filter?: any) => ipcRenderer.invoke('purchase:list', filter),
   getPurchaseTransaction: (id: number) => ipcRenderer.invoke('purchase:get', id),
   convertPurchaseOrder: (poTxnId: number) => ipcRenderer.invoke('purchase:convert', poTxnId),
@@ -127,9 +129,11 @@ contextBridge.exposeInMainWorld('api', {
     allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
   ) => ipcRenderer.invoke('payment:link-to-bills', paymentTxnId, allocations),
   recordPayment: (data: any) => ipcRenderer.invoke('payment:record', data),
+  updatePayment: (txnId: number, data: any) => ipcRenderer.invoke('payment:update', txnId, data),
   deletePayment: (txnId: number) => ipcRenderer.invoke('payment:delete', txnId),
   listPayments: (filter?: any) => ipcRenderer.invoke('payment:list', filter),
   recordExpense: (data: any) => ipcRenderer.invoke('payment:record-expense', data),
+  updateExpense: (txnId: number, data: any) => ipcRenderer.invoke('payment:update-expense', txnId, data),
   listExpenses: (filter?: any) => ipcRenderer.invoke('payment:list-expenses', filter),
   listExpenseCategories: () => ipcRenderer.invoke('payment:list-expense-categories'),
   createExpenseCategory: (name: string, description?: string) =>

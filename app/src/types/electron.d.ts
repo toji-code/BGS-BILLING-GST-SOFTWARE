@@ -161,6 +161,7 @@ export interface ElectronAPI {
 
   // Sales IPC
   createSalesTransaction: (data: CreateSalesTransactionInput) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;
+  updateSalesTransaction: (txnId: number, data: CreateSalesTransactionInput) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;
   listSalesTransactions: (filter?: SalesFilter) => Promise<SalesTransaction[]>;
   getSalesTransaction: (id: number) => Promise<SalesTransaction | null>;
   convertSalesTransaction: (sourceId: number, targetType: number) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;
@@ -171,6 +172,7 @@ export interface ElectronAPI {
 
   // Purchase APIs
   createPurchaseTransaction: (data: CreatePurchaseTransactionInput) => Promise<{ success: boolean; transaction?: PurchaseTransaction; error?: string }>;
+  updatePurchaseTransaction: (txnId: number, data: CreatePurchaseTransactionInput) => Promise<{ success: boolean; transaction?: PurchaseTransaction; error?: string }>;
   listPurchaseTransactions: (filter?: PurchaseFilter) => Promise<PurchaseTransaction[]>;
   getPurchaseTransaction: (id: number) => Promise<PurchaseTransaction | null>;
   convertPurchaseOrder: (poTxnId: number) => Promise<{ success: boolean; transaction?: PurchaseTransaction; error?: string }>;
@@ -224,9 +226,11 @@ export interface ElectronAPI {
     allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
   ) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
   recordPayment: (data: CreatePaymentInput) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
+  updatePayment: (txnId: number, data: CreatePaymentInput) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
   deletePayment: (txnId: number) => Promise<{ success: boolean; error?: string }>;
   listPayments: (filter?: any) => Promise<{ success: boolean; payments?: PaymentTransaction[]; error?: string }>;
   recordExpense: (data: CreateExpenseInput) => Promise<{ success: boolean; expense?: ExpenseTransaction; error?: string }>;
+  updateExpense: (txnId: number, data: CreateExpenseInput) => Promise<{ success: boolean; expense?: ExpenseTransaction; error?: string }>;
   listExpenses: (filter?: any) => Promise<{ success: boolean; expenses?: ExpenseTransaction[]; error?: string }>;
   listExpenseCategories: () => Promise<{ success: boolean; categories?: ExpenseCategory[]; error?: string }>;
   createExpenseCategory: (name: string, description?: string) => Promise<{ success: boolean; category?: ExpenseCategory; error?: string }>;

@@ -42,6 +42,7 @@ export const ExpensesView: React.FC = () => {
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
   const [isAddCatModalOpen, setIsAddCatModalOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -176,6 +177,40 @@ export const ExpensesView: React.FC = () => {
     return { total, direct, indirect, count: filteredExpenses.length };
   }, [filteredExpenses]);
 
+  const handleOpenEditExpense = (exp: ExpenseTransaction) => {
+    setEditingExpenseId(exp.txn_id);
+    setFormDate((exp.txn_date || '').slice(0, 10) || toLocalYMD(new Date()));
+    setFormCategoryId(exp.category_id || categories[0]?.category_id || 1);
+    setFormAmount(String(exp.amount || 0));
+    setFormPaymentMode(exp.payment_mode === 'BANK' ? 'BANK' : 'CASH');
+    setFormBankAccountId(exp.bank_account_id || 1);
+    setFormTaxRate(exp.tax_rate || 0);
+    setFormTaxType(1);
+    setFormVendorName(exp.vendor_name || '');
+    setFormVendorGstin(exp.vendor_gstin || '');
+    setFormRefNumber(exp.reference_number || '');
+    setFormNotes(exp.notes || '');
+    setErrorMsg(null);
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenNewExpense = () => {
+    setEditingExpenseId(null);
+    setFormDate(toLocalYMD(new Date()));
+    setFormCategoryId(categories[0]?.category_id || 1);
+    setFormAmount('');
+    setFormPaymentMode('CASH');
+    setFormBankAccountId(1);
+    setFormTaxRate(0);
+    setFormTaxType(1);
+    setFormVendorName('');
+    setFormVendorGstin('');
+    setFormRefNumber('');
+    setFormNotes('');
+    setErrorMsg(null);
+    setIsAddModalOpen(true);
+  };
+
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = parseFloat(formAmount);
@@ -202,20 +237,24 @@ export const ExpensesView: React.FC = () => {
         notes: formNotes.trim() || '',
       };
 
-      const res = await window.api.recordExpense(payload);
+      const res = editingExpenseId
+        ? await window.api.updateExpense(editingExpenseId, payload)
+        : await window.api.recordExpense(payload);
       if (res.success) {
         setIsAddModalOpen(false);
+        setEditingExpenseId(null);
         setFormAmount('');
         setFormVendorName('');
         setFormVendorGstin('');
         setFormRefNumber('');
         setFormNotes('');
         await loadData();
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
       } else {
-        setErrorMsg(res.error || 'Failed to record expense.');
+        setErrorMsg(res.error || 'Failed to save expense.');
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Error occurred while recording expense.');
+      setErrorMsg(err.message || 'Error occurred while saving expense.');
     } finally {
       setIsSubmitting(false);
     }
@@ -270,7 +309,7 @@ export const ExpensesView: React.FC = () => {
             <span>Add Category</span>
           </button>
           <button
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={handleOpenNewExpense}
             className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -427,7 +466,12 @@ export const ExpensesView: React.FC = () => {
                 </tr>
               ) : (
                 sortedExpenses.map((exp) => (
-                  <tr key={exp.txn_id} className="hover:bg-secondary/30 transition-colors">
+                  <tr
+                    key={exp.txn_id}
+                    onClick={() => handleOpenEditExpense(exp)}
+                    title="Click to open editable expense entry"
+                    className="hover:bg-primary/5 cursor-pointer transition-colors"
+                  >
                     <td className="py-3.5 px-4 font-mono text-muted-foreground">{exp.txn_date}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-foreground">
                       {exp.txn_ref_number_char}
@@ -467,7 +511,7 @@ export const ExpensesView: React.FC = () => {
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-rose-600" />
-                Record Business Expense
+                {editingExpenseId ? 'Edit Expense Entry' : 'Record Business Expense'}
               </h3>
               <button
                 onClick={() => setIsAddModalOpen(false)}
