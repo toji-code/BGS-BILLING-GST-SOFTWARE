@@ -41,6 +41,7 @@ import {
   printReportView,
   ExcelSheet,
 } from '../../utils/export-utils';
+import { DateRangePickers } from '../../components/common/CalendarDatePicker';
 
 export const ReportsView: React.FC = () => {
   const {
@@ -649,23 +650,14 @@ export const ReportsView: React.FC = () => {
               ))}
             </div>
 
-            {/* Date Pickers */}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground bg-background px-2 py-1 rounded-lg border border-border">
-              <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setDateRange(e.target.value, endDate)}
-                className="bg-transparent border-none text-foreground focus:outline-none text-xs"
-              />
-              <span>to</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setDateRange(startDate, e.target.value)}
-                className="bg-transparent border-none text-foreground focus:outline-none text-xs"
-              />
-            </div>
+            {/* Dual Calendar Date Pickers (From & To Calendar Symbols) */}
+            <DateRangePickers
+              startDate={startDate}
+              endDate={endDate}
+              onStartChange={(d) => setDateRange(d, endDate)}
+              onEndChange={(d) => setDateRange(startDate, d)}
+              variant="pill"
+            />
 
             {/* Conditional Dropdown Filter: Item Picker */}
             {report === 'stock_ledger' && (

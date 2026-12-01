@@ -25,6 +25,7 @@ import {
   ExecuteProductionInput,
 } from '../../types/manufacturing';
 import { Item } from '../../types/item';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 export const ManufacturingView: React.FC = () => {
   const {
@@ -645,11 +646,11 @@ export const ManufacturingView: React.FC = () => {
 
                 <div>
                   <label className="text-muted-foreground block mb-1">Production Date</label>
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={productionDate}
-                    onChange={(e) => setProductionDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-background border border-border rounded-xl"
+                    onChange={setProductionDate}
+                    variant="form"
+                    title="Select Production Date"
                   />
                 </div>
 

@@ -17,6 +17,7 @@ import { useInventoryStore } from '../../store/inventory.store';
 import { useItemStore } from '../../store/item.store';
 import { Store, StoreInput, StoreTransferInput } from '../../types/inventory';
 import { Item } from '../../types/item';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 export const WarehousesView: React.FC = () => {
   const {
@@ -479,12 +480,12 @@ export const WarehousesView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-muted-foreground">Transfer Date</label>
-                  <input
-                    type="date"
+                  <label className="text-xs font-medium text-muted-foreground block mb-1">Transfer Date</label>
+                  <CalendarDatePicker
                     value={transferDate}
-                    onChange={(e) => setTransferDate(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-background border border-border rounded-xl"
+                    onChange={setTransferDate}
+                    variant="form"
+                    title="Select Transfer Date"
                   />
                 </div>
 

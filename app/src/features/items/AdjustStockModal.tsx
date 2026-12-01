@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Item, StockAdjustmentInput } from '../../types/item';
 import { useItemStore } from '../../store/item.store';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 interface AdjustStockModalProps {
   item?: Item | null;
@@ -188,16 +189,12 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
               <label className="block text-xs font-semibold text-muted-foreground mb-1">
                 Adjustment Date *
               </label>
-              <div className="relative">
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full bg-secondary/30 border border-border rounded-xl px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  required
-                />
-                <Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-2.5 pointer-events-none" />
-              </div>
+              <CalendarDatePicker
+                value={date}
+                onChange={setDate}
+                variant="form"
+                title="Select Adjustment Date"
+              />
             </div>
 
             <div>

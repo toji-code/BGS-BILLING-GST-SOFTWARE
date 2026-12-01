@@ -33,6 +33,7 @@ import { Badge } from '../../components/ui/badge';
 import { useItemStore } from '../../store/item.store';
 import { usePartyStore } from '../../store/party.store';
 import { useTaxStore } from '../../store/tax.store';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { BarcodeLabelModal } from '../items/BarcodeLabelModal';
 import { BulkUpdateItemsModal } from '../items/BulkUpdateItemsModal';
 import { exportReportToExcel, exportJsonFile } from '../../utils/export-utils';
@@ -1068,12 +1069,14 @@ export const UtilitiesView: React.FC = () => {
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Financial Year Closing Date
                 </label>
-                <input
-                  type="date"
-                  value={closingDate}
-                  onChange={(e) => setClosingDate(e.target.value)}
-                  className="w-full sm:w-64 px-3 py-2 text-xs border border-border rounded-md bg-background text-foreground"
-                />
+                <div className="w-full sm:w-64">
+                  <CalendarDatePicker
+                    value={closingDate}
+                    onChange={setClosingDate}
+                    variant="form"
+                    title="Select Financial Year Closing Date"
+                  />
+                </div>
               </div>
 
               {closingResult && (

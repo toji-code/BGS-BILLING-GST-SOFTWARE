@@ -45,6 +45,7 @@ import {
   LineItemInput,
 } from '../../utils/gst-calculator';
 import { Item } from '../../types/item';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 interface SaleInvoiceFormViewProps {
   onClose: () => void;
@@ -1030,23 +1031,13 @@ Thank you for your business!`;
             {/* Invoice Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Invoice Date</span>
-              <div
-                onClick={(e) => {
-                  const input = e.currentTarget.querySelector('input');
-                  if (input && 'showPicker' in input) {
-                    try { (input as any).showPicker(); } catch { }
-                  }
-                }}
-                className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
-              >
-                <input
-                  type="date"
-                  value={activeDraft.txnDate}
-                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, txnDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:w-0"
-                />
-                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
-              </div>
+              <CalendarDatePicker
+                value={activeDraft.txnDate}
+                onChange={(d) => updateActiveDraft((prev) => ({ ...prev, txnDate: d }))}
+                variant="underline"
+                align="right"
+                title="Select Invoice Date"
+              />
             </div>
 
             {/* Payment Terms */}
@@ -1067,23 +1058,13 @@ Thank you for your business!`;
             {/* Due Date */}
             <div className="flex items-center justify-end gap-3">
               <span className="text-slate-500 text-[11px] font-medium">Due Date</span>
-              <div
-                onClick={(e) => {
-                  const input = e.currentTarget.querySelector('input');
-                  if (input && 'showPicker' in input) {
-                    try { (input as any).showPicker(); } catch { }
-                  }
-                }}
-                className="w-44 relative flex items-center justify-between border-b border-slate-300 dark:border-slate-700 px-2 py-0.5 focus-within:border-blue-600 transition-colors cursor-pointer group hover:border-slate-400"
-              >
-                <input
-                  type="date"
-                  value={activeDraft.dueDate}
-                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, dueDate: e.target.value }))}
-                  className="bg-transparent font-mono text-xs text-slate-800 dark:text-white outline-none w-full cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:w-0"
-                />
-                <Calendar className="w-4 h-4 text-blue-600 shrink-0 pointer-events-none group-hover:text-blue-700 transition-colors" />
-              </div>
+              <CalendarDatePicker
+                value={activeDraft.dueDate}
+                onChange={(d) => updateActiveDraft((prev) => ({ ...prev, dueDate: d }))}
+                variant="underline"
+                align="right"
+                title="Select Due Date"
+              />
             </div>
 
             {/* State of supply */}

@@ -18,6 +18,8 @@ import {
 import { ExpenseTransaction, ExpenseCategory, CreateExpenseInput } from '../../types/payment';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
+import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { toLocalYMD } from '../../utils/date';
 
 export const ExpensesView: React.FC = () => {
   const [expenses, setExpenses] = useState<ExpenseTransaction[]>([]);
@@ -25,7 +27,12 @@ export const ExpensesView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [dateFilter, setDateFilter] = useState<'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'ALL'>('THIS_MONTH');
+  const [dateFilter, setDateFilter] = useState<'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'ALL' | 'CUSTOM'>('THIS_MONTH');
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const d = new Date();
+    return toLocalYMD(new Date(d.getFullYear(), d.getMonth(), 1));
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => toLocalYMD(new Date()));
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -34,7 +41,7 @@ export const ExpensesView: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // New Expense Form State
-  const [formDate, setFormDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [formDate, setFormDate] = useState<string>(() => toLocalYMD(new Date()));
   const [formCategoryId, setFormCategoryId] = useState<number>(1);
   const [formAmount, setFormAmount] = useState<string>('');
   const [formPaymentMode, setFormPaymentMode] = useState<'CASH' | 'BANK'>('CASH');
@@ -84,20 +91,23 @@ export const ExpensesView: React.FC = () => {
   // Filtered Expenses
   const filteredExpenses = useMemo(() => {
     const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
+    const todayStr = toLocalYMD(now);
 
-    const startOfWeek = new Date(now);
-    startOfWeek.setDate(now.getDate() - now.getDay());
-    const startOfWeekStr = startOfWeek.toISOString().split('T')[0];
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    const startOfWeekStr = toLocalYMD(startOfWeek);
 
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfMonthStr = startOfMonth.toISOString().split('T')[0];
+    const startOfMonthStr = toLocalYMD(startOfMonth);
 
     return expenses.filter((exp) => {
       // Date filter
       if (dateFilter === 'TODAY' && exp.txn_date !== todayStr) return false;
       if (dateFilter === 'THIS_WEEK' && exp.txn_date < startOfWeekStr) return false;
       if (dateFilter === 'THIS_MONTH' && exp.txn_date < startOfMonthStr) return false;
+      if (dateFilter === 'CUSTOM') {
+        if (customStartDate && exp.txn_date < customStartDate) return false;
+        if (customEndDate && exp.txn_date > customEndDate) return false;
+      }
 
       // Category filter
       if (selectedCategory !== 'ALL' && exp.category_name !== selectedCategory) return false;
@@ -114,7 +124,7 @@ export const ExpensesView: React.FC = () => {
 
       return true;
     });
-  }, [expenses, dateFilter, selectedCategory, searchQuery]);
+  }, [expenses, dateFilter, customStartDate, customEndDate, selectedCategory, searchQuery]);
 
   // Metrics
   const metrics = useMemo(() => {
@@ -320,7 +330,7 @@ export const ExpensesView: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5 w-full md:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto justify-end">
           <button
             onClick={() => setDateFilter('TODAY')}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
@@ -361,6 +371,27 @@ export const ExpensesView: React.FC = () => {
           >
             All Time
           </button>
+          <button
+            onClick={() => setDateFilter('CUSTOM')}
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+              dateFilter === 'CUSTOM'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>Custom</span>
+          </button>
+          {dateFilter === 'CUSTOM' && (
+            <DateRangePickers
+              startDate={customStartDate}
+              endDate={customEndDate}
+              onStartChange={setCustomStartDate}
+              onEndChange={setCustomEndDate}
+              allowClear
+              variant="compact"
+            />
+          )}
         </div>
       </div>
 
@@ -477,12 +508,11 @@ export const ExpensesView: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Expense Date *
                   </label>
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-primary outline-none"
-                    required
+                    onChange={setFormDate}
+                    variant="form"
+                    title="Select Expense Date"
                   />
                 </div>
               </div>

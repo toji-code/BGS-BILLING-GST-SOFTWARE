@@ -46,6 +46,7 @@ import { SaleInvoiceFormView } from './SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from './InvoicePrintPreviewModal';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
+import { DateRangePickers } from '../../components/common/CalendarDatePicker';
 
 export const SalesListView: React.FC = () => {
   const { currentRoute, setCurrentRoute } = useUIStore();
@@ -411,21 +412,14 @@ export const SalesListView: React.FC = () => {
             </div>
 
             {dateFilter === 'Custom Range' && (
-              <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2 py-1 text-xs">
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
-                />
-                <span className="text-muted-foreground text-[10px]">to</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
-                />
-              </div>
+              <DateRangePickers
+                startDate={customStartDate}
+                endDate={customEndDate}
+                onStartChange={setCustomStartDate}
+                onEndChange={setCustomEndDate}
+                allowClear
+                variant="compact"
+              />
             )}
 
             {/* Sort By Dropdown */}

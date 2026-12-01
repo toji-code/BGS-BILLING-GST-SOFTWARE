@@ -23,6 +23,7 @@ import { TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
+import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
 
 export const PaymentOutView: React.FC = () => {
   const {
@@ -377,23 +378,14 @@ export const PaymentOutView: React.FC = () => {
 
             {/* Custom Range Picker */}
             {dateFilter === 'Custom Range' && (
-              <div className="flex items-center gap-1.5 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
-                  title="From Date"
-                />
-                <span className="text-muted-foreground">to</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none"
-                  title="To Date"
-                />
-              </div>
+              <DateRangePickers
+                startDate={customStartDate}
+                endDate={customEndDate}
+                onStartChange={setCustomStartDate}
+                onEndChange={setCustomEndDate}
+                allowClear
+                variant="compact"
+              />
             )}
 
             {/* Sort Selector */}
@@ -547,12 +539,11 @@ export const PaymentOutView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Payment Date *</label>
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={paymentForm.payment_date}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
-                    required
-                    className="w-full bg-secondary/40 border border-border rounded-lg p-2 text-foreground focus:outline-none font-mono"
+                    onChange={(d) => setPaymentForm({ ...paymentForm, payment_date: d })}
+                    variant="form"
+                    title="Select Payment Date"
                   />
                 </div>
                 <div>
@@ -608,11 +599,11 @@ export const PaymentOutView: React.FC = () => {
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Cheque Date</label>
-                    <input
-                      type="date"
+                    <CalendarDatePicker
                       value={paymentForm.cheque_date}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, cheque_date: e.target.value })}
-                      className="w-full bg-background border border-border rounded p-1.5 text-xs font-mono"
+                      onChange={(d) => setPaymentForm({ ...paymentForm, cheque_date: d })}
+                      variant="form"
+                      title="Select Cheque Date"
                     />
                   </div>
                   <div>

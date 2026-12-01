@@ -42,6 +42,7 @@ import { PurchaseFormView } from './PurchaseFormView';
 import { PurchasePrintPreviewModal } from './PurchasePrintPreviewModal';
 import { useUIStore } from '../../store/ui.store';
 import { useCompanyStore } from '../../store/company.store';
+import { DateRangePickers } from '../../components/common/CalendarDatePicker';
 
 const DOC_TABS = [
   { id: TXN_TYPE_PURCHASE_BILL, label: 'Purchase Bills', icon: ShoppingBag },
@@ -460,23 +461,14 @@ export const PurchasesListView: React.FC = () => {
             </div>
 
             {dateFilter === 'Custom Range' && (
-              <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 text-xs">
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="bg-transparent text-[11px] font-mono outline-none px-1 text-foreground"
-                  title="From Date"
-                />
-                <span className="text-muted-foreground text-[10px]">to</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="bg-transparent text-[11px] font-mono outline-none px-1 text-foreground"
-                  title="To Date"
-                />
-              </div>
+              <DateRangePickers
+                startDate={customStartDate}
+                endDate={customEndDate}
+                onStartChange={setCustomStartDate}
+                onEndChange={setCustomEndDate}
+                allowClear
+                variant="compact"
+              />
             )}
           </div>
 

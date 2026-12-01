@@ -19,6 +19,7 @@ import { useLedgerStore } from '../../store/ledger.store';
 import { ChartOfAccount, AccountCategory, TrialBalanceItem } from '../../types/ledger';
 import { useUIStore } from '../../store/ui.store';
 import { Printer } from 'lucide-react';
+import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
 
 export const AccountingView: React.FC = () => {
   const {
@@ -299,24 +300,15 @@ export const AccountingView: React.FC = () => {
           <div className="space-y-4">
             {/* Filter Bar */}
             <form onSubmit={handleFilterDayBook} className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-card/60 border border-border">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-muted-foreground font-semibold">From:</span>
-                <input
-                  type="date"
-                  value={dayBookDate.startDate}
-                  onChange={(e) => setDayBookDate({ ...dayBookDate, startDate: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-mono"
-                />
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-muted-foreground font-semibold">To:</span>
-                <input
-                  type="date"
-                  value={dayBookDate.endDate}
-                  onChange={(e) => setDayBookDate({ ...dayBookDate, endDate: e.target.value })}
-                  className="px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-mono"
-                />
-              </div>
+              <span className="text-xs text-muted-foreground font-semibold">Date Range:</span>
+              <DateRangePickers
+                startDate={dayBookDate.startDate}
+                endDate={dayBookDate.endDate}
+                onStartChange={(d) => setDayBookDate({ ...dayBookDate, startDate: d })}
+                onEndChange={(d) => setDayBookDate({ ...dayBookDate, endDate: d })}
+                allowClear
+                variant="pill"
+              />
               <button
                 type="submit"
                 className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
@@ -553,14 +545,15 @@ export const AccountingView: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={trialBalanceDate}
-                    onChange={(e) => {
-                      setTrialBalanceDate(e.target.value);
-                      loadTrialBalance(e.target.value);
+                    onChange={(d) => {
+                      setTrialBalanceDate(d);
+                      loadTrialBalance(d);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-background border border-border text-xs font-mono"
+                    variant="pill"
+                    align="right"
+                    title="Select As-Of Date"
                   />
                   <button
                     onClick={() => loadTrialBalance(trialBalanceDate)}
@@ -651,12 +644,11 @@ export const AccountingView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Voucher Date *</label>
-                  <input
-                    type="date"
-                    required
+                  <CalendarDatePicker
                     value={journalForm.entry_date}
-                    onChange={(e) => setJournalForm({ ...journalForm, entry_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                    onChange={(d) => setJournalForm({ ...journalForm, entry_date: d })}
+                    variant="form"
+                    title="Select Voucher Date"
                   />
                 </div>
                 <div>

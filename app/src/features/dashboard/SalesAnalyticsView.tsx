@@ -30,6 +30,8 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card } from '../../components/ui/card';
 import { DeepBusinessAnalytics } from '../../types/reports';
+import { DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { toLocalYMD } from '../../utils/date';
 
 type ChartMode = 'spline' | 'bar' | 'pie';
 type ItemTab = 'top' | 'profit' | 'slow';
@@ -38,11 +40,11 @@ export const SalesAnalyticsView: React.FC = () => {
   const { setCurrentRoute } = useUIStore();
   const { activeCompany } = useCompanyStore();
 
-  // Date Range state
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  // Date Range state (timezone-safe local YYYY-MM-DD)
+  const todayStr = useMemo(() => toLocalYMD(new Date()), []);
   const monthStartStr = useMemo(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+    return toLocalYMD(new Date(d.getFullYear(), d.getMonth(), 1));
   }, []);
 
   const [startDate, setStartDate] = useState(monthStartStr);
@@ -76,7 +78,7 @@ export const SalesAnalyticsView: React.FC = () => {
     fetchAnalytics(startDate, endDate);
   }, [startDate, endDate]);
 
-  // Quick Date Filter Handlers
+  // Quick Date Filter Handlers (timezone-safe local dates)
   const handleQuickFilter = (type: 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year') => {
     const now = new Date();
     setActiveChip(type);
@@ -84,24 +86,22 @@ export const SalesAnalyticsView: React.FC = () => {
     let e = todayStr;
 
     if (type === 'this_week') {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(now.getDate() - 7);
-      s = oneWeekAgo.toISOString().slice(0, 10);
+      const oneWeekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+      s = toLocalYMD(oneWeekAgo);
       e = todayStr;
     } else if (type === 'this_month') {
-      s = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      s = toLocalYMD(new Date(now.getFullYear(), now.getMonth(), 1));
       e = todayStr;
     } else if (type === 'last_month') {
-      s = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 10);
-      e = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().slice(0, 10);
+      s = toLocalYMD(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      e = toLocalYMD(new Date(now.getFullYear(), now.getMonth(), 0));
     } else if (type === 'this_quarter') {
       const currentQuarter = Math.floor(now.getMonth() / 3);
-      s = new Date(now.getFullYear(), currentQuarter * 3, 1).toISOString().slice(0, 10);
+      s = toLocalYMD(new Date(now.getFullYear(), currentQuarter * 3, 1));
       e = todayStr;
     } else if (type === 'half_year') {
-      const halfYearAgo = new Date();
-      halfYearAgo.setMonth(now.getMonth() - 6);
-      s = halfYearAgo.toISOString().slice(0, 10);
+      const halfYearAgo = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate());
+      s = toLocalYMD(halfYearAgo);
       e = todayStr;
     } else if (type === 'this_year') {
       s = `${now.getFullYear()}-01-01`;
@@ -210,9 +210,9 @@ export const SalesAnalyticsView: React.FC = () => {
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-20 text-foreground select-none">
       {/* =========================================================================
-          TOP EXECUTIVE HEADER & DATE SELECTOR
+          TOP EXECUTIVE HEADER & EXPORT CONTROLS
       ========================================================================= */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-border pb-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
@@ -237,85 +237,8 @@ export const SalesAnalyticsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Action Controls & Date Picker Bar */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Quick Filter Chips */}
-          <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-border text-xs font-medium">
-            <button
-              onClick={() => handleQuickFilter('this_week')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'this_week' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              This Week
-            </button>
-            <button
-              onClick={() => handleQuickFilter('this_month')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'this_month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              This Month
-            </button>
-            <button
-              onClick={() => handleQuickFilter('last_month')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'last_month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Last Month
-            </button>
-            <button
-              onClick={() => handleQuickFilter('this_quarter')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'this_quarter' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              This Quarter
-            </button>
-            <button
-              onClick={() => handleQuickFilter('half_year')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'half_year' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Half Year
-            </button>
-            <button
-              onClick={() => handleQuickFilter('this_year')}
-              className={`px-2.5 py-1 rounded-md transition-all ${
-                activeChip === 'this_year' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              This Year
-            </button>
-          </div>
-
-          {/* Custom Date Range Selector */}
-          <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 py-1 text-xs">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setActiveChip('custom');
-              }}
-              className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
-            />
-            <span className="text-muted-foreground">to</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setActiveChip('custom');
-              }}
-              className="bg-transparent border-0 text-foreground font-mono text-xs focus:outline-none cursor-pointer"
-            />
-          </div>
-
-          {/* Export Toolbar */}
+        {/* Export Toolbar */}
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             size="sm"
             variant="outline"
@@ -341,7 +264,7 @@ export const SalesAnalyticsView: React.FC = () => {
       </div>
 
       {/* =========================================================================
-          EXECUTIVE ANNUAL PERFORMANCE STRIP (Point 4)
+          EXECUTIVE ANNUAL PERFORMANCE STRIP (Placed at Top)
       ========================================================================= */}
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-xl p-4 shadow-sm">
         <div className="flex items-center justify-between pb-3 border-b border-indigo-700/50 mb-3">
@@ -393,6 +316,77 @@ export const SalesAnalyticsView: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* =========================================================================
+          TIME FILTERING & DUAL CALENDAR BAR (Below Annual Cumulative Pace)
+      ========================================================================= */}
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-xs">
+        {/* Quick Filter Chips */}
+        <div className="inline-flex flex-wrap items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-border text-xs font-medium">
+          <button
+            onClick={() => handleQuickFilter('this_week')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'this_week' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            This Week
+          </button>
+          <button
+            onClick={() => handleQuickFilter('this_month')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'this_month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            This Month
+          </button>
+          <button
+            onClick={() => handleQuickFilter('last_month')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'last_month' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Last Month
+          </button>
+          <button
+            onClick={() => handleQuickFilter('this_quarter')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'this_quarter' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            This Quarter
+          </button>
+          <button
+            onClick={() => handleQuickFilter('half_year')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'half_year' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Half Year
+          </button>
+          <button
+            onClick={() => handleQuickFilter('this_year')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'this_year' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            This Year
+          </button>
+        </div>
+
+        {/* Custom From / To Calendar Range Selectors (2 clickable Calendar Symbols) */}
+        <DateRangePickers
+          startDate={startDate}
+          endDate={endDate}
+          onStartChange={(d) => {
+            setStartDate(d);
+            setActiveChip('custom');
+          }}
+          onEndChange={(d) => {
+            setEndDate(d);
+            setActiveChip('custom');
+          }}
+        />
       </div>
 
       {/* =========================================================================

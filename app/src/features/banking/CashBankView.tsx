@@ -26,6 +26,7 @@ import { BankAccount, ChequeRecord } from '../../types/banking';
 import { UpiQrCode } from '../../components/common/UpiQrCode';
 import { TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { useUIStore } from '../../store/ui.store';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 export const CashBankView: React.FC = () => {
   const {
@@ -1361,12 +1362,11 @@ export const CashBankView: React.FC = () => {
 
               <div>
                 <label className="block text-muted-foreground font-semibold mb-1">Date</label>
-                <input
-                  type="date"
-                  required
+                <CalendarDatePicker
                   value={adjustCashForm.adj_date}
-                  onChange={(e) => setAdjustCashForm({ ...adjustCashForm, adj_date: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  onChange={(d) => setAdjustCashForm({ ...adjustCashForm, adj_date: d })}
+                  variant="form"
+                  title="Select Adjustment Date"
                 />
               </div>
 
@@ -1458,12 +1458,11 @@ export const CashBankView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Transfer Date</label>
-                  <input
-                    type="date"
-                    required
+                  <CalendarDatePicker
                     value={transferForm.transfer_date}
-                    onChange={(e) => setTransferForm({ ...transferForm, transfer_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setTransferForm({ ...transferForm, transfer_date: d })}
+                    variant="form"
+                    title="Select Transfer Date"
                   />
                 </div>
                 <div>
@@ -1571,12 +1570,11 @@ export const CashBankView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Payment Date *</label>
-                  <input
-                    type="date"
-                    required
+                  <CalendarDatePicker
                     value={paymentForm.payment_date}
-                    onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setPaymentForm({ ...paymentForm, payment_date: d })}
+                    variant="form"
+                    title="Select Payment Date"
                   />
                 </div>
               </div>
@@ -1639,11 +1637,11 @@ export const CashBankView: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-muted-foreground font-semibold mb-1">Cheque Date</label>
-                    <input
-                      type="date"
+                    <CalendarDatePicker
                       value={paymentForm.cheque_date}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, cheque_date: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border"
+                      onChange={(d) => setPaymentForm({ ...paymentForm, cheque_date: d })}
+                      variant="form"
+                      title="Select Cheque Date"
                     />
                   </div>
                   <div>
@@ -1768,12 +1766,11 @@ export const CashBankView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Expense Date *</label>
-                  <input
-                    type="date"
-                    required
+                  <CalendarDatePicker
                     value={expenseForm.expense_date}
-                    onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setExpenseForm({ ...expenseForm, expense_date: d })}
+                    variant="form"
+                    title="Select Expense Date"
                   />
                 </div>
                 <div>
@@ -1944,11 +1941,11 @@ export const CashBankView: React.FC = () => {
               {activeChequeAction.action === 'CLEAR' && (
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Cleared Date</label>
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={chequeActionForm.cleared_date}
-                    onChange={(e) => setChequeActionForm({ ...chequeActionForm, cleared_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setChequeActionForm({ ...chequeActionForm, cleared_date: d })}
+                    variant="form"
+                    title="Select Cleared Date"
                   />
                 </div>
               )}
@@ -2127,12 +2124,11 @@ export const CashBankView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Payment Date</label>
-                  <input
-                    type="date"
-                    required
+                  <CalendarDatePicker
                     value={repaymentForm.payment_date}
-                    onChange={(e) => setRepaymentForm({ ...repaymentForm, payment_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setRepaymentForm({ ...repaymentForm, payment_date: d })}
+                    variant="form"
+                    title="Select Payment Date"
                   />
                 </div>
                 <div>
@@ -2225,11 +2221,11 @@ export const CashBankView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-muted-foreground font-semibold mb-1">Purchase Date</label>
-                  <input
-                    type="date"
+                  <CalendarDatePicker
                     value={assetForm.purchase_date}
-                    onChange={(e) => setAssetForm({ ...assetForm, purchase_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                    onChange={(d) => setAssetForm({ ...assetForm, purchase_date: d })}
+                    variant="form"
+                    title="Select Purchase Date"
                   />
                 </div>
                 <div>
