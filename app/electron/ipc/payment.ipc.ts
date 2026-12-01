@@ -5,7 +5,7 @@ import { CreatePaymentInput, CreateExpenseInput } from '../../src/types/payment'
 export function registerPaymentIPC(): void {
   const paymentRepo = new PaymentRepository();
 
-  ipcMain.handle('payment:get-unpaid-invoices', async (_event, partyId: number, direction: 'SALE' | 'PURCHASE') => {
+  ipcMain.handle('payment:get-unpaid-invoices', async (_event, partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL') => {
     try {
       const invoices = paymentRepo.getUnpaidInvoicesForParty(partyId, direction);
       return { success: true, invoices };
@@ -14,6 +14,19 @@ export function registerPaymentIPC(): void {
       return { success: false, error: err.message || 'Failed to get unpaid invoices' };
     }
   });
+
+  ipcMain.handle(
+    'payment:link-to-bills',
+    async (_event, paymentTxnId: number, allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>) => {
+      try {
+        const transaction = paymentRepo.linkPaymentToBills(paymentTxnId, allocations);
+        return { success: true, transaction };
+      } catch (err: any) {
+        console.error('[IPC] payment:link-to-bills error:', err);
+        return { success: false, error: err.message || 'Failed to link payment to bills' };
+      }
+    }
+  );
 
   ipcMain.handle('payment:record', async (_event, input: CreatePaymentInput) => {
     try {

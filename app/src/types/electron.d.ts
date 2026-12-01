@@ -218,7 +218,11 @@ export interface ElectronAPI {
   deleteFixedAsset: (assetId: number) => Promise<{ success: boolean; error?: string }>;
 
   // Payment & Settlement APIs
-  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') => Promise<{ success: boolean; invoices?: UnpaidInvoice[]; error?: string }>;
+  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL') => Promise<{ success: boolean; invoices?: UnpaidInvoice[]; error?: string }>;
+  linkPaymentToBills: (
+    paymentTxnId: number,
+    allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
+  ) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
   recordPayment: (data: CreatePaymentInput) => Promise<{ success: boolean; transaction?: PaymentTransaction; error?: string }>;
   deletePayment: (txnId: number) => Promise<{ success: boolean; error?: string }>;
   listPayments: (filter?: any) => Promise<{ success: boolean; payments?: PaymentTransaction[]; error?: string }>;

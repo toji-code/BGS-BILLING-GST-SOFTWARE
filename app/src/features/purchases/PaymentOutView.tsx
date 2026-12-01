@@ -2,15 +2,12 @@ import React, { useEffect, useState, useMemo } from 'react';
 import {
   ArrowUpRight,
   Plus,
-  Printer,
-  FileSpreadsheet,
   Trash2,
-  Building,
-  CreditCard,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
-  Wallet,
+  DollarSign,
+  Clock,
+  Link2,
 } from 'lucide-react';
 import { usePaymentStore } from '../../store/payment.store';
 import { PaymentTransaction } from '../../types/payment';
@@ -20,9 +17,8 @@ import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
-import { Card } from '../../components/ui/card';
-import { Badge } from '../../components/ui/badge';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import { LinkPaymentModal } from '../../components/common/LinkPaymentModal';
 import {
   TransactionFilterBar,
   StandardDatePreset,
@@ -72,6 +68,9 @@ export const PaymentOutView: React.FC = () => {
     auto_allocate_fifo: true,
   });
   const [manualAllocations, setManualAllocations] = useState<Record<number, number>>({});
+  const [billLookupScope, setBillLookupScope] = useState<'SALE' | 'PURCHASE' | 'ALL'>('PURCHASE');
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkingTargetPayment, setLinkingTargetPayment] = useState<PaymentTransaction | null>(null);
 
   useEffect(() => {
     loadPayments();
@@ -127,15 +126,31 @@ export const PaymentOutView: React.FC = () => {
       .reduce((sum, p) => sum + (p.total_amount || 0), 0);
   }, [vouchers, todayStr]);
 
-  const supplierParties = useMemo(() => {
-    return parties.filter((p) => p.name_type === 2 || p.name_type === 3);
+  const linkedAmount = useMemo(() => {
+    return vouchers.reduce(
+      (sum, p) =>
+        sum + (p.allocated_invoices || []).reduce((acc, inv) => acc + Number(inv.allocated_amount || 0), 0),
+      0
+    );
+  }, [vouchers]);
+
+  const allParties = useMemo(() => {
+    return [...parties].sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
   }, [parties]);
 
-  const handlePartyChange = async (partyId: number) => {
+  const handlePartyChange = async (partyId: number, scope: 'SALE' | 'PURCHASE' | 'ALL' = billLookupScope) => {
     setPaymentForm((prev) => ({ ...prev, party_id: partyId }));
     setManualAllocations({});
     if (partyId > 0) {
-      await loadUnpaidInvoices(partyId, 'PURCHASE');
+      await loadUnpaidInvoices(partyId, scope);
+    }
+  };
+
+  const handleBillScopeChange = async (scope: 'SALE' | 'PURCHASE' | 'ALL') => {
+    setBillLookupScope(scope);
+    setManualAllocations({});
+    if (paymentForm.party_id > 0) {
+      await loadUnpaidInvoices(paymentForm.party_id, scope);
     }
   };
 
@@ -162,8 +177,8 @@ export const PaymentOutView: React.FC = () => {
       const allocations = paymentForm.auto_allocate_fifo
         ? []
         : Object.entries(manualAllocations)
-            .filter(([_, amt]) => amt > 0)
-            .map(([invId, amt]) => ({ invoice_txn_id: Number(invId), allocated_amount: amt }));
+          .filter(([_, amt]) => amt > 0)
+          .map(([invId, amt]) => ({ invoice_txn_id: Number(invId), allocated_amount: amt }));
 
       const success = await recordPayment({
         txn_type: TXN_TYPE_PAYMENT_OUT,
@@ -238,88 +253,105 @@ export const PaymentOutView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-16 text-foreground select-none">
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12 text-foreground select-none">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <ArrowUpRight className="w-5 h-5 text-rose-600" />
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+            <ArrowUpRight className="w-6 h-6 text-rose-600" />
             <span>Payment-Out (Supplier Payments)</span>
           </h1>
-          <p className="text-xs text-muted-foreground">
-            Record supplier settlements, purchase bill payoffs, contra outflows & disbursements
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Record supplier settlements, purchase bill payoffs, contra outflows & bill linking
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleExportExcel}
-            className="gap-1.5 text-xs font-semibold"
+          <button
+            onClick={() => loadPayments()}
+            disabled={loading}
+            className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="Refresh"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Export Excel</span>
-          </Button>
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => window.print()}
-            className="gap-1.5 text-xs font-semibold"
+          <button
+            type="button"
+            onClick={() => {
+              setLinkingTargetPayment(null);
+              setIsLinkModalOpen(true);
+            }}
+            className="flex items-center gap-2 py-2.5 px-4 border border-border bg-card hover:bg-secondary text-foreground font-semibold rounded-xl text-xs shadow-sm transition-all"
+            title="Link an existing Payment-Out voucher to unpaid bills of that party"
           >
-            <Printer className="w-3.5 h-3.5 text-blue-600" />
-            <span>Print</span>
-          </Button>
+            <Link2 className="w-4 h-4 text-primary" />
+            <span>Link Payment</span>
+          </button>
 
-          <Button
-            size="sm"
+          <button
             onClick={() => setIsModalOpen(true)}
-            className="gap-1.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm"
+            className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Record Payment-Out</span>
-          </Button>
+          </button>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Total Paid Out
+      {/* Dynamic KPI Stats Strip (Matches Sales Page Grid) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total Paid Out</p>
+            <h3 className="text-xl font-bold font-mono text-rose-500 mt-1">
+              ₹{totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Filtered timeframe payouts</span>
           </div>
-          <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
-            ₹ {totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          <div className="p-3 bg-rose-500/10 text-rose-500 rounded-xl">
+            <DollarSign className="w-5 h-5" />
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            From {vouchers.length} payment vouchers
-          </div>
-        </Card>
+        </div>
 
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Today's Disbursements
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Today's Disbursements</p>
+            <h3 className="text-xl font-bold font-mono text-blue-500 mt-1">
+              ₹{todayPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">{todayStr}</span>
           </div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-1">
-            ₹ {todayPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          <div className="p-3 bg-blue-500/10 text-blue-500 rounded-xl">
+            <Clock className="w-5 h-5" />
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {todayStr}
-          </div>
-        </Card>
+        </div>
 
-        <Card className="p-4 bg-card border-border shadow-xs">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Total Vouchers Recorded
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Linked to Bills</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              ₹{linkedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Settled against bills</span>
           </div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-1">
-            {vouchers.length}
+          <div className="p-3 bg-primary/10 text-primary rounded-xl">
+            <Link2 className="w-5 h-5" />
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            Committed in SQLite
+        </div>
+
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total Vouchers Count</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              {vouchers.length}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Vouchers in active filter</span>
           </div>
-        </Card>
+          <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+        </div>
       </div>
 
       {/* Standardized Filter and Search Bar */}
@@ -355,18 +387,18 @@ export const PaymentOutView: React.FC = () => {
       />
 
       {/* Vouchers Table */}
-      <Card className="p-5 bg-card border-border shadow-xs">
+      <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground text-[11px] font-semibold uppercase">
-                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
-                <SortableTh label="Voucher #" sortKey="voucher" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
-                <SortableTh label="Supplier Name" sortKey="party" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
-                <SortableTh label="Mode / Account" sortKey="mode" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
-                <SortableTh label="Settled Purchase Bills" sortKey="settled" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
-                <SortableTh label="Amount Paid" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" className="py-2.5 px-3" />
-                <th className="py-2.5 px-3 text-center">Actions</th>
+            <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
+              <tr>
+                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Voucher #" sortKey="voucher" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Party Name" sortKey="party" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Mode / Account" sortKey="mode" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Linked Bills" sortKey="settled" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Amount Paid" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" />
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -416,14 +448,28 @@ export const PaymentOutView: React.FC = () => {
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
                       ₹ {r.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        onClick={() => handleDelete(r.txn_id)}
-                        className="p-1 hover:bg-rose-500/10 text-rose-500 rounded transition"
-                        title="Delete Voucher"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <td className="py-3 px-4 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkingTargetPayment(r);
+                            setIsLinkModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-semibold text-[11px] transition-colors"
+                          title="Link Payment to Bills"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Link Payment</span>
+                        </button>
+                        <button
+                          onClick={() => handleDelete(r.txn_id)}
+                          className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
+                          title="Delete Voucher"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -431,16 +477,16 @@ export const PaymentOutView: React.FC = () => {
             </tbody>
           </table>
         </div>
-      </Card>
+      </div>
 
       {/* RECORD PAYMENT-OUT MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 text-foreground">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 text-foreground max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <ArrowUpRight className="w-5 h-5 text-rose-600" />
-                <span>Record Payment-Out (Supplier Disbursement)</span>
+                <span>Record Payment-Out</span>
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -452,17 +498,17 @@ export const PaymentOutView: React.FC = () => {
 
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold mb-1">Supplier / Party *</label>
+                <label className="block font-semibold mb-1">Party (All Parties) *</label>
                 <select
                   value={paymentForm.party_id}
                   onChange={(e) => handlePartyChange(Number(e.target.value))}
                   required
                   className="w-full bg-secondary/40 border border-border rounded-lg p-2 text-foreground focus:outline-none"
                 >
-                  <option value={0}>-- Select Supplier --</option>
-                  {supplierParties.map((p) => (
+                  <option value={0}>-- Select Party --</option>
+                  {allParties.map((p) => (
                     <option key={p.name_id} value={p.name_id}>
-                      {p.full_name} (Payable: ₹{Math.abs(p.amount)})
+                      {p.full_name} ({p.amount < 0 ? `Payable: ₹${Math.abs(p.amount).toFixed(2)}` : p.amount > 0 ? `Receivable: ₹${p.amount.toFixed(2)}` : 'Settled'})
                     </option>
                   ))}
                 </select>
@@ -552,7 +598,28 @@ export const PaymentOutView: React.FC = () => {
               )}
 
               <div>
-                <label className="block font-semibold mb-1">Amount Paid (₹) *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Amount Paid (₹) *</label>
+                  {paymentForm.party_id > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPaymentForm((prev) => ({
+                          ...prev,
+                          auto_allocate_fifo: !prev.auto_allocate_fifo,
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                        !paymentForm.auto_allocate_fifo
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-primary/10 text-primary hover:bg-primary/20'
+                      }`}
+                    >
+                      <Link2 className="w-3 h-3" />
+                      <span>{!paymentForm.auto_allocate_fifo ? 'Linking Bills' : 'Link Payment'}</span>
+                    </button>
+                  )}
+                </div>
                 <input
                   type="number"
                   step="0.01"
@@ -567,35 +634,59 @@ export const PaymentOutView: React.FC = () => {
                 />
               </div>
 
-              {/* Unpaid Purchase Bills Allocation */}
-              {unpaidInvoices.length > 0 && (
+              {/* Link Payment / Unpaid Purchase Bills Allocation */}
+              {paymentForm.party_id > 0 && (
                 <div className="p-3 bg-secondary/20 border border-border rounded-lg space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs">Unpaid Purchase Bills ({unpaidInvoices.length})</span>
-                    <label className="flex items-center gap-1.5 text-muted-foreground text-[11px] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={paymentForm.auto_allocate_fifo}
-                        onChange={(e) =>
-                          setPaymentForm({ ...paymentForm, auto_allocate_fifo: e.target.checked })
-                        }
-                      />
-                      <span>Auto-allocate FIFO</span>
-                    </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-xs">
+                      Link Bills ({unpaidInvoices.length} open)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex items-center bg-background border border-border rounded-lg p-0.5 text-[10px]">
+                        {(['PURCHASE', 'SALE', 'ALL'] as const).map((sc) => (
+                          <button
+                            key={sc}
+                            type="button"
+                            onClick={() => handleBillScopeChange(sc)}
+                            className={`px-2 py-0.5 rounded font-medium ${
+                              billLookupScope === sc
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {sc === 'PURCHASE' ? 'Purchases' : sc === 'SALE' ? 'Sales' : 'All Bills'}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-1 text-muted-foreground text-[11px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={paymentForm.auto_allocate_fifo}
+                          onChange={(e) =>
+                            setPaymentForm({ ...paymentForm, auto_allocate_fifo: e.target.checked })
+                          }
+                        />
+                        <span>Auto FIFO</span>
+                      </label>
+                    </div>
                   </div>
 
                   {!paymentForm.auto_allocate_fifo && (
+                    unpaidInvoices.length === 0 ? (
+                      <div className="py-3 text-center text-[11px] text-muted-foreground">
+                        No open bills in this scope. Try switching to &quot;All Bills&quot;.
+                      </div>
+                    ) : (
                     <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
                       {unpaidInvoices.map((inv) => {
                         const isAllocated = (manualAllocations[inv.txn_id] || 0) > 0;
                         return (
                           <div
                             key={inv.txn_id}
-                            className={`flex items-center justify-between p-2 rounded text-xs transition-colors border ${
-                              isAllocated
-                                ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800'
-                                : 'bg-background border-border'
-                            }`}
+                            className={`flex items-center justify-between p-2 rounded text-xs transition-colors border ${isAllocated
+                              ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800'
+                              : 'bg-background border-border'
+                              }`}
                           >
                             <label className="flex items-center gap-2 cursor-pointer select-none">
                               <input
@@ -635,6 +726,7 @@ export const PaymentOutView: React.FC = () => {
                         );
                       })}
                     </div>
+                    )
                   )}
                 </div>
               )}
@@ -671,6 +763,20 @@ export const PaymentOutView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Link Existing Payment to Party Bills Modal */}
+      <LinkPaymentModal
+        isOpen={isLinkModalOpen}
+        payment={linkingTargetPayment}
+        availablePayments={vouchers}
+        defaultDirection="PURCHASE"
+        accentColor="rose"
+        onClose={() => {
+          setIsLinkModalOpen(false);
+          setLinkingTargetPayment(null);
+        }}
+        onLinked={() => loadPayments()}
+      />
     </div>
   );
 };

@@ -34,12 +34,14 @@ export class PaymentRepository {
     return this.db || getDatabaseConnection();
   }
 
-  public getUnpaidInvoicesForParty(partyId: number, direction: 'SALE' | 'PURCHASE'): UnpaidInvoice[] {
+  public getUnpaidInvoicesForParty(partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL'): UnpaidInvoice[] {
     const conn = this.getConn();
     const typeFilter =
-      direction === 'SALE'
-        ? `t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE})`
-        : `t.txn_type = ${TXN_TYPE_PURCHASE_BILL}`;
+      direction === 'ALL'
+        ? `t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE}, ${TXN_TYPE_PURCHASE_BILL})`
+        : direction === 'SALE'
+          ? `t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE})`
+          : `t.txn_type = ${TXN_TYPE_PURCHASE_BILL}`;
 
     const query = `
       SELECT 
@@ -289,6 +291,92 @@ export class PaymentRepository {
         notes: input.notes,
         allocated_invoices: allocatedSummary,
       };
+    });
+  }
+
+  public linkPaymentToBills(
+    paymentTxnId: number,
+    allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
+  ): PaymentTransaction {
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const payment = conn
+        .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_type IN (?, ?) AND txn_status != ?')
+        .get(paymentTxnId, TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT, TXN_STATUS_CANCELLED) as any;
+
+      if (!payment) {
+        throw new Error('Payment voucher not found or cancelled');
+      }
+
+      const existingRow = conn
+        .prepare('SELECT COALESCE(SUM(allocated_amount), 0) as linked_sum FROM kb_linked_transactions WHERE payment_txn_id = ?')
+        .get(paymentTxnId) as any;
+
+      const totalPayment = Number(payment.txn_total_amount || payment.txn_cash_amount || 0);
+      const alreadyLinked = Number(existingRow?.linked_sum || 0);
+      const remainingOnPayment = Math.max(0, totalPayment - alreadyLinked);
+
+      const requestedTotal = allocations.reduce((s, a) => s + Math.max(0, Number(a.allocated_amount || 0)), 0);
+      if (requestedTotal <= 0.001) {
+        throw new Error('Please select at least one bill with an amount greater than zero.');
+      }
+      if (requestedTotal > remainingOnPayment + 0.01) {
+        throw new Error(
+          `Allocated amount (₹${requestedTotal.toFixed(2)}) exceeds remaining unlinked payment balance (₹${remainingOnPayment.toFixed(2)}).`
+        );
+      }
+
+      for (const alloc of allocations) {
+        const allocAmt = Math.max(0, Number(alloc.allocated_amount || 0));
+        if (allocAmt <= 0.001) continue;
+
+        const inv = conn
+          .prepare('SELECT txn_id, txn_balance_amount, txn_cash_amount, txn_total_amount FROM kb_transactions WHERE txn_id = ?')
+          .get(alloc.invoice_txn_id) as any;
+
+        if (!inv) continue;
+
+        const currentBal = Number(inv.txn_balance_amount || 0);
+        const currentPaid = Number(inv.txn_cash_amount || 0);
+        const appliedAmt = Math.min(allocAmt, currentBal > 0 ? currentBal : allocAmt);
+
+        const newBal = Math.max(0, currentBal - appliedAmt);
+        const newPaid = currentPaid + appliedAmt;
+        const newStatus = newBal <= 0.001 ? TXN_STATUS_PAID : TXN_STATUS_PARTIAL;
+
+        conn
+          .prepare('UPDATE kb_transactions SET txn_balance_amount = ?, txn_cash_amount = ?, txn_status = ? WHERE txn_id = ?')
+          .run(newBal, newPaid, newStatus, inv.txn_id);
+
+        const existingLink = conn
+          .prepare('SELECT link_id, allocated_amount FROM kb_linked_transactions WHERE payment_txn_id = ? AND invoice_txn_id = ?')
+          .get(paymentTxnId, inv.txn_id) as any;
+
+        if (existingLink) {
+          const nextAlloc = Number(existingLink.allocated_amount || 0) + appliedAmt;
+          conn
+            .prepare('UPDATE kb_linked_transactions SET allocated_amount = ?, linked_amount = ? WHERE link_id = ?')
+            .run(nextAlloc, nextAlloc, existingLink.link_id);
+        } else {
+          conn
+            .prepare(`
+              INSERT INTO kb_linked_transactions (
+                source_txn_id, target_txn_id, linked_amount,
+                payment_txn_id, invoice_txn_id, allocated_amount
+              ) VALUES (?, ?, ?, ?, ?, ?)
+            `)
+            .run(paymentTxnId, inv.txn_id, appliedAmt, paymentTxnId, inv.txn_id, appliedAmt);
+        }
+      }
+
+      const updated = this.listPayments({ txn_type: payment.txn_type, party_id: payment.txn_name_id }).find(
+        (p) => p.txn_id === paymentTxnId
+      );
+      if (!updated) {
+        throw new Error('Failed to reload linked payment voucher');
+      }
+      return updated;
     });
   }
 

@@ -261,37 +261,35 @@ export const PurchasesListView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden">
-      {/* Top Header & Action */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 border-b border-border bg-card/40">
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12" onClick={() => setOpenMenuTxnId(null)}>
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
             <ShoppingBag className="w-6 h-6 text-primary" />
-            {getDocTypeTitle()}
+            <span>{getDocTypeTitle()}</span>
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             Manage vendor bills, purchase orders, debit notes, warehouse stocks & ITC eligibility
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {/* Refresh */}
+        <div className="flex items-center gap-2">
           <button
             onClick={() => {
               loadTransactions();
               loadStats();
             }}
             disabled={isLoading}
-            className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            title="Refresh Data"
+            className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
 
-          {/* Primary Action Button */}
           <button
             onClick={() => openCreateEditor(activeDocType)}
-            className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 text-sm rounded-xl shadow-md transition-all shrink-0"
+            className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{getPrimaryButtonLabel()}</span>
@@ -299,146 +297,143 @@ export const PurchasesListView: React.FC = () => {
         </div>
       </div>
 
-      {/* Dynamic KPI Stats Strip Synced to Active Date Filter (Point 8 & 9) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-6 pb-2">
-        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-muted-foreground mb-1">
-            <span className="text-xs font-medium">Total Inward Purchases</span>
-            <DollarSign className="w-4 h-4 text-primary" />
+      {/* Dynamic KPI Stats Strip (Matches Sales Page Grid) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total Purchases</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              ₹{dynamicKpis.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Filtered timeframe bills</span>
           </div>
-          <div className="text-xl font-bold text-foreground">
-            ₹{dynamicKpis.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-1">
-            Period: {dateFilter}
-          </div>
-        </div>
-
-        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-muted-foreground mb-1">
-            <span className="text-xs font-medium">Accounts Payable (Balance)</span>
-            <AlertCircle className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="text-xl font-bold text-rose-600">
-            ₹{dynamicKpis.balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-rose-500/80 mt-1">
-            Pending supplier dues
+          <div className="p-3 bg-primary/10 text-primary rounded-xl">
+            <DollarSign className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-muted-foreground mb-1">
-            <span className="text-xs font-medium">Total Paid Amount</span>
-            <CheckCircle2 className="w-4 h-4 text-blue-500" />
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Amount Paid</p>
+            <h3 className="text-xl font-bold font-mono text-emerald-500 mt-1">
+              ₹{dynamicKpis.paidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Settled via Cash / Bank / UPI</span>
           </div>
-          <div className="text-xl font-bold text-blue-600">
-            ₹{dynamicKpis.paidAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-1">
-            Settled via Cash / Bank / UPI
+          <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
 
-        {/* Renamed count card to Total Purchases Count (Point 9) */}
-        <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-          <div className="flex items-center justify-between text-muted-foreground mb-1">
-            <span className="text-xs font-medium">Total Purchases Count</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Payables / Balance Due</p>
+            <h3 className="text-xl font-bold font-mono text-rose-500 mt-1">
+              ₹{dynamicKpis.balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Pending supplier dues</span>
           </div>
-          <div className="text-xl font-bold text-foreground">
-            {dynamicKpis.count}
+          <div className="p-3 bg-rose-500/10 text-rose-500 rounded-xl">
+            <Clock className="w-5 h-5" />
           </div>
-          <div className="text-[11px] text-emerald-600/80 mt-1">
-            Total vouchers in selected period
+        </div>
+
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total Purchases Count</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              {dynamicKpis.count}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Vouchers in active filter</span>
+          </div>
+          <div className="p-3 bg-primary/10 text-primary rounded-xl">
+            <ShieldCheck className="w-5 h-5" />
           </div>
         </div>
       </div>
 
       {/* Standardized Filter & Action Icons Bar (Redundant DOC_TABS Removed) */}
-      <div className="px-6 py-3">
-        <TransactionFilterBar
-          searchQuery={filter.search || ''}
-          onSearchChange={(val) => setFilter({ search: val })}
-          searchPlaceholder="Search supplier, bill #..."
-          activePreset={dateFilter}
-          onPresetChange={(preset, s, e) => {
-            setDateFilter(preset);
-            setCustomStartDate(s);
-            setCustomEndDate(e);
-          }}
-          startDate={customStartDate}
-          endDate={customEndDate}
-          onStartDateChange={(d) => {
-            setCustomStartDate(d);
-            setDateFilter('custom');
-          }}
-          onEndDateChange={(d) => {
-            setCustomEndDate(d);
-            setDateFilter('custom');
-          }}
-          onAnalyticsClick={() => {
-            setAnalyticsMode('purchase');
-            setCurrentRoute('sales-analytics');
-          }}
-          analyticsTitle="Open Purchase Analytics Dashboard"
-          onExportClick={handleExportXLS}
-          exportTitle="Export Purchases to Excel / CSV"
-          onPrintClick={() => window.print()}
-          printTitle="Print Purchase Register"
-        >
-          {/* Status Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50 text-xs">
-            <button
-              onClick={() => handleStatusFilter(null)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                statusFilter === null
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
-            >
-              All Status
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                statusFilter === TXN_STATUS_PAID
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
-              }`}
-            >
-              Paid
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                statusFilter === TXN_STATUS_PARTIAL
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
-              }`}
-            >
-              Partial
-            </button>
-            <button
-              onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                statusFilter === TXN_STATUS_UNPAID
-                  ? 'bg-rose-600 text-white shadow-sm'
-                  : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
-              }`}
-            >
-              Unpaid
-            </button>
-          </div>
-        </TransactionFilterBar>
-      </div>
+      <TransactionFilterBar
+        searchQuery={filter.search || ''}
+        onSearchChange={(val) => setFilter({ search: val })}
+        searchPlaceholder="Search supplier, bill #..."
+        activePreset={dateFilter}
+        onPresetChange={(preset, s, e) => {
+          setDateFilter(preset);
+          setCustomStartDate(s);
+          setCustomEndDate(e);
+        }}
+        startDate={customStartDate}
+        endDate={customEndDate}
+        onStartDateChange={(d) => {
+          setCustomStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setCustomEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('purchase');
+          setCurrentRoute('sales-analytics');
+        }}
+        analyticsTitle="Open Purchase Analytics Dashboard"
+        onExportClick={handleExportXLS}
+        exportTitle="Export Purchases to Excel / CSV"
+        onPrintClick={() => window.print()}
+        printTitle="Print Purchase Register"
+      >
+        {/* Status Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50 text-xs">
+          <button
+            onClick={() => handleStatusFilter(null)}
+            className={`px-3 py-1 rounded-lg font-medium transition-all ${
+              statusFilter === null
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            All Status
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
+            className={`px-3 py-1 rounded-lg font-medium transition-all ${
+              statusFilter === TXN_STATUS_PAID
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
+            }`}
+          >
+            Paid
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
+            className={`px-3 py-1 rounded-lg font-medium transition-all ${
+              statusFilter === TXN_STATUS_PARTIAL
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
+            }`}
+          >
+            Partial
+          </button>
+          <button
+            onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
+            className={`px-3 py-1 rounded-lg font-medium transition-all ${
+              statusFilter === TXN_STATUS_UNPAID
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
+            }`}
+          >
+            Unpaid
+          </button>
+        </div>
+      </TransactionFilterBar>
 
       {/* Main Transactions Table */}
-      <div className="flex-1 overflow-y-auto px-6 pb-6" onClick={() => setOpenMenuTxnId(null)}>
-        <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-border bg-secondary/50 text-muted-foreground uppercase text-[11px] font-semibold tracking-wider">
+      <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
+              <tr>
                 <SortableTh label="Ref #" sortKey="ref" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Supplier" sortKey="supplier" sortState={sortState} onSort={toggleSort} />

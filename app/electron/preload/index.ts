@@ -120,8 +120,12 @@ contextBridge.exposeInMainWorld('api', {
   deleteFixedAsset: (assetId: number) => ipcRenderer.invoke('banking:delete-fixed-asset', assetId),
 
   // Payment & Settlement APIs
-  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE') =>
+  getUnpaidInvoicesForParty: (partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL') =>
     ipcRenderer.invoke('payment:get-unpaid-invoices', partyId, direction),
+  linkPaymentToBills: (
+    paymentTxnId: number,
+    allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
+  ) => ipcRenderer.invoke('payment:link-to-bills', paymentTxnId, allocations),
   recordPayment: (data: any) => ipcRenderer.invoke('payment:record', data),
   deletePayment: (txnId: number) => ipcRenderer.invoke('payment:delete', txnId),
   listPayments: (filter?: any) => ipcRenderer.invoke('payment:list', filter),

@@ -28,7 +28,11 @@ interface PaymentState {
   loadPayments: (filter?: any) => Promise<void>;
   loadExpenses: (filter?: any) => Promise<void>;
   loadExpenseCategories: () => Promise<void>;
-  loadUnpaidInvoices: (partyId: number, direction: 'SALE' | 'PURCHASE') => Promise<void>;
+  loadUnpaidInvoices: (partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL') => Promise<void>;
+  linkPaymentToBills: (
+    paymentTxnId: number,
+    allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
+  ) => Promise<{ success: boolean; error?: string }>;
   recordPayment: (data: CreatePaymentInput) => Promise<boolean>;
   deletePayment: (txnId: number) => Promise<boolean>;
   recordExpense: (data: CreateExpenseInput) => Promise<boolean>;
@@ -87,7 +91,7 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
     }
   },
 
-  loadUnpaidInvoices: async (partyId: number, direction: 'SALE' | 'PURCHASE') => {
+  loadUnpaidInvoices: async (partyId: number, direction: 'SALE' | 'PURCHASE' | 'ALL') => {
     try {
       const res = await window.api.getUnpaidInvoicesForParty(partyId, direction);
       if (res.success && res.invoices) {
@@ -98,6 +102,29 @@ export const usePaymentStore = create<PaymentState>((set, get) => ({
     } catch (err: any) {
       console.error('[PaymentStore] loadUnpaidInvoices error:', err);
       set({ unpaidInvoices: [] });
+    }
+  },
+
+  linkPaymentToBills: async (
+    paymentTxnId: number,
+    allocations: Array<{ invoice_txn_id: number; allocated_amount: number }>
+  ) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.linkPaymentToBills(paymentTxnId, allocations);
+      if (res.success) {
+        await get().loadPayments();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+        }
+        set({ loading: false });
+        return { success: true };
+      }
+      set({ error: res.error, loading: false });
+      return { success: false, error: res.error || 'Failed to link payment' };
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return { success: false, error: err.message || 'Failed to link payment' };
     }
   },
 
