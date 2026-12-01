@@ -664,11 +664,10 @@ export const PaymentOutView: React.FC = () => {
                             key={sc}
                             type="button"
                             onClick={() => handleBillScopeChange(sc)}
-                            className={`px-2 py-0.5 rounded font-medium ${
-                              billLookupScope === sc
-                                ? 'bg-primary text-primary-foreground'
-                                : 'text-muted-foreground hover:text-foreground'
-                            }`}
+                            className={`px-2 py-0.5 rounded font-medium ${billLookupScope === sc
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-muted-foreground hover:text-foreground'
+                              }`}
                           >
                             {sc === 'PURCHASE' ? 'Purchases' : sc === 'SALE' ? 'Sales' : 'All Bills'}
                           </button>
@@ -693,55 +692,55 @@ export const PaymentOutView: React.FC = () => {
                         No open bills in this scope. Try switching to &quot;All Bills&quot;.
                       </div>
                     ) : (
-                    <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                      {unpaidInvoices.map((inv) => {
-                        const isAllocated = (manualAllocations[inv.txn_id] || 0) > 0;
-                        return (
-                          <div
-                            key={inv.txn_id}
-                            className={`flex items-center justify-between p-2 rounded text-xs transition-colors border ${isAllocated
-                              ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800'
-                              : 'bg-background border-border'
-                              }`}
-                          >
-                            <label className="flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={isAllocated}
-                                onChange={(e) => {
-                                  handleManualAllocationChange(
-                                    inv.txn_id,
-                                    e.target.checked ? inv.txn_balance_amount : 0
-                                  );
-                                }}
-                                className="rounded text-rose-600 focus:ring-rose-500"
-                              />
-                              <div>
-                                <span className="font-semibold text-foreground">{inv.txn_ref_number_char}</span>
-                                <span className="text-[10px] text-muted-foreground ml-2 font-mono">
-                                  Due: ₹{inv.txn_balance_amount.toFixed(2)}
-                                </span>
+                      <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                        {unpaidInvoices.map((inv) => {
+                          const isAllocated = (manualAllocations[inv.txn_id] || 0) > 0;
+                          return (
+                            <div
+                              key={inv.txn_id}
+                              className={`flex items-center justify-between p-2 rounded text-xs transition-colors border ${isAllocated
+                                ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800'
+                                : 'bg-background border-border'
+                                }`}
+                            >
+                              <label className="flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllocated}
+                                  onChange={(e) => {
+                                    handleManualAllocationChange(
+                                      inv.txn_id,
+                                      e.target.checked ? inv.txn_balance_amount : 0
+                                    );
+                                  }}
+                                  className="rounded text-rose-600 focus:ring-rose-500"
+                                />
+                                <div>
+                                  <span className="font-semibold text-foreground">{inv.txn_ref_number_char}</span>
+                                  <span className="text-[10px] text-muted-foreground ml-2 font-mono">
+                                    Due: ₹{inv.txn_balance_amount.toFixed(2)}
+                                  </span>
+                                </div>
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] text-muted-foreground">Allocate: ₹</span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max={inv.txn_balance_amount}
+                                  placeholder="0.00"
+                                  value={manualAllocations[inv.txn_id] || ''}
+                                  onChange={(e) =>
+                                    handleManualAllocationChange(inv.txn_id, parseFloat(e.target.value) || 0)
+                                  }
+                                  className="w-24 bg-secondary/50 border border-border rounded px-2 py-0.5 text-right font-mono text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
                               </div>
-                            </label>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-muted-foreground">Allocate: ₹</span>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                max={inv.txn_balance_amount}
-                                placeholder="0.00"
-                                value={manualAllocations[inv.txn_id] || ''}
-                                onChange={(e) =>
-                                  handleManualAllocationChange(inv.txn_id, parseFloat(e.target.value) || 0)
-                                }
-                                className="w-24 bg-secondary/50 border border-border rounded px-2 py-0.5 text-right font-mono text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
-                              />
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
                     )
                   )}
                 </div>

@@ -811,6 +811,16 @@ export class ReportsRepository {
       .get() as any;
     const totalPurchases = Math.round((purchaseRow?.total_purchases || 0) * 100) / 100;
 
+    // 2b. Total Expenses
+    const expenseRow = this.getConn()
+      .prepare(`
+        SELECT COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as total_expenses
+        FROM kb_transactions
+        WHERE txn_type = 7 AND txn_status != 4
+      `)
+      .get() as any;
+    const totalExpenses = Math.round((expenseRow?.total_expenses || 0) * 100) / 100;
+
     // 3. Receivables & Payables + Counts
     const partyBalances = this.getConn()
       .prepare(`
@@ -937,24 +947,67 @@ export class ReportsRepository {
       unit_name: r.unit_name,
     }));
 
-    // 7. Recent Transactions
-    const recentTxns = this.getConn()
+    // 7. Recent Transactions (overall top 40 + recent expenses so Expenses category never starves)
+    const conn = this.getConn();
+    const generalRecentTxns = conn
       .prepare(`
         SELECT 
           t.txn_id,
           t.txn_date,
           t.txn_type,
           t.txn_ref_number_char as ref_number,
-          COALESCE(n.full_name, 'Cash / Direct') as party_name,
-          (t.txn_cash_amount + t.txn_balance_amount) as amount,
+          CASE
+            WHEN t.txn_type = 7 THEN COALESCE(ec.category_name, 'General Expense')
+            ELSE COALESCE(n.full_name, 'Cash / Direct')
+          END as party_name,
+          CASE
+            WHEN t.txn_type = 7 AND t.txn_total_amount > 0 THEN t.txn_total_amount
+            ELSE (t.txn_cash_amount + t.txn_balance_amount)
+          END as amount,
           t.txn_status as status
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+        LEFT JOIN kb_expense_categories ec ON t.expense_category_id = ec.category_id
         WHERE t.txn_status != 4
         ORDER BY t.txn_date DESC, t.txn_id DESC
-        LIMIT 25
+        LIMIT 40
       `)
       .all() as any[];
+
+    const recentExpenseTxns = conn
+      .prepare(`
+        SELECT 
+          t.txn_id,
+          t.txn_date,
+          t.txn_type,
+          t.txn_ref_number_char as ref_number,
+          COALESCE(ec.category_name, 'General Expense') as party_name,
+          CASE
+            WHEN t.txn_total_amount > 0 THEN t.txn_total_amount
+            ELSE (t.txn_cash_amount + t.txn_balance_amount)
+          END as amount,
+          t.txn_status as status
+        FROM kb_transactions t
+        LEFT JOIN kb_expense_categories ec ON t.expense_category_id = ec.category_id
+        WHERE t.txn_type = 7 AND t.txn_status != 4
+        ORDER BY t.txn_date DESC, t.txn_id DESC
+        LIMIT 15
+      `)
+      .all() as any[];
+
+    const seenTxnIds = new Set<number>();
+    const recentTxns: any[] = [];
+    for (const row of [...generalRecentTxns, ...recentExpenseTxns]) {
+      if (!seenTxnIds.has(row.txn_id)) {
+        seenTxnIds.add(row.txn_id);
+        recentTxns.push(row);
+      }
+    }
+    recentTxns.sort((a, b) => {
+      const dateCmp = String(b.txn_date || '').localeCompare(String(a.txn_date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return Number(b.txn_id || 0) - Number(a.txn_id || 0);
+    });
 
     const recentTransactions = recentTxns.map((t) => {
       let voucher_name = 'Voucher';
@@ -988,6 +1041,7 @@ export class ReportsRepository {
     return {
       totalSales,
       totalPurchases,
+      totalExpenses,
       receivables,
       payables,
       partyCountReceivable,
@@ -1037,6 +1091,24 @@ export class ReportsRepository {
     };
 
     switch (period) {
+      case 'today': {
+        periodLabel = 'Today';
+        comparisonBase = 'than yesterday';
+        isDaily = true;
+        startDate = formatISODate(now);
+        endDate = startDate;
+        const yesterday = new Date(currentYear, currentMonth, currentDate - 1);
+        prevStartDate = formatISODate(yesterday);
+        prevEndDate = prevStartDate;
+        buckets.push({
+          key: startDate,
+          label: `${currentDate} ${monthNames[currentMonth]}`,
+          revenue: 0,
+          invoiceCount: 0,
+        });
+        break;
+      }
+
       case 'this_week': {
         periodLabel = 'This Week';
         comparisonBase = 'than last week';

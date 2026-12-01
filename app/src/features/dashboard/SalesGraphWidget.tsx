@@ -139,12 +139,13 @@ interface SalesGraphWidgetProps {
 }
 
 const PERIOD_OPTIONS: { id: SalesGraphPeriod; label: string }[] = [
+  { id: 'today', label: 'Today' },
   { id: 'last_month', label: 'Last Month' },
   { id: 'this_week', label: 'This Week' },
   { id: 'this_month', label: 'This Month' },
   { id: 'this_quarter', label: 'This Quarter' },
   { id: 'half_year', label: 'Half Year' },
-  { id: 'this_year', label: 'This year' },
+  { id: 'this_year', label: 'This Year' },
 ];
 
 export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
@@ -194,7 +195,10 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
   const points: SplinePoint[] = useMemo(() => {
     if (buckets.length === 0) return [];
     return buckets.map((b, idx) => {
-      const x = paddingLeft + (idx / Math.max(1, buckets.length - 1)) * innerWidth;
+      const x =
+        buckets.length === 1
+          ? paddingLeft + innerWidth / 2
+          : paddingLeft + (idx / (buckets.length - 1)) * innerWidth;
       const y = paddingTop + innerHeight - (b.revenue / maxVal) * innerHeight;
       return {
         x,
@@ -212,6 +216,10 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
   const areaPath = useMemo(() => {
     if (points.length === 0) return '';
     const baselineY = paddingTop + innerHeight;
+    if (points.length === 1) {
+      const p = points[0];
+      return `M ${p.x - 18} ${baselineY} L ${p.x - 18} ${p.y} L ${p.x + 18} ${p.y} L ${p.x + 18} ${baselineY} Z`;
+    }
     return `${curveLine} L ${points[points.length - 1].x} ${baselineY} L ${points[0].x} ${baselineY} Z`;
   }, [curveLine, points, paddingTop, innerHeight]);
 
@@ -237,7 +245,7 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
     }
   };
 
-  const currentPeriodObj = PERIOD_OPTIONS.find((p) => p.id === selectedGraphPeriod) || PERIOD_OPTIONS[2];
+  const currentPeriodObj = PERIOD_OPTIONS.find((p) => p.id === selectedGraphPeriod) || PERIOD_OPTIONS[3];
   const isPositiveGrowth = (salesGraphData?.growthPercent || 0) >= 0;
 
   // Pie chart calculation
@@ -594,7 +602,7 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
 
               {/* Bars */}
               {points.map((pt, idx) => {
-                const barWidth = Math.max(3, innerWidth / points.length - 4);
+                const barWidth = Math.min(56, Math.max(3, innerWidth / points.length - 4));
                 const barHeight = (pt.revenue / maxVal) * innerHeight;
                 const barX = pt.x - barWidth / 2;
                 const barY = paddingTop + innerHeight - barHeight;

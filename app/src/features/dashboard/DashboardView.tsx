@@ -376,52 +376,6 @@ export const DashboardView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Recent Transactions Feed (Scrollable & Clickable -> Opens Editable Bill) */}
         <div className="lg:col-span-8 bg-card border border-border/90 rounded-xl p-5 shadow-xs flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Recent Transactions
-              </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
-                {metrics?.recentTransactions?.length || 0}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="inline-flex items-center bg-secondary/50 p-0.5 rounded-lg border border-border text-[10px] font-medium">
-                {(['ALL', 'SALES', 'PURCHASE', 'PAYMENT', 'EXPENSE'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setRecentFilter(tab)}
-                    className={`px-2 py-0.5 rounded transition-all ${
-                      recentFilter === tab
-                        ? 'bg-card text-primary font-bold shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {tab === 'ALL'
-                      ? 'All'
-                      : tab === 'SALES'
-                        ? 'Sales'
-                        : tab === 'PURCHASE'
-                          ? 'Purchases'
-                          : tab === 'PAYMENT'
-                            ? 'Payments'
-                            : 'Expenses'}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setCurrentRoute('sales-invoices')}
-                className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap"
-              >
-                Open Transactions List →
-              </button>
-            </div>
-          </div>
-
           {(() => {
             const txns = (metrics?.recentTransactions || []).filter((t) => {
               if (recentFilter === 'ALL') return true;
@@ -432,58 +386,137 @@ export const DashboardView: React.FC = () => {
               return true;
             });
 
-            if (txns.length === 0) {
-              return (
-                <div className="py-10 text-center text-xs text-muted-foreground">
-                  No transactions recorded in this category yet.
-                </div>
-              );
-            }
-
             return (
-              <div className="max-h-[340px] overflow-y-auto pr-1 divide-y divide-border/60 text-xs">
-                {txns.map((txn) => (
-                  <div
-                    key={txn.txn_id}
-                    onClick={() => openEditableTransaction(txn.txn_id, txn.txn_type)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openEditableTransaction(txn.txn_id, txn.txn_type);
-                      }
-                    }}
-                    title="Click to open editable bill / voucher"
-                    className="py-2.5 px-2.5 -mx-1 rounded-lg flex items-center justify-between cursor-pointer hover:bg-primary/5 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Badge
-                        variant={txn.txn_type === 1 ? 'default' : txn.txn_type === 2 ? 'secondary' : 'outline'}
-                        className="text-[10px] font-mono shrink-0"
-                      >
-                        {txn.voucher_name}
-                      </Badge>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
-                          {txn.party_name}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground font-mono">
-                          {txn.ref_number} • {txn.txn_date}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0 ml-3">
-                      <div className="font-mono font-bold text-foreground">
-                        ₹ {txn.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground group-hover:text-primary transition-colors">
-                        {txn.status === 3 ? 'Paid' : txn.status === 2 ? 'Partial' : 'Open'} • Edit →
-                      </div>
-                    </div>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                      Recent Transactions
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
+                      {txns.length}
+                    </span>
                   </div>
-                ))}
-              </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex items-center bg-secondary/50 p-0.5 rounded-lg border border-border text-[10px] font-medium">
+                      {(['ALL', 'SALES', 'PURCHASE', 'PAYMENT', 'EXPENSE'] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setRecentFilter(tab)}
+                          className={`px-2 py-0.5 rounded transition-all ${
+                            recentFilter === tab
+                              ? 'bg-card text-primary font-bold shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {tab === 'ALL'
+                            ? 'All'
+                            : tab === 'SALES'
+                              ? 'Sales'
+                              : tab === 'PURCHASE'
+                                ? 'Purchases'
+                                : tab === 'PAYMENT'
+                                  ? 'Payments'
+                                  : 'Expenses'}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCurrentRoute(
+                          recentFilter === 'EXPENSE'
+                            ? 'purchase-expenses'
+                            : recentFilter === 'PURCHASE'
+                              ? 'purchase-bills'
+                              : recentFilter === 'PAYMENT'
+                                ? 'sales-payment-in'
+                                : 'sales-invoices'
+                        )
+                      }
+                      className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap"
+                    >
+                      {recentFilter === 'EXPENSE'
+                        ? 'Open Expenses List →'
+                        : recentFilter === 'PURCHASE'
+                          ? 'Open Purchases List →'
+                          : recentFilter === 'PAYMENT'
+                            ? 'Open Payments List →'
+                            : 'Open Transactions List →'}
+                    </button>
+                  </div>
+                </div>
+
+                {txns.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-muted-foreground space-y-2.5">
+                    <div>
+                      {recentFilter === 'EXPENSE'
+                        ? 'No expense vouchers recorded yet.'
+                        : 'No transactions recorded in this category yet.'}
+                    </div>
+                    {recentFilter === 'EXPENSE' && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentRoute('purchase-expenses')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-[11px] transition-colors"
+                      >
+                        + Record Expense
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="max-h-[340px] overflow-y-auto pr-1 divide-y divide-border/60 text-xs">
+                    {txns.map((txn) => (
+                      <div
+                        key={txn.txn_id}
+                        onClick={() => openEditableTransaction(txn.txn_id, txn.txn_type)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openEditableTransaction(txn.txn_id, txn.txn_type);
+                          }
+                        }}
+                        title="Click to open editable bill / voucher"
+                        className="py-2.5 px-2.5 -mx-1 rounded-lg flex items-center justify-between cursor-pointer hover:bg-primary/5 transition-colors group"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Badge
+                            variant={txn.txn_type === 1 ? 'default' : txn.txn_type === 2 ? 'secondary' : 'outline'}
+                            className={`text-[10px] font-mono shrink-0 ${
+                              txn.txn_type === 7
+                                ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                : ''
+                            }`}
+                          >
+                            {txn.voucher_name}
+                          </Badge>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                              {txn.party_name}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground font-mono">
+                              {txn.ref_number} • {txn.txn_date}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0 ml-3">
+                          <div className="font-mono font-bold text-foreground">
+                            ₹ {txn.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground group-hover:text-primary transition-colors">
+                            {txn.status === 3 ? 'Paid' : txn.status === 2 ? 'Partial' : 'Open'} • Edit →
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             );
           })()}
         </div>

@@ -454,6 +454,7 @@ export interface PartyAgingReport {
 // -------------------------------------------------------------
 
 export type SalesGraphPeriod =
+  | 'today'
   | 'this_week'
   | 'this_month'
   | 'last_month'

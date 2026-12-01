@@ -55,7 +55,7 @@ export const SalesAnalyticsView: React.FC = () => {
 
   const [startDate, setStartDate] = useState(monthStartStr);
   const [endDate, setEndDate] = useState(todayStr);
-  const [activeChip, setActiveChip] = useState<'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year' | 'custom'>('this_month');
+  const [activeChip, setActiveChip] = useState<'today' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year' | 'custom'>('this_month');
 
   // View state
   const [analytics, setAnalytics] = useState<DeepBusinessAnalytics | null>(null);
@@ -85,13 +85,16 @@ export const SalesAnalyticsView: React.FC = () => {
   }, [startDate, endDate, analyticsMode]);
 
   // Quick Date Filter Handlers (timezone-safe local dates)
-  const handleQuickFilter = (type: 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year') => {
+  const handleQuickFilter = (type: 'today' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year') => {
     const now = new Date();
     setActiveChip(type);
     let s = '';
     let e = todayStr;
 
-    if (type === 'this_week') {
+    if (type === 'today') {
+      s = todayStr;
+      e = todayStr;
+    } else if (type === 'this_week') {
       const oneWeekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
       s = toLocalYMD(oneWeekAgo);
       e = todayStr;
@@ -318,6 +321,14 @@ export const SalesAnalyticsView: React.FC = () => {
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-xs">
         {/* Quick Filter Chips */}
         <div className="inline-flex flex-wrap items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-border text-xs font-medium">
+          <button
+            onClick={() => handleQuickFilter('today')}
+            className={`px-3 py-1.5 rounded-md transition-all ${
+              activeChip === 'today' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Today
+          </button>
           <button
             onClick={() => handleQuickFilter('this_week')}
             className={`px-3 py-1.5 rounded-md transition-all ${
