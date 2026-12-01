@@ -335,7 +335,7 @@ export const ExpensesView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Search ref, category or vendor..."
+        searchPlaceholder="Search vendor, ref #, notes..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
           setDateFilter(preset);
@@ -361,27 +361,42 @@ export const ExpensesView: React.FC = () => {
         exportTitle="Export Expenses to Excel / CSV"
         onPrintClick={() => window.print()}
         printTitle="Print Expenses Register"
-        extraLeftControls={
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="text-xs bg-secondary/40 border border-border rounded-xl px-2.5 py-1.5 text-foreground outline-none focus:border-primary shrink-0"
+      >
+        {/* Category Filter Pills (Consistent with Sale & Purchase filter bar) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory('ALL')}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all shrink-0 ${
+              selectedCategory === 'ALL'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
           >
-            <option value="ALL">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.category_id} value={c.category_name}>
-                {c.category_name}
-              </option>
-            ))}
-          </select>
-        }
-      />
+            All Categories
+          </button>
+          {categories.map((c) => (
+            <button
+              key={c.category_id}
+              type="button"
+              onClick={() => setSelectedCategory(c.category_name)}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all shrink-0 ${
+                selectedCategory === c.category_name
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+              }`}
+            >
+              {c.category_name}
+            </button>
+          ))}
+        </div>
+      </TransactionFilterBar>
 
       {/* Expenses Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-semibold tracking-wider">
+            <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Ref Number" sortKey="ref" sortState={sortState} onSort={toggleSort} />
