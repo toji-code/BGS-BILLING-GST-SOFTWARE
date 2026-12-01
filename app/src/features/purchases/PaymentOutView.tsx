@@ -497,8 +497,14 @@ export const PaymentOutView: React.FC = () => {
 
       {/* RECORD PAYMENT-OUT MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 text-foreground max-h-[90vh] overflow-y-auto">
+        <div
+          onClick={() => setIsModalOpen(false)}
+          className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 text-foreground max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-border mb-4">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <ArrowUpRight className="w-5 h-5 text-rose-600" />

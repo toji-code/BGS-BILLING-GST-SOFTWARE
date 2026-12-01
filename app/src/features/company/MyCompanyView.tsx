@@ -771,8 +771,14 @@ export const MyCompanyView: React.FC = () => {
 
       {/* ADD USER MODAL */}
       {isAddUserOpen && (
-        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-5 text-foreground">
+        <div
+          onClick={() => setIsAddUserOpen(false)}
+          className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-5 text-foreground"
+          >
             <h3 className="font-bold text-sm mb-3">Add Staff User & Assign Role</h3>
             <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>

@@ -421,8 +421,14 @@ export const ManufacturingView: React.FC = () => {
 
       {/* Create BOM Modal */}
       {isBOMModalOpen && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-2xl w-full space-y-4 max-h-[92vh] flex flex-col">
+        <div
+          onClick={closeBOMModal}
+          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-2xl w-full space-y-4 max-h-[92vh] flex flex-col"
+          >
             <div className="flex justify-between items-center border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <Layers className="w-5 h-5 text-primary" />
@@ -590,8 +596,14 @@ export const ManufacturingView: React.FC = () => {
 
       {/* Production Run Execution Modal */}
       {isProduceModalOpen && producingBOM && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-xl w-full space-y-4 max-h-[92vh] flex flex-col">
+        <div
+          onClick={closeProduceModal}
+          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-xl w-full space-y-4 max-h-[92vh] flex flex-col"
+          >
             <div className="flex justify-between items-center border-b border-border pb-3">
               <div>
                 <h3 className="font-bold text-base text-foreground flex items-center gap-2">

@@ -43,6 +43,7 @@ export const LineItemSchema = z.object({
   item_id: z.number().nullable().optional(),
   item_name: z.string().min(1, 'Item name is required'),
   quantity: z.number().positive('Quantity must be greater than 0'),
+  lineitem_free_quantity: z.number().min(0).optional().default(0),
   priceperunit: z.number().min(0, 'Price must be non-negative'),
   discount_percent: z.number().min(0).max(100).optional().default(0),
   discount_amount: z.number().min(0).optional().default(0),

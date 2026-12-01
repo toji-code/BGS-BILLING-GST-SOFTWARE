@@ -120,8 +120,14 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
   const isEstimate = transaction.txn_type === TXN_TYPE_ESTIMATE;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-4xl bg-card border border-border shadow-2xl rounded-2xl flex flex-col max-h-[92vh] overflow-hidden">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl bg-card border border-border shadow-2xl rounded-2xl flex flex-col max-h-[92vh] overflow-hidden"
+      >
         {/* Top Action Bar */}
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-border bg-secondary/40 select-none">
           <div className="flex items-center gap-3">

@@ -4,6 +4,7 @@ import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from '.
 interface PartyState {
   parties: Party[];
   selectedParty: Party | null;
+  lastCreatedParty: Party | null;
   stats: PartySummaryStats | null;
   groups: PartyGroup[];
   filter: PartyFilter;
@@ -29,6 +30,7 @@ interface PartyState {
 export const usePartyStore = create<PartyState>((set, get) => ({
   parties: [],
   selectedParty: null,
+  lastCreatedParty: null,
   stats: null,
   groups: [],
   filter: { search: '', type: 0, group_id: 0 },
@@ -112,9 +114,17 @@ export const usePartyStore = create<PartyState>((set, get) => ({
       }
 
       if (res.success && res.party) {
+        const isNewCreate = !(editing && editing.name_id);
+        set({ selectedParty: res.party });
         await get().loadParties();
         await get().loadStats();
-        set({ isAddEditModalOpen: false, editingParty: null, selectedParty: res.party, isLoading: false });
+        set({
+          isAddEditModalOpen: false,
+          editingParty: null,
+          selectedParty: res.party,
+          lastCreatedParty: isNewCreate ? res.party : get().lastCreatedParty,
+          isLoading: false,
+        });
         return true;
       } else {
         set({ error: res.error || 'Failed to save party', isLoading: false });

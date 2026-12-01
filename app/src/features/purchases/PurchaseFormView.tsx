@@ -44,6 +44,7 @@ import {
 } from '../../utils/gst-calculator';
 import { Item } from '../../types/item';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import { ItemSearchDropdown } from '../../components/common/ItemSearchDropdown';
 
 interface PurchaseFormViewProps {
   onClose: () => void;
@@ -97,6 +98,7 @@ interface DraftPurchaseInvoice {
 const createDefaultLine = (): CreateLineItemInput => ({
   item_name: '',
   quantity: 1,
+  lineitem_free_quantity: 0,
   priceperunit: 0,
   discount_percent: 0,
   discount_amount: 0,
@@ -130,8 +132,8 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
 
   const editingTxn = propEditingTxn ?? storeEditingTxn;
 
-  const { parties, loadParties, openCreateModal: openPartyModal, selectedParty } = usePartyStore();
-  const { items, loadItems, openCreateModal: openItemModal, selectedItem } = useItemStore();
+  const { parties, loadParties, openCreateModal: openPartyModal, lastCreatedParty } = usePartyStore();
+  const { items, loadItems, openCreateModal: openItemModal, lastCreatedItem } = useItemStore();
   const { stores, loadStores } = useInventoryStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { activeCompany } = useCompanyStore();
@@ -150,8 +152,8 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
 
   const pendingItemRowRef = useRef<number | null>(null);
   const pendingPartySelectRef = useRef<boolean>(false);
-  const prevSelectedItemRef = useRef<Item | null>(null);
-  const prevSelectedPartyRef = useRef<Party | null>(null);
+  const handledCreatedItemRef = useRef<Item | null>(lastCreatedItem);
+  const handledCreatedPartyRef = useRef<Party | null>(lastCreatedParty);
 
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -242,6 +244,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
             item_id: li.item_id || undefined,
             item_name: li.item_name || '',
             quantity: li.quantity || 1,
+            lineitem_free_quantity: li.lineitem_free_quantity || 0,
             priceperunit: li.priceperunit || 0,
             discount_percent: li.discount_percent || 0,
             discount_amount: li.discount_amount || 0,
@@ -436,25 +439,26 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
 
   // Auto-fill newly created item into the pending line item
   useEffect(() => {
-    if (selectedItem && selectedItem !== prevSelectedItemRef.current) {
-      prevSelectedItemRef.current = selectedItem;
+    if (lastCreatedItem && lastCreatedItem !== handledCreatedItemRef.current) {
+      handledCreatedItemRef.current = lastCreatedItem;
       if (pendingItemRowRef.current !== null) {
-        handleSelectInlineItem(pendingItemRowRef.current, selectedItem);
+        const targetIdx = pendingItemRowRef.current;
         pendingItemRowRef.current = null;
+        handleSelectInlineItem(targetIdx, lastCreatedItem);
       }
     }
-  }, [selectedItem]);
+  }, [lastCreatedItem]);
 
-  // Auto-fill newly created party
+  // Auto-fill newly created party immediately after saving
   useEffect(() => {
-    if (selectedParty && selectedParty !== prevSelectedPartyRef.current) {
-      prevSelectedPartyRef.current = selectedParty;
+    if (lastCreatedParty && lastCreatedParty !== handledCreatedPartyRef.current) {
+      handledCreatedPartyRef.current = lastCreatedParty;
       if (pendingPartySelectRef.current) {
-        handleSelectParty(selectedParty);
         pendingPartySelectRef.current = false;
+        handleSelectParty(lastCreatedParty);
       }
     }
-  }, [selectedParty]);
+  }, [lastCreatedParty]);
 
   // Close draft tab (if last tab, close page and return to previous route)
   const handleCloseDraftTab = (idToClose: string, e: React.MouseEvent) => {
@@ -812,6 +816,10 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
     return activeDraft.lineItems.reduce((acc, li) => acc + (Number(li.quantity) || 0), 0);
   }, [activeDraft.lineItems]);
 
+  const totalFreeQty = useMemo(() => {
+    return activeDraft.lineItems.reduce((acc, li) => acc + (Number(li.lineitem_free_quantity) || 0), 0);
+  }, [activeDraft.lineItems]);
+
   const totalDiscount = useMemo(() => {
     return calculationResult.lines.reduce((acc, l) => acc + (l.discountAmount || 0), 0);
   }, [calculationResult.lines]);
@@ -1123,6 +1131,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                   <th className="py-2.5 px-2 w-8 text-center border-r border-slate-200 dark:border-slate-700">#</th>
                   <th className="py-2.5 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
                   <th className="py-2.5 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
+                  <th className="py-2.5 px-2 w-16 text-center border-r border-slate-200 dark:border-slate-700">FREE QTY</th>
                   <th className="py-2.5 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
                   <th className="py-2.5 px-2 w-36 text-right border-r border-slate-200 dark:border-slate-700">
                     <div className="flex items-center justify-between">
@@ -1190,90 +1199,15 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                           className="w-full bg-transparent px-1 py-1 text-xs text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded"
                         />
 
-                        {/* Full-Width Horizontally Expanded Inline Item Dropdown */}
+                        {/* Consistent Wide Light-Shaded Item Search Dropdown */}
                         {activeItemDropdownIdx === idx && (
-                          <div
-                            className="absolute left-0 top-full mt-1 w-[760px] min-w-[700px] max-w-[85vw] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl rounded-xl z-[60] overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
-                            onMouseDown={(e) => e.preventDefault()}
-                          >
-                            {/* Prompt to create new item if typed name not in catalog */}
-                            {li.item_name &&
-                              !items.some(
-                                (it) => it.item_name.toLowerCase() === li.item_name.trim().toLowerCase()
-                              ) && (
-                                <div
-                                  onClick={() => handlePromptCreateNewItem(idx, li.item_name)}
-                                  className="p-2.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 cursor-pointer flex items-center justify-between text-blue-700 dark:text-blue-300 font-semibold border-b border-blue-200 dark:border-blue-800 transition-colors"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <Plus className="w-4 h-4 stroke-[2.5]" />
-                                    <span>Create new item "{li.item_name}"</span>
-                                  </div>
-                                  <span className="text-[10px] bg-blue-200 dark:bg-blue-800/80 px-2 py-0.5 rounded text-blue-900 dark:text-blue-100 font-mono">
-                                    Press Enter ↵
-                                  </span>
-                                </div>
-                              )}
-
-                            <div className="grid grid-cols-12 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wide">
-                              <div className="col-span-4">ITEM NAME & CODE</div>
-                              <div className="col-span-2">CATEGORY</div>
-                              <div className="col-span-2 text-right">PURCHASE COST</div>
-                              <div className="col-span-2 text-right">SALE PRICE / MRP</div>
-                              <div className="col-span-2 text-right">STOCK QTY</div>
-                            </div>
-
-                            <div className="max-h-64 overflow-y-auto">
-                              {items
-                                .filter(
-                                  (it) =>
-                                    !li.item_name ||
-                                    it.item_name.toLowerCase().includes(li.item_name.toLowerCase()) ||
-                                    (it.item_code &&
-                                      it.item_code.toLowerCase().includes(li.item_name.toLowerCase()))
-                                )
-                                .slice(0, 30)
-                                .map((item) => {
-                                  const stock = item.item_stock_quantity || 0;
-                                  return (
-                                    <div
-                                      key={item.item_id || item.id}
-                                      onClick={() => handleSelectInlineItem(idx, item)}
-                                      className="grid grid-cols-12 px-3 py-2 hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer items-center text-xs transition-colors border-b border-slate-100 dark:border-slate-800/60"
-                                    >
-                                      <div className="col-span-4 font-semibold text-slate-800 dark:text-white truncate pr-2">
-                                        <div className="truncate">{item.item_name}</div>
-                                        {item.item_code && (
-                                          <div className="text-[10px] text-slate-400 font-mono font-normal">
-                                            #{item.item_code}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="col-span-2 text-[11px] text-slate-500 truncate">
-                                        {item.category_name || 'General'}
-                                      </div>
-                                      <div className="col-span-2 text-right font-mono text-slate-700 dark:text-slate-300 font-semibold">
-                                        <div>₹{Number(item.item_purchase_unit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                                      </div>
-                                      <div className="col-span-2 text-right font-mono text-slate-500">
-                                        <div>₹{Number(item.item_sale_unit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                                        {item.item_mrp ? (
-                                          <div className="text-[9px] text-slate-400 font-normal">
-                                            MRP ₹{item.item_mrp}
-                                          </div>
-                                        ) : null}
-                                      </div>
-                                      <div
-                                        className={`col-span-2 text-right font-mono font-bold ${stock > 0 ? 'text-emerald-600' : 'text-rose-500'
-                                          }`}
-                                      >
-                                        {stock} {item.base_unit_name || ''}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                            </div>
-                          </div>
+                          <ItemSearchDropdown
+                            items={items}
+                            query={li.item_name}
+                            mode="purchase"
+                            onSelectItem={(selected) => handleSelectInlineItem(idx, selected)}
+                            onCreateNewItem={(prefillName) => handlePromptCreateNewItem(idx, prefillName)}
+                          />
                         )}
                       </td>
 
@@ -1292,6 +1226,20 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                           }
                           onKeyDown={(e) => handleQtyKeyDown(idx, e)}
                           className="w-full bg-transparent px-1 py-0.5 text-xs text-right font-mono font-bold text-slate-800 dark:text-white outline-none focus:bg-blue-50/40 rounded"
+                        />
+                      </td>
+
+                      {/* FREE QTY */}
+                      <td className="py-1.5 px-2 border-r border-slate-200 dark:border-slate-800">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={li.lineitem_free_quantity || 0}
+                          onChange={(e) =>
+                            handleUpdateLine(idx, 'lineitem_free_quantity', parseFloat(e.target.value) || 0)
+                          }
+                          className="w-full bg-transparent px-1 py-0.5 text-xs text-right font-mono text-emerald-600 dark:text-emerald-400 outline-none focus:bg-blue-50/40 rounded"
                         />
                       </td>
 
@@ -1409,9 +1357,12 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
             </button>
 
             {/* TOTAL Row summary */}
-            <div className="flex items-center gap-8 font-mono text-xs">
+            <div className="flex items-center gap-6 font-mono text-xs">
               <span className="font-bold text-slate-700 dark:text-slate-200 uppercase">TOTAL</span>
               <span className="text-slate-700 dark:text-slate-300 font-bold">Qty: {totalQty}</span>
+              {totalFreeQty > 0 && (
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">Free: {totalFreeQty}</span>
+              )}
               <span className="text-slate-500">Disc: ₹{totalDiscount.toFixed(2)}</span>
               <span className="text-slate-500">Tax: ₹{totalTax.toFixed(2)}</span>
               <span className="font-bold text-sm text-blue-600 dark:text-blue-400">

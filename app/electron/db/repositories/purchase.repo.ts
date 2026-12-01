@@ -197,7 +197,7 @@ export class PurchaseRepository {
       // 4. Insert Line Items
       const insertLineStmt = conn.prepare(`
         INSERT INTO kb_lineitems (
-          lineitem_txn_id, item_id, item_name, quantity, priceperunit,
+          lineitem_txn_id, item_id, item_name, quantity, lineitem_free_quantity, priceperunit,
           lineitem_discount_percent, lineitem_discount_amount, total_amount, lineitem_unit_id,
           lineitem_tax_id, lineitem_tax_type, lineitem_tax_amount,
           lineitem_taxable_amount, lineitem_cgst_amount, lineitem_sgst_amount,
@@ -205,7 +205,7 @@ export class PurchaseRepository {
           lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
           lineitem_batch_number, lineitem_serial_number
         ) VALUES (
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?,
           ?, ?, ?,
@@ -225,6 +225,7 @@ export class PurchaseRepository {
           itemInput.item_id || null,
           itemInput.item_name,
           itemInput.quantity,
+          itemInput.lineitem_free_quantity || 0,
           itemInput.priceperunit,
           itemInput.discount_percent || 0,
           lineCalc.discountAmount,
@@ -272,12 +273,13 @@ export class PurchaseRepository {
       for (const item of input.line_items) {
         if (!item.item_id) continue;
 
-        // A. Increase physical item stock
+        // A. Increase physical item stock (billed + free qty)
+        const totalInwardQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
         conn
           .prepare(
             'UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?'
           )
-          .run(item.quantity, item.item_id);
+          .run(totalInwardQty, item.item_id);
 
         // B. Update / Insert Warehouse stock (store_stock)
         const existingStoreStock = conn
@@ -287,11 +289,11 @@ export class PurchaseRepository {
         if (existingStoreStock) {
           conn
             .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE id = ?')
-            .run(item.quantity, existingStoreStock.id);
+            .run(totalInwardQty, existingStoreStock.id);
         } else {
           conn
             .prepare('INSERT INTO store_stock (store_id, item_id, quantity) VALUES (?, ?, ?)')
-            .run(storeId, item.item_id, item.quantity);
+            .run(storeId, item.item_id, totalInwardQty);
         }
 
         // C. Update purchase price if opted
@@ -371,19 +373,20 @@ export class PurchaseRepository {
       for (const item of input.line_items) {
         if (!item.item_id) continue;
 
-        // Decrement item stock
+        // Decrement item stock (billed + free qty)
+        const totalOutQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
         conn
           .prepare(
             'UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?'
           )
-          .run(item.quantity, item.item_id);
+          .run(totalOutQty, item.item_id);
 
         // Decrement warehouse stock
         conn
           .prepare(
             'UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?'
           )
-          .run(item.quantity, storeId, item.item_id);
+          .run(totalOutQty, storeId, item.item_id);
 
         // Valuation update
         conn
@@ -495,14 +498,15 @@ export class PurchaseRepository {
     if (txn.txn_type === TXN_TYPE_PURCHASE_BILL) {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
+        const totalInwardQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
 
         conn
           .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?')
-          .run(li.quantity, li.item_id);
+          .run(totalInwardQty, li.item_id);
 
         conn
           .prepare('UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?')
-          .run(li.quantity, storeId, li.item_id);
+          .run(totalInwardQty, storeId, li.item_id);
 
         conn
           .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
@@ -533,14 +537,15 @@ export class PurchaseRepository {
     } else if (txn.txn_type === TXN_TYPE_PURCHASE_RETURN) {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
+        const totalOutQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
 
         conn
           .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?')
-          .run(li.quantity, li.item_id);
+          .run(totalOutQty, li.item_id);
 
         conn
           .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE store_id = ? AND item_id = ?')
-          .run(li.quantity, storeId, li.item_id);
+          .run(totalOutQty, storeId, li.item_id);
 
         conn
           .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
@@ -671,7 +676,7 @@ export class PurchaseRepository {
 
       const insertLineStmt = conn.prepare(`
         INSERT INTO kb_lineitems (
-          lineitem_txn_id, item_id, item_name, quantity, priceperunit,
+          lineitem_txn_id, item_id, item_name, quantity, lineitem_free_quantity, priceperunit,
           lineitem_discount_percent, lineitem_discount_amount, total_amount, lineitem_unit_id,
           lineitem_tax_id, lineitem_tax_type, lineitem_tax_amount,
           lineitem_taxable_amount, lineitem_cgst_amount, lineitem_sgst_amount,
@@ -679,7 +684,7 @@ export class PurchaseRepository {
           lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
           lineitem_batch_number, lineitem_serial_number
         ) VALUES (
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?,
           ?, ?, ?,
@@ -698,6 +703,7 @@ export class PurchaseRepository {
           itemInput.item_id || null,
           itemInput.item_name,
           itemInput.quantity,
+          itemInput.lineitem_free_quantity || 0,
           itemInput.priceperunit,
           itemInput.discount_percent || 0,
           lineCalc.discountAmount,
@@ -802,6 +808,7 @@ export class PurchaseRepository {
         item_name: lr.item_name,
         item_code: lr.item_code,
         quantity: lr.quantity,
+        lineitem_free_quantity: lr.lineitem_free_quantity || 0,
         priceperunit: lr.priceperunit,
         discount_percent: lr.lineitem_discount_percent || 0,
         discount_amount: lr.lineitem_discount_amount || 0,

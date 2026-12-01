@@ -33,9 +33,9 @@ export class PartyRepository {
     }
 
     if (filter?.search && filter.search.trim().length > 0) {
-      query += ' AND (full_name LIKE ? OR phone_number LIKE ? OR name_gstin_number LIKE ?)';
+      query += ' AND (full_name LIKE ? OR phone_number LIKE ? OR name_gstin_number LIKE ? OR address LIKE ? OR name_shipping_address LIKE ? OR pincode LIKE ? OR name_state LIKE ?)';
       const term = `%${filter.search.trim()}%`;
-      params.push(term, term, term);
+      params.push(term, term, term, term, term, term, term);
     }
 
     query += ' ORDER BY full_name ASC';

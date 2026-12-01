@@ -170,13 +170,13 @@ export class SalesRepository {
       // 4. Insert Line Items into kb_lineitems
       const insertLineStmt = conn.prepare(`
         INSERT INTO kb_lineitems (
-          lineitem_txn_id, item_id, item_name, quantity, priceperunit,
+          lineitem_txn_id, item_id, item_name, quantity, lineitem_free_quantity, priceperunit,
           total_amount, lineitem_tax_amount, lineitem_taxable_amount, lineitem_cgst_amount,
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
           lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate
         ) VALUES (
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
@@ -193,6 +193,7 @@ export class SalesRepository {
           itemInput.item_id || null,
           itemInput.item_name,
           itemInput.quantity,
+          itemInput.lineitem_free_quantity || 0,
           itemInput.priceperunit,
           itemCalc.lineTotal,
           itemCalc.taxAmount,
@@ -247,7 +248,8 @@ export class SalesRepository {
             .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
             .get(li.item_id) as any;
           if (item && item.item_type === 1) {
-            const newQty = item.item_stock_quantity - li.quantity;
+            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+            const newQty = item.item_stock_quantity - totalQty;
             const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
             conn
               .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
@@ -265,7 +267,8 @@ export class SalesRepository {
               .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
               .get(li.item_id) as any;
             if (item && item.item_type === 1) {
-              const newQty = item.item_stock_quantity - li.quantity;
+              const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+              const newQty = item.item_stock_quantity - totalQty;
               const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
               conn
                 .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
@@ -290,7 +293,8 @@ export class SalesRepository {
             .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
             .get(li.item_id) as any;
           if (item && item.item_type === 1) {
-            const newQty = item.item_stock_quantity + li.quantity;
+            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+            const newQty = item.item_stock_quantity + totalQty;
             const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
             conn
               .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
@@ -337,7 +341,8 @@ export class SalesRepository {
             .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
             .get(li.item_id) as any;
           if (item && item.item_type === 1) {
-            const newQty = item.item_stock_quantity + li.quantity;
+            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+            const newQty = item.item_stock_quantity + totalQty;
             const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
             conn
               .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
@@ -352,7 +357,8 @@ export class SalesRepository {
             .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
             .get(li.item_id) as any;
           if (item && item.item_type === 1) {
-            const newQty = item.item_stock_quantity - li.quantity;
+            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+            const newQty = item.item_stock_quantity - totalQty;
             const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
             conn
               .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
@@ -462,13 +468,13 @@ export class SalesRepository {
 
       const insertLineStmt = conn.prepare(`
         INSERT INTO kb_lineitems (
-          lineitem_txn_id, item_id, item_name, quantity, priceperunit,
+          lineitem_txn_id, item_id, item_name, quantity, lineitem_free_quantity, priceperunit,
           total_amount, lineitem_tax_amount, lineitem_taxable_amount, lineitem_cgst_amount,
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
           lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate
         ) VALUES (
-          ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
@@ -484,6 +490,7 @@ export class SalesRepository {
           itemInput.item_id || null,
           itemInput.item_name,
           itemInput.quantity,
+          itemInput.lineitem_free_quantity || 0,
           itemInput.priceperunit,
           itemCalc.lineTotal,
           itemCalc.taxAmount,
@@ -679,6 +686,7 @@ export class SalesRepository {
         item_id: l.item_id,
         item_name: l.item_name,
         quantity: l.quantity,
+        lineitem_free_quantity: l.lineitem_free_quantity || 0,
         priceperunit: l.priceperunit,
         total_amount: l.total_amount,
         lineitem_tax_amount: l.lineitem_tax_amount,

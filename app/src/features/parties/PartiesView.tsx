@@ -5,7 +5,6 @@ import { Party } from '../../types/party';
 import { PartyStatementItem } from '../../types/reports';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card } from '../../components/ui/card';
 import {
   AlertCircle,
   Archive,
@@ -175,7 +174,7 @@ export const PartiesView: React.FC = () => {
               <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-muted-foreground" />
               <input
                 type="text"
-                placeholder="Search by name, phone, GSTIN..."
+                placeholder="Search name, phone, address, place, GSTIN..."
                 value={filter.search || ''}
                 onChange={(e) => setFilter({ search: e.target.value })}
                 className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-secondary border border-border focus:outline-none focus:ring-1 focus:ring-primary"
@@ -324,200 +323,182 @@ export const PartiesView: React.FC = () => {
         <div className="flex-1 flex flex-col bg-background overflow-hidden">
           {selectedParty ? (
             <div className="flex-1 flex flex-col overflow-hidden">
-              {/* Party Header Card */}
-              <div className="p-6 border-b border-border bg-card/30 shrink-0">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-xl font-bold text-foreground">
+              {/* Top ~1/3 Compact Party Details + Inline Profile & Addresses Above the Line */}
+              <div className="px-5 py-3 border-b border-border bg-card/30 shrink-0 max-h-[36%] overflow-y-auto space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-bold text-foreground truncate">
                         {selectedParty.full_name}
                       </h2>
-                      <Badge variant={selectedParty.gst_type === 'Regular' ? 'default' : 'outline'}>
+                      <Badge variant={selectedParty.gst_type === 'Regular' ? 'default' : 'outline'} className="text-[10px] py-0 h-5">
                         {selectedParty.gst_type}
                       </Badge>
-                      <Badge variant="outline" className="text-muted-foreground">
+                      <Badge variant="outline" className="text-[10px] py-0 h-5 text-muted-foreground">
                         {getGroupTitle(selectedParty.party_group_id)}
                       </Badge>
                     </div>
 
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground pt-1">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground mt-1">
                       {selectedParty.phone_number && (
                         <span className="flex items-center gap-1">
-                          <Phone className="w-3.5 h-3.5 text-primary" />
+                          <Phone className="w-3 h-3 text-primary" />
                           {selectedParty.phone_number}
                         </span>
                       )}
                       {selectedParty.email && (
                         <span className="flex items-center gap-1">
-                          <Mail className="w-3.5 h-3.5 text-primary" />
+                          <Mail className="w-3 h-3 text-primary" />
                           {selectedParty.email}
                         </span>
                       )}
                       <span className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-primary" />
+                        <MapPin className="w-3 h-3 text-primary" />
                         {selectedParty.name_state}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab(activeTab === 'profile' ? 'transactions' : 'profile')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors flex items-center gap-1 ${
+                        activeTab === 'profile'
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-secondary/60 text-foreground border-border hover:bg-secondary'
+                      }`}
+                    >
+                      <User className="w-3 h-3" />
+                      <span>{activeTab === 'profile' ? 'Hide Profile & Address' : 'Profile & Address'}</span>
+                    </button>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => openEditModal(selectedParty)}
-                      className="gap-1.5"
+                      className="h-7 px-2.5 text-[11px] gap-1"
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      Edit Party
+                      <Edit2 className="w-3 h-3" />
+                      Edit
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handleArchive(selectedParty)}
-                      className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+                      className="h-7 px-2 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+                      title="Archive Party"
                     >
                       <Archive className="w-3.5 h-3.5" />
                     </Button>
                   </div>
                 </div>
 
-                {/* Balances & Credit Row */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5 pt-4 border-t border-border/60">
-                  <div className="p-3 rounded-lg bg-secondary/40 border border-border">
-                    <span className="text-[11px] text-muted-foreground block mb-0.5">
-                      Net Current Balance
-                    </span>
-                    <span
-                      className={`text-lg font-bold ${selectedParty.amount > 0
-                        ? 'text-amber-500'
-                        : selectedParty.amount < 0
-                          ? 'text-emerald-500'
-                          : 'text-foreground'
+                {/* Compact KPI Strip: Balance | GSTIN | Credit Limit */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div className="px-3 py-2 rounded-lg bg-secondary/40 border border-border flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] text-muted-foreground block">Net Current Balance</span>
+                      <span
+                        className={`text-sm font-bold font-mono ${
+                          selectedParty.amount > 0
+                            ? 'text-amber-500'
+                            : selectedParty.amount < 0
+                              ? 'text-emerald-500'
+                              : 'text-foreground'
                         }`}
-                    >
-                      ₹{Math.abs(selectedParty.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground block">
+                      >
+                        ₹{Math.abs(selectedParty.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground text-right">
                       {selectedParty.amount > 0
-                        ? '(To Receive / Receivable)'
+                        ? 'Receivable'
                         : selectedParty.amount < 0
-                          ? '(To Pay / Payable)'
+                          ? 'Payable'
                           : 'Settled'}
                     </span>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-secondary/40 border border-border">
-                    <span className="text-[11px] text-muted-foreground block mb-0.5">
-                      GSTIN & Verification
-                    </span>
-                    <span className="text-sm font-mono font-semibold text-foreground block">
-                      {selectedParty.name_gstin_number || 'Unregistered Party'}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                      {selectedParty.name_gstin_number ? 'Valid GSTIN Structure' : 'B2C Sales'}
-                    </span>
+                  <div className="px-3 py-2 rounded-lg bg-secondary/40 border border-border flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-muted-foreground block">GSTIN & Status</span>
+                      <span className="text-xs font-mono font-semibold text-foreground truncate block">
+                        {selectedParty.name_gstin_number || 'Unregistered'}
+                      </span>
+                    </div>
+                    <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
                   </div>
 
-                  <div className="p-3 rounded-lg bg-secondary/40 border border-border">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-0.5">
+                  <div className="px-3 py-2 rounded-lg bg-secondary/40 border border-border">
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                       <span>Credit Limit</span>
-                      <span>
+                      <span className="font-mono">
                         {selectedParty.credit_limit_enabled ? `Max ₹${selectedParty.credit_limit.toLocaleString('en-IN')}` : 'Disabled'}
                       </span>
                     </div>
                     {selectedParty.credit_limit_enabled ? (
-                      <div className="space-y-1.5 mt-1">
-                        <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
-                          <div
-                            className="bg-primary h-full rounded-full transition-all"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                ((Math.max(0, selectedParty.amount) / (selectedParty.credit_limit || 1)) * 100)
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-[10px] text-muted-foreground block">
-                          ₹{Math.max(0, selectedParty.amount).toLocaleString('en-IN')} of ₹
-                          {selectedParty.credit_limit.toLocaleString('en-IN')} utilized
-                        </span>
+                      <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden mt-1.5">
+                        <div
+                          className="bg-primary h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (Math.max(0, selectedParty.amount) / (selectedParty.credit_limit || 1)) * 100
+                            )}%`,
+                          }}
+                        />
                       </div>
                     ) : (
-                      <span className="text-sm font-semibold text-muted-foreground block mt-1">
-                        No credit restrictions
+                      <span className="text-[11px] font-semibold text-muted-foreground block mt-0.5">
+                        No restrictions
                       </span>
                     )}
                   </div>
                 </div>
-              </div>
 
-              {/* Tabs Bar */}
-              <div className="flex items-center gap-6 px-6 border-b border-border bg-card/20 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('profile')}
-                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'profile'
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  <User className="w-4 h-4" />
-                  Profile & Addresses
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('transactions')}
-                  className={`py-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'transactions'
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  <FileText className="w-4 h-4" />
-                  Transaction Ledger
-                </button>
-              </div>
-
-              {/* Tab Content */}
-              <div className="flex-1 overflow-y-auto p-6">
-                {activeTab === 'profile' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
-                    {/* Billing Address Card */}
-                    <Card className="p-4 space-y-2">
-                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                        <Building2 className="w-4 h-4 text-primary" />
-                        Billing Address
-                      </span>
-                      <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
-                        {selectedParty.address || 'No billing address provided.'}
-                      </p>
-                      {selectedParty.pincode && (
-                        <p className="text-xs font-mono text-muted-foreground">
-                          PIN: {selectedParty.pincode}
-                        </p>
-                      )}
-                    </Card>
-
-                    {/* Shipping Address Card */}
-                    <Card className="p-4 space-y-2">
-                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                        <MapPin className="w-4 h-4 text-primary" />
-                        Shipping / Delivery Address
-                      </span>
-                      <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
-                        {selectedParty.name_shipping_address || selectedParty.address || 'Same as billing address.'}
-                      </p>
-                      {selectedParty.name_shipping_pincode && (
-                        <p className="text-xs font-mono text-muted-foreground">
-                          PIN: {selectedParty.name_shipping_pincode}
-                        </p>
-                      )}
-                    </Card>
+                {/* Addresses Inline Section ABOVE the Line */}
+                {(activeTab === 'profile' || selectedParty.address || selectedParty.name_shipping_address) && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1 text-[11px]">
+                    <div className="px-3 py-1.5 rounded-lg bg-secondary/25 border border-border/70 flex items-start gap-2">
+                      <Building2 className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground">Billing Address: </span>
+                        <span className="text-muted-foreground">
+                          {selectedParty.address || 'Not provided'}
+                          {selectedParty.pincode ? ` (PIN: ${selectedParty.pincode})` : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-lg bg-secondary/25 border border-border/70 flex items-start gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground">Shipping Address: </span>
+                        <span className="text-muted-foreground">
+                          {selectedParty.name_shipping_address || selectedParty.address || 'Same as billing'}
+                          {selectedParty.name_shipping_pincode ? ` (PIN: ${selectedParty.name_shipping_pincode})` : ''}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 )}
+              </div>
 
-                {activeTab === 'transactions' && (
+              {/* Bottom ~2/3 Dedicated Transaction Ledger Header + Table */}
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-2 border-b border-border bg-card/20 shrink-0">
+                  <div className="flex items-center gap-2 text-xs font-bold text-primary">
+                    <FileText className="w-4 h-4" />
+                    <span>Transaction Ledger</span>
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {partyTransactions.length} entries
+                    </Badge>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Click any transaction row to open editable bill / voucher
+                  </span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4">
                   <div className="space-y-4">
                     {isLoadingTxns ? (
                       <div className="py-12 text-center text-xs text-muted-foreground">
@@ -541,10 +522,6 @@ export const PartiesView: React.FC = () => {
                       </div>
                     ) : (
                       <div className="border border-border rounded-xl overflow-hidden shadow-xs bg-card">
-                        <div className="px-3 py-2 bg-secondary/30 border-b border-border flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span>Chronological Party Statement ({partyTransactions.length} entries)</span>
-                          <span className="text-primary font-medium">Click any transaction row to inspect bill / voucher</span>
-                        </div>
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
                             <tr>
@@ -602,7 +579,7 @@ export const PartiesView: React.FC = () => {
                       </div>
                     )}
                   </div>
-                )}
+                </div>
               </div>
             </div>
           ) : (

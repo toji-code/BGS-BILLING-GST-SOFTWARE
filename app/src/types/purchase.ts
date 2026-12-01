@@ -76,6 +76,7 @@ export interface PurchaseLineItem {
   item_name: string;
   item_code?: string;
   quantity: number;
+  lineitem_free_quantity?: number;
   priceperunit: number;
   discount_percent: number;
   discount_amount: number;

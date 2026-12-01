@@ -167,9 +167,12 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-200">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-200 cursor-pointer"
+    >
       <div
-        className="w-full sm:w-1/2 max-w-2xl h-full bg-card border-l border-border shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-250"
+        className="w-full sm:w-1/2 max-w-2xl h-full bg-card border-l border-border shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-250 cursor-default"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Strip */}

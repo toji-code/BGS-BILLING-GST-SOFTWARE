@@ -13,6 +13,7 @@ import {
 interface ItemState {
   items: Item[];
   selectedItem: Item | null;
+  lastCreatedItem: Item | null;
   stats: InventorySummaryStats | null;
   categories: ItemCategory[];
   units: ItemUnit[];
@@ -53,6 +54,7 @@ interface ItemState {
 export const useItemStore = create<ItemState>((set, get) => ({
   items: [],
   selectedItem: null,
+  lastCreatedItem: null,
   stats: null,
   categories: [],
   units: [],
@@ -219,9 +221,18 @@ export const useItemStore = create<ItemState>((set, get) => ({
       }
 
       if (res.success && res.item) {
+        const isNewCreate = !(editing && (editing.item_id || editing.id));
+        const normalizedItem = { ...res.item, id: res.item.item_id ?? res.item.id };
+        set({ selectedItem: normalizedItem });
         await get().loadItems();
         await get().loadStats();
-        set({ isAddEditModalOpen: false, editingItem: null, selectedItem: res.item, isLoading: false });
+        set({
+          isAddEditModalOpen: false,
+          editingItem: null,
+          selectedItem: normalizedItem,
+          lastCreatedItem: isNewCreate ? normalizedItem : get().lastCreatedItem,
+          isLoading: false,
+        });
         return true;
       } else {
         set({ error: res.error || 'Failed to save item', isLoading: false });

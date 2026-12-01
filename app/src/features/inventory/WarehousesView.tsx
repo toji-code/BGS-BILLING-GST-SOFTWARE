@@ -338,8 +338,14 @@ export const WarehousesView: React.FC = () => {
 
       {/* Add / Edit Warehouse Modal */}
       {isStoreModalOpen && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-md w-full space-y-4">
+        <div
+          onClick={closeStoreModal}
+          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-md w-full space-y-4"
+          >
             <div className="flex justify-between items-center border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <Warehouse className="w-5 h-5 text-primary" />
@@ -427,8 +433,14 @@ export const WarehousesView: React.FC = () => {
 
       {/* Stock Transfer Modal */}
       {isTransferModalOpen && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-2xl w-full space-y-4 max-h-[90vh] flex flex-col">
+        <div
+          onClick={closeTransferModal}
+          className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl shadow-xl p-6 max-w-2xl w-full space-y-4 max-h-[90vh] flex flex-col"
+          >
             <div className="flex justify-between items-center border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5 text-primary" />

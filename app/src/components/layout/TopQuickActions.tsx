@@ -4,6 +4,7 @@ import {
   ShoppingCart,
   ShoppingBag,
   ChevronDown,
+  ArrowLeft,
   Receipt,
   ArrowDownLeft,
   ArrowUpRight,
@@ -34,7 +35,7 @@ import {
 
 export const TopQuickActions: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
-  const { setCurrentRoute } = useUIStore();
+  const { currentRoute, setCurrentRoute } = useUIStore();
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
 
@@ -53,6 +54,22 @@ export const TopQuickActions: React.FC = () => {
   return (
     <div className="h-11 border-b border-border bg-card/60 backdrop-blur-sm px-4 flex items-center justify-between gap-3 select-none">
       <div className="flex items-center gap-2">
+        {currentRoute !== 'dashboard' && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCurrentRoute('dashboard')}
+              className="h-8 text-xs font-semibold gap-1.5 border-border bg-background hover:bg-secondary text-foreground"
+              title="Return to Home Dashboard"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-primary" />
+              <span>Home</span>
+            </Button>
+            <div className="h-5 w-px bg-border mx-0.5" />
+          </>
+        )}
+
         {/* + Add Sale (Alt+S) -> Red Button per Vyapar */}
         <Button
           size="sm"
