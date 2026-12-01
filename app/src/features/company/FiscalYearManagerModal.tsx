@@ -1,14 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
-  ArrowRight,
+  ArchiveRestore,
   CalendarRange,
+  Check,
   CheckCircle2,
-  FolderClock,
+  Edit2,
+  FolderOpen,
   Lock,
   RotateCcw,
-  ShieldCheck,
-  Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
@@ -22,8 +23,6 @@ function suggestFyPair(closingDateStr: string): { current: string; next: string 
   const m = closingDateStr.match(/^(\d{4})-(\d{2})-/);
   const year = m ? Number(m[1]) : new Date().getFullYear();
   const month = m ? Number(m[2]) : new Date().getMonth() + 1;
-  // For closing dates in Jan-Mar (e.g. 2026-03-31): closing FY 2025-26 -> opening FY 2026-27
-  // For closing dates in Apr-Dec (e.g. 2026-12-01): closing FY 2026-27 -> opening FY 2027-28
   const startYr = month <= 3 ? year - 1 : year;
   return {
     current: `FY ${startYr}-${String(startYr + 1).slice(-2)}`,
@@ -38,29 +37,51 @@ export const FiscalYearManagerModal: React.FC = () => {
     isFiscalYearModalOpen,
     setFiscalYearModalOpen,
     closeFiscalYearAndRollover,
+    renameFiscalYear,
+    setFiscalYearArchived,
+    deleteFiscalYear,
     switchCompany,
     isLoading,
   } = useCompanyStore();
 
   const defaultClosingDate = useMemo(() => toLocalYMD(new Date()), []);
-  const [closingDate, setClosingDate] = useState(defaultClosingDate);
   const initialPair = useMemo(() => suggestFyPair(defaultClosingDate), [defaultClosingDate]);
+  const [closingDate, setClosingDate] = useState(defaultClosingDate);
   const [closedLabel, setClosedLabel] = useState(activeCompany?.fiscalYearLabel || initialPair.current);
   const [nextLabel, setNextLabel] = useState(initialPair.next);
   const [carryForwardBalances, setCarryForwardBalances] = useState(true);
   const [confirmReady, setConfirmReady] = useState(false);
+
+  const [editingFyId, setEditingFyId] = useState<string | null>(null);
+  const [editingLabel, setEditingLabel] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [result, setResult] = useState<CloseFiscalYearResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  if (!isFiscalYearModalOpen) return null;
+  useEffect(() => {
+    if (isFiscalYearModalOpen) {
+      setClosedLabel(activeCompany?.fiscalYearLabel || initialPair.current);
+      setEditingFyId(null);
+      setConfirmDeleteId(null);
+      setConfirmReady(false);
+      setErrorMsg(null);
+      setResult(null);
+    }
+  }, [isFiscalYearModalOpen, activeCompany?.id, activeCompany?.fiscalYearLabel, initialPair.current]);
 
-  const archivedYears = companies.filter((c) => c.isFiscalArchive);
-  const activePrimaryBooks = companies.filter((c) => !c.isFiscalArchive);
+  if (!isFiscalYearModalOpen || !activeCompany) return null;
+
+  // Strictly scope to the active company only (never show other companies' fiscal years)
+  const currentRootId = activeCompany.parentCompanyId || activeCompany.id;
+  const rootCompany = companies.find((c) => c.id === currentRootId) || activeCompany;
+  const rootDisplayName = rootCompany.name.replace(/\s*\([^)]*\)\s*$/, '').trim() || rootCompany.name;
+  const scopedFiscalYears = companies.filter((c) => (c.parentCompanyId || c.id) === currentRootId);
+  const liveBooksInCompany = scopedFiscalYears.filter((c) => !c.isFiscalArchive);
 
   const handleClosingDateChange = (d: string) => {
     setClosingDate(d);
     const pair = suggestFyPair(d);
-    setClosedLabel(activeCompany?.fiscalYearLabel || pair.current);
+    setClosedLabel(activeCompany.fiscalYearLabel || pair.current);
     setNextLabel(pair.next);
     setConfirmReady(false);
   };
@@ -82,10 +103,32 @@ export const FiscalYearManagerModal: React.FC = () => {
     }
   };
 
-  const handleSwitchBook = async (id: string) => {
-    await switchCompany(id);
-    setConfirmReady(false);
-    setResult(null);
+  const handleSaveRename = async (companyId: string) => {
+    setErrorMsg(null);
+    if (!editingLabel.trim()) {
+      setErrorMsg('Fiscal year name cannot be empty.');
+      return;
+    }
+    const ok = await renameFiscalYear(companyId, editingLabel.trim());
+    if (ok) {
+      setEditingFyId(null);
+      setEditingLabel('');
+    }
+  };
+
+  const handleToggleArchive = async (companyId: string, archive: boolean) => {
+    setErrorMsg(null);
+    await setFiscalYearArchived(companyId, archive);
+  };
+
+  const handleDeleteFy = async (companyId: string) => {
+    setErrorMsg(null);
+    const res = await deleteFiscalYear(companyId);
+    if (res.success) {
+      setConfirmDeleteId(null);
+    } else {
+      setErrorMsg(res.error || 'Could not delete fiscal year.');
+    }
   };
 
   return (
@@ -94,207 +137,175 @@ export const FiscalYearManagerModal: React.FC = () => {
       onClick={() => setFiscalYearModalOpen(false)}
     >
       <div
-        className="bg-card border border-border rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-foreground"
+        className="bg-card border border-border rounded-2xl shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden text-foreground"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-secondary/30 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
-              <CalendarRange className="w-5 h-5" />
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-secondary/30 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <CalendarRange className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="font-bold text-base text-foreground flex items-center gap-2">
-                <span>Fiscal Year & Archive Manager</span>
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {activeCompany?.fiscalYearLabel || initialPair.current}
+            <div className="min-w-0">
+              <h2 className="font-bold text-sm text-foreground flex items-center gap-2 truncate">
+                <span className="truncate">Manage Fiscal Years — {rootDisplayName}</span>
+                <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                  {activeCompany.fiscalYearLabel || initialPair.current}
                 </Badge>
               </h2>
-              <p className="text-xs text-muted-foreground">
-                Close a financial year safely, start clean for the next year, and jump back to any closed year in 1 click.
+              <p className="text-[11px] text-muted-foreground truncate">
+                Close year to keep Parties, Items &amp; Settings cleanly for the next year, or open, rename, unarchive &amp; delete saved years.
               </p>
             </div>
           </div>
           <button
             onClick={() => setFiscalYearModalOpen(false)}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-5 text-xs">
-          {/* Plain-English 3-Step Visual Guide */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-1">
-              <div className="font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                <Archive className="w-3.5 h-3.5" />
-                <span>1. Old Year Frozen Safely</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Every invoice, purchase bill, expense & GST report stays saved forever in a named Fiscal Year Archive.
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
-              <div className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>2. Clean Next Fiscal Year</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Starts fresh with <strong>all Parties, Items, Stock & Settings kept</strong>, while clearing Sales, Purchases & Expenses.
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 space-y-1">
-              <div className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                <FolderClock className="w-3.5 h-3.5" />
-                <span>3. Easy Switching Anytime</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Open any closed year anytime right from the top-left company menu or this list, and return back in 1 click.
-              </p>
-            </div>
-          </div>
-
-          {/* Viewing an Archived Year Banner */}
-          {activeCompany?.isFiscalArchive && (
-            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                  <Archive className="w-4 h-4" />
-                  <span>Currently Viewing Archived Fiscal Year: {activeCompany.fiscalYearLabel}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Closed on {activeCompany.closingDate || activeCompany.closedAt?.slice(0, 10)}. Switch to your active ledger to close a new year or continue live billing.
-                </p>
-              </div>
-              {activePrimaryBooks[0] && (
-                <Button
-                  type="button"
-                  onClick={() => handleSwitchBook(activePrimaryBooks[0].id)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                  Return to {activePrimaryBooks[0].fiscalYearLabel || 'Active FY'}
-                </Button>
-              )}
+        <div className="p-5 overflow-y-auto space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400">
+              {errorMsg}
             </div>
           )}
 
-          {/* Close & Rollover Wizard (Available when in Active Company Book) */}
-          {!activeCompany?.isFiscalArchive && (
-            <div className="border border-border rounded-xl p-4 bg-secondary/15 space-y-4">
-              <div className="flex items-center justify-between border-b border-border/70 pb-2.5">
-                <div className="font-bold text-sm text-foreground flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-primary" />
-                  <span>Close Current Fiscal Year & Open Next Year</span>
+          {result?.success && (
+            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Archived {result.archivedCompany?.fiscalYearLabel}. Active year is now {result.activeCompany?.fiscalYearLabel}.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Archived Mode Banner */}
+          {activeCompany.isFiscalArchive ? (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                  <Archive className="w-4 h-4" />
+                  <span>Viewing Archive: {activeCompany.fiscalYearLabel}</span>
                 </div>
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  Company: {activeCompany?.name}
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Unarchive to use this fiscal year as a regular ledger, or return to a live year.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isLoading}
+                  onClick={() => handleToggleArchive(activeCompany.id, false)}
+                  className="text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                >
+                  <ArchiveRestore className="w-3.5 h-3.5 mr-1" />
+                  Unarchive (Use as Regular)
+                </Button>
+                {liveBooksInCompany[0] && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isLoading}
+                    onClick={() => switchCompany(liveBooksInCompany[0].id)}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                    Open {liveBooksInCompany[0].fiscalYearLabel || 'Live Year'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Compact Close Current Year Form */
+            <div className="border border-border rounded-xl p-4 bg-secondary/15 space-y-3">
+              <div className="font-bold text-xs text-foreground flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-primary" />
+                  <span>Close Current Year &amp; Open Next Fiscal Year</span>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block font-semibold mb-1 text-[11px]">Closing Cutoff Date</label>
+                  <label className="block font-semibold mb-1 text-[11px]">Closing Date</label>
                   <CalendarDatePicker
                     value={closingDate}
                     onChange={handleClosingDateChange}
                     variant="form"
-                    title="Select Fiscal Year Closing Date"
+                    title="Select Closing Date"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1 text-[11px]">Archive Current Year As</label>
+                  <label className="block font-semibold mb-1 text-[11px]">Archive Current As</label>
                   <input
                     type="text"
                     value={closedLabel}
                     onChange={(e) => setClosedLabel(e.target.value)}
                     placeholder="e.g. FY 2025-26"
-                    className="w-full h-9 px-3 rounded-lg border border-border bg-card font-mono text-xs"
+                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-card font-mono text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1 text-[11px]">Open New Year As</label>
+                  <label className="block font-semibold mb-1 text-[11px]">New Year Name</label>
                   <input
                     type="text"
                     value={nextLabel}
                     onChange={(e) => setNextLabel(e.target.value)}
                     placeholder="e.g. FY 2026-27"
-                    className="w-full h-9 px-3 rounded-lg border border-border bg-card font-mono text-xs"
+                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-card font-mono text-xs"
                   />
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border bg-card cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={carryForwardBalances}
-                  onChange={(e) => setCarryForwardBalances(e.target.checked)}
-                  className="mt-0.5 rounded border-border accent-primary"
-                />
-                <div>
-                  <div className="font-semibold text-foreground">
-                    Carry forward Customer Receivables, Supplier Payables & Bank/Cash Balances
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
-                    Checked (Recommended): Keeps unpaid party balances & closing bank cash going into {nextLabel}. Unchecked: Starts all party & bank balances at ₹ 0 (Parties, Items, Stock & Settings are always preserved).
-                  </div>
-                </div>
-              </label>
-
-              {errorMsg && (
-                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400">
-                  {errorMsg}
-                </div>
-              )}
-
-              {result?.success && (
-                <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Fiscal Year Closed & Rolled Over to {result.activeCompany?.fiscalYearLabel}!</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Archived snapshot: <strong>{result.archivedCompany?.name}</strong> • Sales ₹{(result.totalSales || 0).toLocaleString('en-IN')} • Net Profit ₹{(result.netProfit || 0).toLocaleString('en-IN')}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Master data preserved automatically: Parties, Items, Units, Taxes & Company Settings.</span>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer text-[11px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={carryForwardBalances}
+                    onChange={(e) => setCarryForwardBalances(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>Carry forward unpaid party &amp; bank/cash balances</span>
+                </label>
 
                 {!confirmReady ? (
                   <Button
                     type="button"
+                    size="sm"
                     onClick={() => setConfirmReady(true)}
                     disabled={isLoading}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold"
+                    className="bg-primary text-primary-foreground text-xs font-semibold"
                   >
-                    <span>Archive {closedLabel} & Start {nextLabel}</span>
-                    <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                    Close {closedLabel} &amp; Start {nextLabel}
                   </Button>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <Button
                       type="button"
+                      size="sm"
                       variant="outline"
                       onClick={() => setConfirmReady(false)}
                       disabled={isLoading}
-                      className="text-xs"
+                      className="text-xs h-8"
                     >
                       Cancel
                     </Button>
                     <Button
                       type="button"
+                      size="sm"
                       onClick={handleCloseYear}
                       disabled={isLoading}
-                      className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                      className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold h-8"
                     >
-                      {isLoading ? 'Closing & Archiving...' : `Confirm: Archive ${closedLabel} Now`}
+                      {isLoading ? 'Closing...' : 'Confirm Close'}
                     </Button>
                   </div>
                 )}
@@ -302,73 +313,202 @@ export const FiscalYearManagerModal: React.FC = () => {
             </div>
           )}
 
-          {/* Switch Between Active & Archived Fiscal Years */}
+          {/* Scoped Fiscal Years List (Only Active Company's Years) */}
           <div className="space-y-2">
             <div className="font-bold text-foreground uppercase tracking-wider text-[11px] flex items-center justify-between">
-              <span>All Fiscal Years & Saved Company Books ({companies.length})</span>
-              <span className="font-normal normal-case text-muted-foreground">Click any year to open it immediately</span>
+              <span>Fiscal Years for {rootDisplayName} ({scopedFiscalYears.length})</span>
             </div>
 
             <div className="border border-border rounded-xl divide-y divide-border overflow-hidden">
-              {companies.map((c) => {
-                const isActive = c.id === activeCompany?.id;
+              {scopedFiscalYears.map((fy) => {
+                const isActive = fy.id === activeCompany.id;
+                const isEditing = editingFyId === fy.id;
+                const isConfirmingDelete = confirmDeleteId === fy.id;
+                const canDelete = scopedFiscalYears.length > 1;
+
                 return (
                   <div
-                    key={c.id}
-                    className={`p-3 flex items-center justify-between gap-3 ${
-                      isActive ? 'bg-primary/5' : 'bg-card hover:bg-secondary/30'
+                    key={fy.id}
+                    className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      isActive ? 'bg-primary/5' : 'bg-card hover:bg-secondary/20'
                     } transition-colors`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-foreground truncate">{c.name}</span>
-                        {c.fiscalYearLabel && (
-                          <Badge variant="outline" className="text-[10px] font-mono">
-                            {c.fiscalYearLabel}
-                          </Badge>
-                        )}
-                        {c.isFiscalArchive ? (
-                          <Badge variant="secondary" className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30">
-                            Archived FY
-                          </Badge>
-                        ) : (
-                          <Badge variant="default" className="text-[10px] bg-emerald-600 text-white">
-                            Live Year
-                          </Badge>
-                        )}
-                        {isActive && (
-                          <Badge variant="outline" className="text-[10px] border-primary text-primary">
-                            Currently Open
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">
-                        {c.isFiscalArchive && c.closingDate
-                          ? `Closed up to ${c.closingDate} • Net Profit ₹${(c.netProfitClosed || 0).toLocaleString('en-IN')}`
-                          : `${c.state} • DB: ${c.dbFileName}`}
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingLabel}
+                            onChange={(e) => setEditingLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveRename(fy.id);
+                              if (e.key === 'Escape') setEditingFyId(null);
+                            }}
+                            placeholder="FY 2026-27"
+                            className="h-8 px-2.5 rounded-lg border border-primary bg-background font-mono text-xs w-44"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveRename(fy.id)}
+                            disabled={isLoading}
+                            className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                            title="Save Fiscal Year Name"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingFyId(null)}
+                            className="p-1.5 rounded-lg border border-border hover:bg-secondary text-muted-foreground"
+                            title="Cancel"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold font-mono text-sm text-foreground">
+                              {fy.fiscalYearLabel || 'Active Fiscal Year'}
+                            </span>
+                            {fy.isFiscalArchive ? (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                              >
+                                Archived
+                              </Badge>
+                            ) : (
+                              <Badge variant="default" className="text-[10px] bg-emerald-600 text-white">
+                                Regular
+                              </Badge>
+                            )}
+                            {isActive && (
+                              <Badge variant="outline" className="text-[10px] border-primary text-primary">
+                                Open Now
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">
+                            {fy.closingDate
+                              ? `Closed up to ${fy.closingDate}${
+                                  fy.netProfitClosed !== undefined
+                                    ? ` • Net Profit ₹${fy.netProfitClosed.toLocaleString('en-IN')}`
+                                    : ''
+                                }`
+                              : `Created ${fy.createdAt.slice(0, 10)}`}
+                          </div>
+                        </>
+                      )}
                     </div>
 
-                    {!isActive && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => handleSwitchBook(c.id)}
-                        disabled={isLoading}
-                        className="text-xs shrink-0"
-                      >
-                        {c.isFiscalArchive ? 'View Closed Year' : 'Open Live Year'}
-                      </Button>
-                    )}
+                    {/* Full Controls: Open, Edit Name, Unarchive/Archive, Delete */}
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                      {!isActive && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isLoading}
+                          onClick={() => switchCompany(fy.id)}
+                          className="h-7 px-2.5 text-[11px] font-semibold"
+                        >
+                          <FolderOpen className="w-3 h-3 mr-1" />
+                          Open
+                        </Button>
+                      )}
+
+                      {!isEditing && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isLoading}
+                          onClick={() => {
+                            setEditingFyId(fy.id);
+                            setEditingLabel(fy.fiscalYearLabel || '');
+                          }}
+                          className="h-7 px-2 text-[11px]"
+                          title="Edit Fiscal Year Name"
+                        >
+                          <Edit2 className="w-3 h-3 mr-1" />
+                          Rename
+                        </Button>
+                      )}
+
+                      {fy.isFiscalArchive ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isLoading}
+                          onClick={() => handleToggleArchive(fy.id, false)}
+                          className="h-7 px-2 text-[11px] border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                          title="Unarchive & keep using as regular active fiscal year"
+                        >
+                          <ArchiveRestore className="w-3 h-3 mr-1" />
+                          Unarchive
+                        </Button>
+                      ) : (
+                        !isActive && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isLoading}
+                            onClick={() => handleToggleArchive(fy.id, true)}
+                            className="h-7 px-2 text-[11px] text-amber-600 border-amber-500/30 hover:bg-amber-500/10"
+                            title="Mark fiscal year as Archive"
+                          >
+                            <Archive className="w-3 h-3 mr-1" />
+                            Archive
+                          </Button>
+                        )
+                      )}
+
+                      {isConfirmingDelete ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isLoading}
+                            onClick={() => handleDeleteFy(fy.id)}
+                            className="h-7 px-2 text-[11px] bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                          >
+                            Confirm Delete
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="h-7 px-2 text-[11px]"
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isLoading || !canDelete}
+                          onClick={() => setConfirmDeleteId(fy.id)}
+                          className="h-7 px-2 text-[11px] text-rose-600 border-rose-500/30 hover:bg-rose-500/10 disabled:opacity-40"
+                          title={
+                            canDelete
+                              ? 'Delete this fiscal year permanently'
+                              : 'Cannot delete the only fiscal year of this company'
+                          }
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
-
-              {archivedYears.length === 0 && (
-                <div className="p-3 bg-secondary/10 text-[11px] text-muted-foreground">
-                  No archived fiscal years yet. Once you close your current year above, its frozen archive will appear here and in the Top Bar menu.
-                </div>
-              )}
             </div>
           </div>
         </div>

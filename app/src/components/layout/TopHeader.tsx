@@ -149,43 +149,47 @@ export const TopHeader: React.FC = () => {
             onMouseLeave={() => setIsDropdownOpen(false)}
           >
             <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
-              <span>Companies & Fiscal Years</span>
+              <span>My Companies</span>
               <span className="text-[10px] font-mono text-primary font-bold">
                 {activeCompany?.fiscalYearLabel || 'Active FY'}
               </span>
             </div>
 
             <div className="max-h-60 overflow-y-auto flex flex-col gap-0.5">
-              {companies.map((c) => {
-                const isActive = c.id === activeCompany?.id;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => handleSwitch(c.id)}
-                    className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-sm transition-colors text-left ${
-                      isActive
-                        ? 'bg-primary/10 text-primary font-medium'
-                        : 'hover:bg-secondary text-foreground'
-                    }`}
-                  >
-                    <div className="flex flex-col overflow-hidden">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate">{c.name}</span>
-                        {c.isFiscalArchive && (
-                          <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
-                            Archived
-                          </span>
-                        )}
+              {companies
+                .filter((c) => !c.parentCompanyId)
+                .map((c) => {
+                  const activeRootId = activeCompany?.parentCompanyId || activeCompany?.id;
+                  const isActiveCompanyGroup = c.id === activeRootId;
+                  const shownFy = isActiveCompanyGroup ? activeCompany?.fiscalYearLabel : c.fiscalYearLabel;
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() => handleSwitch(c.id)}
+                      className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-sm transition-colors text-left ${
+                        isActiveCompanyGroup
+                          ? 'bg-primary/10 text-primary font-medium'
+                          : 'hover:bg-secondary text-foreground'
+                      }`}
+                    >
+                      <div className="flex flex-col overflow-hidden">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate">{c.name}</span>
+                          {isActiveCompanyGroup && activeCompany?.isFiscalArchive && (
+                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                              Archive Open
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-muted-foreground font-mono truncate">
+                          {shownFy ? `${shownFy} • ` : ''}
+                          {c.gstin || c.state}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-muted-foreground font-mono truncate">
-                        {c.fiscalYearLabel ? `${c.fiscalYearLabel} • ` : ''}
-                        {c.gstin || c.state}
-                      </span>
-                    </div>
-                    {isActive && <Check className="w-4 h-4 text-primary shrink-0 ml-2" />}
-                  </button>
-                );
-              })}
+                      {isActiveCompanyGroup && <Check className="w-4 h-4 text-primary shrink-0 ml-2" />}
+                    </button>
+                  );
+                })}
             </div>
 
             <div className="border-t border-border mt-1 pt-1 flex flex-col gap-1">
@@ -199,7 +203,7 @@ export const TopHeader: React.FC = () => {
                 <CalendarRange className="w-4 h-4 text-amber-500" />
                 <div className="flex flex-col text-left">
                   <span className="font-medium leading-tight">Manage Fiscal Years</span>
-                  <span className="text-[10px] text-muted-foreground">Close year, open new FY, view archives</span>
+                  <span className="text-[10px] text-muted-foreground">Close, open, rename, unarchive or delete FY</span>
                 </div>
               </button>
 

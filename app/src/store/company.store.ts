@@ -14,6 +14,9 @@ interface CompanyState {
   switchCompany: (companyId: string) => Promise<boolean>;
   backupCompany: () => Promise<string | null>;
   closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => Promise<CloseFiscalYearResult>;
+  renameFiscalYear: (companyId: string, newLabel: string) => Promise<boolean>;
+  setFiscalYearArchived: (companyId: string, archived: boolean) => Promise<boolean>;
+  deleteFiscalYear: (companyId: string) => Promise<{ success: boolean; error?: string }>;
   setCreateModalOpen: (open: boolean) => void;
   setFiscalYearModalOpen: (open: boolean) => void;
 }
@@ -131,6 +134,66 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       return { success: false, error: 'Desktop API unavailable' };
     } catch (err: any) {
       const msg = err.message || 'Failed to close fiscal year';
+      set({ error: msg, isLoading: false });
+      return { success: false, error: msg };
+    }
+  },
+
+  renameFiscalYear: async (companyId: string, newLabel: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      if (window.api) {
+        const res = await window.api.renameFiscalYear(companyId, newLabel);
+        if (res.success) {
+          await get().fetchCompanies();
+          set({ isLoading: false });
+          return true;
+        }
+        set({ error: res.error || 'Failed to rename fiscal year', isLoading: false });
+      }
+      return false;
+    } catch (err: any) {
+      set({ error: err.message || 'Failed to rename fiscal year', isLoading: false });
+      return false;
+    }
+  },
+
+  setFiscalYearArchived: async (companyId: string, archived: boolean) => {
+    set({ isLoading: true, error: null });
+    try {
+      if (window.api) {
+        const res = await window.api.setFiscalYearArchived(companyId, archived);
+        if (res.success) {
+          await get().fetchCompanies();
+          set({ isLoading: false });
+          return true;
+        }
+        set({ error: res.error || 'Failed to update archive status', isLoading: false });
+      }
+      return false;
+    } catch (err: any) {
+      set({ error: err.message || 'Failed to update archive status', isLoading: false });
+      return false;
+    }
+  },
+
+  deleteFiscalYear: async (companyId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      if (window.api) {
+        const res = await window.api.deleteFiscalYear(companyId);
+        if (res.success) {
+          await get().fetchCompanies();
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+          set({ isLoading: false });
+          return { success: true };
+        }
+        set({ error: res.error || 'Failed to delete fiscal year', isLoading: false });
+        return { success: false, error: res.error };
+      }
+      return { success: false, error: 'Desktop API unavailable' };
+    } catch (err: any) {
+      const msg = err.message || 'Failed to delete fiscal year';
       set({ error: msg, isLoading: false });
       return { success: false, error: msg };
     }

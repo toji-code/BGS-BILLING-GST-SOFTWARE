@@ -116,6 +116,9 @@ export interface ElectronAPI {
   switchCompany: (companyId: string) => Promise<{ success: boolean; company: CompanyMeta; error?: string }>;
   backupCompany: (companyId?: string) => Promise<{ success: boolean; backupPath: string; error?: string }>;
   closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => Promise<CloseFiscalYearResult>;
+  renameFiscalYear: (companyId: string, newLabel: string) => Promise<{ success: boolean; company?: CompanyMeta; error?: string }>;
+  setFiscalYearArchived: (companyId: string, archived: boolean) => Promise<{ success: boolean; company?: CompanyMeta; error?: string }>;
+  deleteFiscalYear: (companyId: string) => Promise<{ success: boolean; switchedToCompanyId?: string; error?: string }>;
 
   // Settings IPC
   getSettings: () => Promise<SettingsMap>;

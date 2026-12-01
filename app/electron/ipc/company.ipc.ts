@@ -72,4 +72,34 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
       return { success: false, error: err.message || String(err) };
     }
   });
+
+  ipcMain.handle('company:renameFiscalYear', async (_, companyId: string, newLabel: string) => {
+    try {
+      const company = companyManager.renameFiscalYear(companyId, newLabel);
+      return { success: true, company };
+    } catch (err: any) {
+      console.error('[IPC] company:renameFiscalYear error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('company:setFiscalYearArchived', async (_, companyId: string, archived: boolean) => {
+    try {
+      const company = companyManager.setFiscalYearArchived(companyId, archived);
+      return { success: true, company };
+    } catch (err: any) {
+      console.error('[IPC] company:setFiscalYearArchived error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('company:deleteFiscalYear', async (_, companyId: string) => {
+    try {
+      const res = await companyManager.deleteFiscalYear(companyId);
+      return { success: true, ...res };
+    } catch (err: any) {
+      console.error('[IPC] company:deleteFiscalYear error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
 }

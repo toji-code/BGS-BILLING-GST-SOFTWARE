@@ -21,7 +21,10 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { companies, activeCompany, fetchCompanies, switchCompany, setCreateModalOpen, setFiscalYearModalOpen } = useCompanyStore();
   const { fetchDbHealth, setSearchOpen, setCurrentRoute } = useUIStore();
-  const primaryActiveBook = companies.find((c) => !c.isFiscalArchive);
+  const currentRootId = activeCompany?.parentCompanyId || activeCompany?.id;
+  const primaryActiveBook = companies.find(
+    (c) => !c.isFiscalArchive && (c.parentCompanyId || c.id) === currentRootId
+  );
 
   useEffect(() => {
     fetchCompanies();

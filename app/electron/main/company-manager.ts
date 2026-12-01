@@ -333,4 +333,92 @@ export class CompanyManager {
       closingDate,
     };
   }
+
+  public renameFiscalYear(companyId: string, newLabel: string): CompanyMeta {
+    const clean = (newLabel || '').trim();
+    if (!clean) {
+      throw new Error('Fiscal year name cannot be empty.');
+    }
+    const target = this.registry.companies.find((c) => c.id === companyId);
+    if (!target) {
+      throw new Error(`Fiscal year entry "${companyId}" not found.`);
+    }
+
+    target.fiscalYearLabel = clean;
+    if (target.isFiscalArchive) {
+      const baseName = target.name.replace(/\s*\([^)]*\)\s*$/, '').trim() || target.name;
+      target.name = `${baseName} (${clean})`;
+    }
+    this.saveRegistry();
+    return target;
+  }
+
+  public setFiscalYearArchived(companyId: string, archived: boolean): CompanyMeta {
+    const target = this.registry.companies.find((c) => c.id === companyId);
+    if (!target) {
+      throw new Error(`Fiscal year entry "${companyId}" not found.`);
+    }
+
+    target.isFiscalArchive = archived;
+    const baseName = target.name.replace(/\s*\([^)]*\)\s*$/, '').trim() || target.name;
+    if (archived && target.fiscalYearLabel) {
+      target.name = `${baseName} (${target.fiscalYearLabel})`;
+      if (!target.closedAt) target.closedAt = new Date().toISOString();
+    } else if (!archived) {
+      target.name = baseName;
+    }
+
+    this.saveRegistry();
+    return target;
+  }
+
+  public async deleteFiscalYear(companyId: string): Promise<{ switchedToCompanyId?: string }> {
+    const target = this.registry.companies.find((c) => c.id === companyId);
+    if (!target) {
+      throw new Error(`Fiscal year entry "${companyId}" not found.`);
+    }
+
+    const rootId = target.parentCompanyId || target.id;
+    const companyBooks = this.registry.companies.filter((c) => (c.parentCompanyId || c.id) === rootId);
+    if (companyBooks.length <= 1) {
+      throw new Error('Cannot delete the only remaining fiscal year book for this company.');
+    }
+
+    const remaining = companyBooks.filter((c) => c.id !== companyId);
+    const fallback = remaining.find((c) => !c.isFiscalArchive) || remaining[0];
+
+    // If the deleted book was the root ID for sibling books, re-anchor siblings cleanly to the fallback ID
+    if (target.id === rootId && fallback) {
+      const newRootId = fallback.id;
+      for (const c of remaining) {
+        if (c.id === newRootId) {
+          delete c.parentCompanyId;
+        } else {
+          c.parentCompanyId = newRootId;
+        }
+      }
+    }
+
+    let switchedToCompanyId: string | undefined;
+    if (this.registry.activeCompanyId === companyId && fallback) {
+      await this.switchCompany(fallback.id);
+      switchedToCompanyId = fallback.id;
+    }
+
+    this.registry.companies = this.registry.companies.filter((c) => c.id !== companyId);
+    this.saveRegistry();
+
+    // Remove the isolated SQLite file if inside companiesDir
+    try {
+      const resolvedDb = path.resolve(target.dbPath);
+      const resolvedCompaniesDir = path.resolve(this.companiesDir);
+      if (resolvedDb.startsWith(resolvedCompaniesDir) && fs.existsSync(resolvedDb)) {
+        fs.unlinkSync(resolvedDb);
+      }
+    } catch (err) {
+      console.warn('[CompanyManager] Could not remove deleted fiscal year DB file:', err);
+    }
+
+    return { switchedToCompanyId };
+  }
 }

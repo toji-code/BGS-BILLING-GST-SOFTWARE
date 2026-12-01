@@ -139,7 +139,7 @@ export const MyCompanyView: React.FC = () => {
       if (savedSocial) {
         try {
           setSocialLinks(JSON.parse(savedSocial));
-        } catch {}
+        } catch { }
       }
 
       // Load DB Health
@@ -380,33 +380,29 @@ export const MyCompanyView: React.FC = () => {
         <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-border text-xs font-medium">
           <button
             onClick={() => setActiveTab('profile')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'profile' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'profile' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             Profile & Branding
           </button>
           <button
             onClick={() => setActiveTab('health')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'health' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'health' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             Analytics & Health
           </button>
           <button
             onClick={() => setActiveTab('security')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'security' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'security' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             Privacy & RBAC
           </button>
           <button
             onClick={() => setActiveTab('social')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'social' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all ${activeTab === 'social' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             Social Connections
           </button>
@@ -707,11 +703,10 @@ export const MyCompanyView: React.FC = () => {
         <div className="space-y-6">
           {secMessage && (
             <div
-              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
-                secMessage.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
-              }`}
+              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${secMessage.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                }`}
             >
               {secMessage.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -733,11 +728,10 @@ export const MyCompanyView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Badge
                     variant="outline"
-                    className={`text-[10px] font-bold ${
-                      currentUser?.two_factor_enabled
-                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
-                        : 'bg-amber-500/10 text-amber-600 border-amber-500/30'
-                    }`}
+                    className={`text-[10px] font-bold ${currentUser?.two_factor_enabled
+                      ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
+                      : 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+                      }`}
                   >
                     {currentUser?.two_factor_enabled
                       ? `Active (${currentUser.two_factor_method || 'TOTP'})`
@@ -957,15 +951,14 @@ export const MyCompanyView: React.FC = () => {
                     </div>
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-bold ${
-                        u.role === 'OWNER' || u.role === 'ADMIN'
-                          ? 'bg-blue-500/10 text-blue-600 border-blue-400/30'
-                          : u.role === 'MANAGER'
+                      className={`text-[10px] font-bold ${u.role === 'OWNER' || u.role === 'ADMIN'
+                        ? 'bg-blue-500/10 text-blue-600 border-blue-400/30'
+                        : u.role === 'MANAGER'
                           ? 'bg-indigo-500/10 text-indigo-600 border-indigo-400/30'
                           : u.role === 'ACCOUNTANT'
-                          ? 'bg-purple-500/10 text-purple-600 border-purple-400/30'
-                          : 'bg-emerald-500/10 text-emerald-600 border-emerald-400/30'
-                      }`}
+                            ? 'bg-purple-500/10 text-purple-600 border-purple-400/30'
+                            : 'bg-emerald-500/10 text-emerald-600 border-emerald-400/30'
+                        }`}
                     >
                       {u.role}
                     </Badge>

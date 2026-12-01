@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('api', {
   switchCompany: (companyId: string) => ipcRenderer.invoke('company:switch', companyId),
   backupCompany: (companyId?: string) => ipcRenderer.invoke('company:backup', companyId),
   closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => ipcRenderer.invoke('company:closeFiscalYear', input),
+  renameFiscalYear: (companyId: string, newLabel: string) =>
+    ipcRenderer.invoke('company:renameFiscalYear', companyId, newLabel),
+  setFiscalYearArchived: (companyId: string, archived: boolean) =>
+    ipcRenderer.invoke('company:setFiscalYearArchived', companyId, archived),
+  deleteFiscalYear: (companyId: string) => ipcRenderer.invoke('company:deleteFiscalYear', companyId),
 
   // Settings APIs
   getSettings: () => ipcRenderer.invoke('settings:getAll'),
