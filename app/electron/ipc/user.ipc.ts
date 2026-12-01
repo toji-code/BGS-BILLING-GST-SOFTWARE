@@ -49,4 +49,140 @@ export function registerUserIPC(): void {
       return { success: false, error: err.message };
     }
   });
+
+  // Live App Auth & 2FA Endpoints
+  ipcMain.handle('auth:getStatus', async () => {
+    try {
+      return { success: true, ...repo.getAuthBootstrapStatus() };
+    } catch (err: any) {
+      return {
+        success: false,
+        needsOnboarding: false,
+        hasRememberedSession: false,
+        rememberedUser: null,
+        hasGoogleOAuthConfigured: false,
+        smtpConfigured: false,
+        error: err.message,
+      };
+    }
+  });
+
+  ipcMain.handle(
+    'auth:completeOnboarding',
+    async (_, input: { username: string; email: string; password: string; rememberDevice?: boolean }) => {
+      try {
+        const res = repo.completeOnboarding(input);
+        return { success: true, user: res.user };
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'auth:loginWithPassword',
+    async (_, input: { identifier: string; password: string; rememberDevice?: boolean }) => {
+      try {
+        return await repo.loginWithPassword(input);
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('auth:loginWithGoogle', async (_, rememberDevice = true) => {
+    try {
+      return await repo.loginWithGoogle(rememberDevice);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('auth:verify2FA', async (_, input: { challengeToken: string; code: string }) => {
+    try {
+      return await repo.verify2FALogin(input);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('auth:resend2FAEmailOtp', async (_, challengeToken: string) => {
+    try {
+      return await repo.resend2FAEmailOtp(challengeToken);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('auth:sendPasswordResetOtp', async (_, email: string) => {
+    try {
+      return await repo.sendPasswordResetOtp(email);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(
+    'auth:resetPasswordWithOtp',
+    async (_, input: { email: string; otp: string; newPassword: string }) => {
+      try {
+        return repo.resetPasswordWithOtp(input);
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('auth:logout', async () => {
+    try {
+      repo.logoutSession();
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('twoFactor:startTotpSetup', async (_, userId: number) => {
+    try {
+      const setup = await repo.startTotpSetup(userId);
+      return { success: true, ...setup };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('twoFactor:verifyEnableTotp', async (_, userId: number, code: string) => {
+    try {
+      return repo.verifyAndEnableTotp(userId, code);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('twoFactor:sendEmailVerifyOtp', async (_, userId: number, email: string) => {
+    try {
+      return await repo.sendEmailVerificationOtp(userId, email);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(
+    'twoFactor:confirmEmailVerifyOtp',
+    async (_, userId: number, email: string, otp: string, enableAs2FA = true) => {
+      try {
+        return repo.confirmEmailAndEnable2FA(userId, email, otp, enableAs2FA);
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('twoFactor:disable', async (_, userId: number, passwordOrCode: string) => {
+    try {
+      return repo.disableTwoFactor(userId, passwordOrCode);
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
 }

@@ -215,6 +215,27 @@ contextBridge.exposeInMainWorld('api', {
   createUser: (input: any) => ipcRenderer.invoke('user:create', input),
   updateUser: (userId: number, input: any) => ipcRenderer.invoke('user:update', userId, input),
 
+  // Live App Auth & 2FA APIs
+  getAuthStatus: () => ipcRenderer.invoke('auth:getStatus'),
+  completeOnboarding: (input: any) => ipcRenderer.invoke('auth:completeOnboarding', input),
+  loginWithPassword: (input: any) => ipcRenderer.invoke('auth:loginWithPassword', input),
+  loginWithGoogle: (rememberDevice?: boolean) => ipcRenderer.invoke('auth:loginWithGoogle', rememberDevice),
+  verify2FALogin: (input: { challengeToken: string; code: string }) => ipcRenderer.invoke('auth:verify2FA', input),
+  resend2FAEmailOtp: (challengeToken: string) => ipcRenderer.invoke('auth:resend2FAEmailOtp', challengeToken),
+  sendPasswordResetOtp: (email: string) => ipcRenderer.invoke('auth:sendPasswordResetOtp', email),
+  resetPasswordWithOtp: (input: { email: string; otp: string; newPassword: string }) =>
+    ipcRenderer.invoke('auth:resetPasswordWithOtp', input),
+  logoutSession: () => ipcRenderer.invoke('auth:logout'),
+  startTotpSetup: (userId: number) => ipcRenderer.invoke('twoFactor:startTotpSetup', userId),
+  verifyAndEnableTotp: (userId: number, code: string) =>
+    ipcRenderer.invoke('twoFactor:verifyEnableTotp', userId, code),
+  sendEmailVerifyOtp: (userId: number, email: string) =>
+    ipcRenderer.invoke('twoFactor:sendEmailVerifyOtp', userId, email),
+  confirmEmailVerifyOtp: (userId: number, email: string, otp: string, enableAs2FA?: boolean) =>
+    ipcRenderer.invoke('twoFactor:confirmEmailVerifyOtp', userId, email, otp, enableAs2FA),
+  disableTwoFactor: (userId: number, passwordOrCode: string) =>
+    ipcRenderer.invoke('twoFactor:disable', userId, passwordOrCode),
+
   // Universal Global Search APIs
   searchQuery: (query: string) => ipcRenderer.invoke('search:query', query),
 
@@ -222,13 +243,19 @@ contextBridge.exposeInMainWorld('api', {
   listPrinters: () => ipcRenderer.invoke('print:listPrinters'),
   printHtml: (htmlContent: string, options?: any) => ipcRenderer.invoke('print:html', htmlContent, options),
 
-  // Google Cloud & Drive Backup APIs
+  // Live Google OAuth 2.0 & Drive Backup APIs
   getGoogleCloudStatus: () => ipcRenderer.invoke('google:getStatus'),
-  requestGoogleOtp: (email: string) => ipcRenderer.invoke('google:requestOtp', email),
-  verifyGoogleOtp: (email: string, otp: string) => ipcRenderer.invoke('google:verifyOtp', email, otp),
+  setGoogleOAuthConfig: (config: { clientId: string; clientSecret?: string } | null) =>
+    ipcRenderer.invoke('google:setOAuthConfig', config),
+  getGoogleOAuthConfig: () => ipcRenderer.invoke('google:getOAuthConfig'),
+  setSmtpConfig: (config: any) => ipcRenderer.invoke('google:setSmtpConfig', config),
+  getSmtpConfig: () => ipcRenderer.invoke('google:getSmtpConfig'),
+  connectGoogleOAuth: () => ipcRenderer.invoke('google:connectOAuth'),
+  getGoogleDriveQuota: () => ipcRenderer.invoke('google:getQuota'),
+  updateGoogleBackupSettings: (partial: any) => ipcRenderer.invoke('google:updateBackupSettings', partial),
   logoutGoogle: () => ipcRenderer.invoke('google:logout'),
   createGoogleCloudBackup: (passphrase?: string) => ipcRenderer.invoke('google:createBackup', passphrase),
   listGoogleCloudBackups: () => ipcRenderer.invoke('google:listBackups'),
-  restoreGoogleCloudBackup: (fileName: string, passphrase?: string) =>
-    ipcRenderer.invoke('google:restoreBackup', fileName, passphrase),
+  restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) =>
+    ipcRenderer.invoke('google:restoreBackup', fileIdOrName, passphrase),
 });

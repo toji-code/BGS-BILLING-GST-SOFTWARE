@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AppShell } from './components/layout/AppShell';
+import { LoginScreen } from './features/auth/LoginScreen';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { SalesAnalyticsView } from './features/dashboard/SalesAnalyticsView';
 import { SettingsView } from './features/settings/SettingsView';
@@ -24,9 +25,28 @@ import { UtilitiesView } from './features/utilities/UtilitiesView';
 import { MarketingView } from './features/marketing/MarketingView';
 import { MyCompanyView } from './features/company/MyCompanyView';
 import { useUIStore } from './store/ui.store';
+import { useAuthStore } from './store/auth.store';
 
 export const App: React.FC = () => {
   const { currentRoute } = useUIStore();
+  const { authInitialized, isAuthenticated, checkAuthStatus } = useAuthStore();
+
+  useEffect(() => {
+    checkAuthStatus();
+  }, [checkAuthStatus]);
+
+  if (!authInitialized) {
+    return (
+      <div className="h-screen w-screen bg-[#0B132B] text-white flex flex-col items-center justify-center gap-3 text-sm">
+        <div className="w-8 h-8 border-2 border-red-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-slate-300 font-mono">Decrypting OS credential vault...</p>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginScreen />;
+  }
 
   const renderContent = () => {
     switch (currentRoute) {

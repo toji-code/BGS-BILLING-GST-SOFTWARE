@@ -298,6 +298,74 @@ export interface ElectronAPI {
   createUser: (input: CreateUserInput) => Promise<{ success: boolean; user?: User; error?: string }>;
   updateUser: (userId: number, input: Partial<CreateUserInput>) => Promise<{ success: boolean; user?: User; error?: string }>;
 
+  // Live App Auth & 2FA APIs
+  getAuthStatus: () => Promise<{
+    success: boolean;
+    needsOnboarding: boolean;
+    hasRememberedSession: boolean;
+    rememberedUser: User | null;
+    hasGoogleOAuthConfigured: boolean;
+    smtpConfigured: boolean;
+    error?: string;
+  }>;
+  completeOnboarding: (input: {
+    username: string;
+    email: string;
+    password: string;
+    rememberDevice?: boolean;
+  }) => Promise<{ success: boolean; user?: User; error?: string }>;
+  loginWithPassword: (input: {
+    identifier: string;
+    password: string;
+    rememberDevice?: boolean;
+  }) => Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    challengeToken?: string;
+    maskedEmail?: string;
+    user?: User;
+    error?: string;
+  }>;
+  loginWithGoogle: (rememberDevice?: boolean) => Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    challengeToken?: string;
+    maskedEmail?: string;
+    user?: User;
+    error?: string;
+  }>;
+  verify2FALogin: (input: { challengeToken: string; code: string }) => Promise<{
+    success: boolean;
+    user?: User;
+    error?: string;
+  }>;
+  resend2FAEmailOtp: (challengeToken: string) => Promise<{ success: boolean; error?: string }>;
+  sendPasswordResetOtp: (email: string) => Promise<{ success: boolean; error?: string }>;
+  resetPasswordWithOtp: (input: {
+    email: string;
+    otp: string;
+    newPassword: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  logoutSession: () => Promise<{ success: boolean; error?: string }>;
+  startTotpSetup: (userId: number) => Promise<{
+    success: boolean;
+    qrDataUrl?: string;
+    manualSecret?: string;
+    otpAuthUri?: string;
+    error?: string;
+  }>;
+  verifyAndEnableTotp: (userId: number, code: string) => Promise<{ success: boolean; user?: User; error?: string }>;
+  sendEmailVerifyOtp: (userId: number, email: string) => Promise<{ success: boolean; error?: string }>;
+  confirmEmailVerifyOtp: (
+    userId: number,
+    email: string,
+    otp: string,
+    enableAs2FA?: boolean
+  ) => Promise<{ success: boolean; user?: User; error?: string }>;
+  disableTwoFactor: (userId: number, passwordOrCode: string) => Promise<{ success: boolean; user?: User; error?: string }>;
+
   // Universal Global Search APIs
   searchQuery: (query: string) => Promise<{ success: boolean; results: SearchResultItem[]; error?: string }>;
 
@@ -305,14 +373,55 @@ export interface ElectronAPI {
   listPrinters: () => Promise<{ success: boolean; printers: any[]; error?: string }>;
   printHtml: (htmlContent: string, options?: { silent?: boolean; deviceName?: string; isThermal?: boolean; copies?: number }) => Promise<{ success: boolean; error?: string }>;
 
-  // Google Cloud & Drive Backup APIs
-  getGoogleCloudStatus: () => Promise<{ isConnected: boolean; user?: any; error?: string }>;
-  requestGoogleOtp: (email: string) => Promise<{ success: boolean; message: string; simulatedOtp?: string; error?: string }>;
-  verifyGoogleOtp: (email: string, otp: string) => Promise<{ success: boolean; user?: any; error?: string }>;
+  // Live Google OAuth 2.0 & Drive Backup APIs
+  getGoogleCloudStatus: () => Promise<{
+    isConnected: boolean;
+    hasOAuthClient?: boolean;
+    oauthClientId?: string;
+    smtpConfigured?: boolean;
+    user?: any;
+    error?: string;
+  }>;
+  setGoogleOAuthConfig: (config: { clientId: string; clientSecret?: string } | null) => Promise<{
+    success: boolean;
+    status?: any;
+    error?: string;
+  }>;
+  getGoogleOAuthConfig: () => Promise<{
+    success: boolean;
+    clientId: string;
+    hasClientSecret: boolean;
+    error?: string;
+  }>;
+  setSmtpConfig: (config: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    pass: string;
+    fromName?: string;
+  } | null) => Promise<{ success: boolean; error?: string }>;
+  getSmtpConfig: () => Promise<{
+    success: boolean;
+    configured: boolean;
+    host?: string;
+    port?: number;
+    secure?: boolean;
+    user?: string;
+    fromName?: string;
+    error?: string;
+  }>;
+  connectGoogleOAuth: () => Promise<{ success: boolean; user?: any; error?: string }>;
+  getGoogleDriveQuota: () => Promise<{ success: boolean; quota?: any; error?: string }>;
+  updateGoogleBackupSettings: (partial: {
+    autoBackupEnabled?: boolean;
+    backupOnClose?: boolean;
+    backupFrequency?: 'DAILY' | 'HOURLY' | 'ON_SAVE';
+  }) => Promise<{ success: boolean; settings?: any; error?: string }>;
   logoutGoogle: () => Promise<{ success: boolean; error?: string }>;
   createGoogleCloudBackup: (passphrase?: string) => Promise<{ success: boolean; backup?: any; error?: string }>;
   listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
-  restoreGoogleCloudBackup: (fileName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
 }
 
 declare global {

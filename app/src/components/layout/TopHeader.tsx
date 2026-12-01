@@ -15,6 +15,7 @@ import {
   KeyRound,
   Keyboard,
   CalendarRange,
+  LogOut,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
@@ -28,7 +29,7 @@ export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, setFiscalYearModalOpen, backupCompany } =
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
-  const { currentUser, users, loadUsers, switchUser, lockScreen, setUserPin } = useAuthStore();
+  const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin } = useAuthStore();
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
@@ -385,6 +386,16 @@ export const TopHeader: React.FC = () => {
                     >
                       <Lock className="w-3.5 h-3.5 text-primary" />
                       <span>Lock Terminal Now</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsUserDropdownOpen(false);
+                        logout();
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-500/10 transition-colors font-semibold"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
                     </button>
                   </div>
                 </>

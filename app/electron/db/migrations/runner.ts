@@ -153,6 +153,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 009_vyapar_gap_closure is already applied.');
     }
+
+    // 10. Check if 010_auth_and_2fa is applied
+    const applied010 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('010_auth_and_2fa');
+
+    if (!applied010) {
+      console.log('[Migration] Applying 010_auth_and_2fa.sql...');
+      this.applyAuthAnd2FA();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('010_auth_and_2fa');
+      console.log('[Migration] 010_auth_and_2fa applied successfully.');
+    } else {
+      console.log('[Migration] 010_auth_and_2fa is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -422,6 +438,40 @@ export class MigrationRunner {
     }
 
     this.db.transaction(() => {
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private applyAuthAnd2FA(): void {
+    const possiblePaths = [
+      path.join(__dirname, '010_auth_and_2fa.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/010_auth_and_2fa.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/010_auth_and_2fa.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/010_auth_and_2fa.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/010_auth_and_2fa.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 010_auth_and_2fa.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.ensureColumn('urp_users', 'email', 'TEXT');
+      this.ensureColumn('urp_users', 'password_hash', 'TEXT');
+      this.ensureColumn('urp_users', 'password_salt', 'TEXT');
+      this.ensureColumn('urp_users', 'two_factor_enabled', 'INTEGER DEFAULT 0');
+      this.ensureColumn('urp_users', 'two_factor_method', "TEXT DEFAULT 'TOTP'");
+      this.ensureColumn('urp_users', 'totp_secret_enc', 'TEXT');
+      this.ensureColumn('urp_users', 'email_verified', 'INTEGER DEFAULT 0');
+      this.ensureColumn('urp_users', 'failed_attempts', 'INTEGER DEFAULT 0');
+      this.ensureColumn('urp_users', 'locked_until', 'TEXT');
+      this.ensureColumn('urp_users', 'last_login_at', 'TEXT');
       this.db.exec(sqlContent);
     });
   }

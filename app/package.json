@@ -61,11 +61,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
     "clsx": "^2.1.1",
     "fast-xml-parser": "^5.12.1",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.16.0",
+    "nodemailer": "^10.6.2",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

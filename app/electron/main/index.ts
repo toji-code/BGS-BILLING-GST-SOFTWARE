@@ -21,9 +21,13 @@ import { registerSearchIPC } from '../ipc/search.ipc';
 import { registerPrintIPC } from '../ipc/print.ipc';
 import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 import { registerGoogleIPC } from '../ipc/google.ipc';
+import { SecureVaultService } from '../services/secure-vault.service';
+import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
+let autoBackupTimer: NodeJS.Timeout | null = null;
+let closeBackupDone = false;
 
 async function createWindow(): Promise<BrowserWindow> {
   mainWindow = new BrowserWindow({
@@ -95,11 +99,52 @@ app.whenReady().then(async () => {
 
   await createWindow();
 
+  // Periodic automatic cloud backup check (runs hourly, uploads when DAILY/HOURLY threshold elapsed)
+  autoBackupTimer = setInterval(async () => {
+    try {
+      if (!companyManager) return;
+      const tokens = SecureVaultService.getGoogleTokens();
+      const settings = SecureVaultService.getDriveBackupSettings();
+      if (!tokens?.access_token || !settings.autoBackupEnabled) return;
+
+      const lastMs = settings.lastSyncedAt ? new Date(settings.lastSyncedAt).getTime() : 0;
+      const intervalMs = settings.backupFrequency === 'HOURLY' ? 3600_000 : 24 * 3600_000;
+      if (Date.now() - lastMs >= intervalMs) {
+        console.log('[AutoBackup] Running scheduled Google Drive backup...');
+        await GoogleDriveBackupService.uploadBackupToDrive(companyManager);
+      }
+    } catch (err) {
+      console.warn('[AutoBackup] Scheduled Google Drive backup skipped:', err);
+    }
+  }, 3600_000);
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
+});
+
+app.on('before-quit', async (event) => {
+  if (autoBackupTimer) {
+    clearInterval(autoBackupTimer);
+    autoBackupTimer = null;
+  }
+  if (closeBackupDone || !companyManager) return;
+  const tokens = SecureVaultService.getGoogleTokens();
+  const settings = SecureVaultService.getDriveBackupSettings();
+  if (tokens?.access_token && settings.backupOnClose) {
+    event.preventDefault();
+    closeBackupDone = true;
+    try {
+      console.log('[AutoBackup] Performing backup-on-close to Google Drive...');
+      await GoogleDriveBackupService.uploadBackupToDrive(companyManager);
+    } catch (err) {
+      console.warn('[AutoBackup] Backup-on-close failed:', err);
+    } finally {
+      app.quit();
+    }
+  }
 });
 
 app.on('window-all-closed', () => {

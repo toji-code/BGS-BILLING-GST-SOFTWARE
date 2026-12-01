@@ -1,0 +1,574 @@
+import React, { useState } from 'react';
+import {
+  ShieldCheck,
+  Lock,
+  Mail,
+  User as UserIcon,
+  KeyRound,
+  AlertCircle,
+  CheckCircle2,
+  ArrowLeft,
+  Settings2,
+  Eye,
+  EyeOff,
+  Smartphone,
+} from 'lucide-react';
+import { useAuthStore } from '../../store/auth.store';
+import { Button } from '../../components/ui/button';
+import { CloudCredentialsModal } from '../sync-backup/CloudCredentialsModal';
+
+type ScreenMode = 'login' | 'forgot' | 'reset';
+
+export const LoginScreen: React.FC = () => {
+  const {
+    needsOnboarding,
+    pending2FA,
+    isLoading,
+    error,
+    checkAuthStatus,
+    completeOnboarding,
+    loginWithPassword,
+    loginWithGoogle,
+    verify2FALogin,
+    resend2FAEmailOtp,
+    cancel2FAChallenge,
+  } = useAuthStore();
+
+  const [mode, setMode] = useState<ScreenMode>('login');
+  const [isCredModalOpen, setIsCredModalOpen] = useState(false);
+
+  // Onboarding state
+  const [adminName, setAdminName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminConfirm, setAdminConfirm] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [showPwd, setShowPwd] = useState(false);
+
+  // Login state
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
+
+  // 2FA state
+  const [twoFaCode, setTwoFaCode] = useState('');
+  const [resendInfo, setResendInfo] = useState<string | null>(null);
+
+  // Password recovery state
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPwd, setResetNewPwd] = useState('');
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [resetLoading, setResetLoading] = useState(false);
+
+  const getPasswordStrength = (pwd: string) => {
+    let score = 0;
+    if (pwd.length >= 8) score++;
+    if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++;
+    if (/\d/.test(pwd)) score++;
+    if (/[^A-Za-z0-9]/.test(pwd)) score++;
+    return score;
+  };
+
+  const pwdStrength = getPasswordStrength(adminPassword);
+
+  const handleOnboardingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    if (adminPassword !== adminConfirm) {
+      setLocalError('Passwords do not match.');
+      return;
+    }
+    if (adminPassword.length < 8) {
+      setLocalError('Master password must be at least 8 characters long.');
+      return;
+    }
+    await completeOnboarding({
+      username: adminName,
+      email: adminEmail,
+      password: adminPassword,
+      rememberDevice,
+    });
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    await loginWithPassword({ identifier, password, rememberDevice });
+  };
+
+  const handleVerify2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    await verify2FALogin(twoFaCode);
+  };
+
+  const handleSendResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    setResetMessage(null);
+    setResetLoading(true);
+    try {
+      const res = await window.api.sendPasswordResetOtp(resetEmail);
+      if (res.success) {
+        setResetMessage(`A 6-digit recovery code was sent to ${resetEmail.trim()}. Expires in 5 minutes.`);
+        setMode('reset');
+      } else {
+        setLocalError(res.error || 'Failed to dispatch password reset OTP.');
+      }
+    } catch (err: any) {
+      setLocalError(err.message || 'Error sending password reset OTP.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    setResetLoading(true);
+    try {
+      const res = await window.api.resetPasswordWithOtp({
+        email: resetEmail,
+        otp: resetOtp,
+        newPassword: resetNewPwd,
+      });
+      if (res.success) {
+        setResetMessage('Password updated successfully! Sign in with your new password.');
+        setMode('login');
+        setIdentifier(resetEmail.trim());
+        setPassword('');
+        setResetOtp('');
+        setResetNewPwd('');
+      } else {
+        setLocalError(res.error || 'Password reset failed.');
+      }
+    } catch (err: any) {
+      setLocalError(err.message || 'Password reset failed.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const activeError = localError || error;
+
+  return (
+    <div className="min-h-screen w-screen bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#050816] flex items-center justify-center p-4 text-foreground select-none">
+      <div className="w-full max-w-md bg-card border border-border rounded-3xl shadow-2xl overflow-hidden">
+        {/* Top Brand Header */}
+        <div className="px-7 pt-7 pb-5 border-b border-border bg-secondary/20 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-600/25">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight text-foreground">BGS Billing &amp; Accounting</h1>
+              <p className="text-[11px] text-muted-foreground">
+                {pending2FA
+                  ? 'Two-Factor Security Verification'
+                  : needsOnboarding
+                  ? 'Initial Master Admin Setup'
+                  : mode === 'forgot' || mode === 'reset'
+                  ? 'Account Recovery via Gmail OTP'
+                  : 'Encrypted Workspace Sign-In'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsCredModalOpen(true)}
+            title="Configure Google OAuth 2.0 & SMTP Mailer"
+            className="p-2 rounded-xl border border-border bg-background hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <Settings2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-7 space-y-5">
+          {activeError && (
+            <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{activeError}</span>
+            </div>
+          )}
+
+          {resetMessage && (
+            <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{resetMessage}</span>
+            </div>
+          )}
+
+          {/* STATE 1: 2FA VERIFICATION GATE */}
+          {pending2FA ? (
+            <form onSubmit={handleVerify2FA} className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-secondary/40 border border-border flex items-start gap-3 text-xs">
+                {pending2FA.method === 'TOTP' ? (
+                  <Smartphone className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                ) : (
+                  <Mail className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <p className="font-semibold text-foreground">
+                    {pending2FA.method === 'TOTP'
+                      ? 'Authenticator App Code Required'
+                      : 'Email Verification Code Sent'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {pending2FA.method === 'TOTP'
+                      ? 'Open Google Authenticator / Microsoft Authenticator / Authy and enter your 6-digit rolling code.'
+                      : `Enter the live 6-digit OTP emailed to ${pending2FA.maskedEmail || 'your inbox'}.`}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">6-Digit Security Code</label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  maxLength={6}
+                  inputMode="numeric"
+                  value={twoFaCode}
+                  onChange={(e) => setTwoFaCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="000000"
+                  className="w-full py-3 px-4 text-center text-2xl font-mono font-bold tracking-[0.5em] rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+
+              {resendInfo && (
+                <p className="text-[11px] text-emerald-600 text-center font-medium">{resendInfo}</p>
+              )}
+
+              <Button type="submit" disabled={isLoading || twoFaCode.length !== 6} className="w-full h-11 font-bold">
+                {isLoading ? 'Verifying...' : 'Verify & Unlock Workspace'}
+              </Button>
+
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancel2FAChallenge();
+                    setTwoFaCode('');
+                    setResendInfo(null);
+                  }}
+                  className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Login</span>
+                </button>
+
+                {pending2FA.method === 'EMAIL' && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={async () => {
+                      const ok = await resend2FAEmailOtp();
+                      if (ok) setResendInfo('Fresh 6-digit OTP dispatched to your inbox.');
+                    }}
+                    className="text-primary font-semibold hover:underline"
+                  >
+                    Resend Email OTP
+                  </button>
+                )}
+              </div>
+            </form>
+          ) : needsOnboarding ? (
+            /* STATE 2: FIRST-RUN ADMIN ONBOARDING */
+            <div className="space-y-4">
+              <form onSubmit={handleOnboardingSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold mb-1">Owner / Admin Full Name *</label>
+                  <div className="relative">
+                    <UserIcon className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      value={adminName}
+                      onChange={(e) => setAdminName(e.target.value)}
+                      placeholder="e.g. Aditya Sharma"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Admin / Recovery Email *</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                    <input
+                      type="email"
+                      required
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="owner@gmail.com"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Master Password (min 8 characters) *</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="Strong password"
+                      className="w-full pl-9 pr-9 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd(!showPwd)}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                    >
+                      {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 mt-1.5">
+                    {[1, 2, 3, 4].map((lvl) => (
+                      <div
+                        key={lvl}
+                        className={`h-1 rounded-full transition-colors ${
+                          pwdStrength >= lvl
+                            ? pwdStrength <= 1
+                              ? 'bg-rose-500'
+                              : pwdStrength === 2
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                            : 'bg-border'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Confirm Password *</label>
+                  <input
+                    type={showPwd ? 'text' : 'password'}
+                    required
+                    value={adminConfirm}
+                    onChange={(e) => setAdminConfirm(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full px-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1 text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="rounded border-border"
+                  />
+                  <span>Remember this device for 7 days (OS DPAPI vault)</span>
+                </label>
+
+                <Button type="submit" disabled={isLoading} className="w-full h-10 font-bold bg-red-600 hover:bg-red-700 text-white">
+                  {isLoading ? 'Securing Vault...' : 'Create Master Admin Account'}
+                </Button>
+              </form>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-border" />
+                <span className="shrink mx-3 text-[10px] uppercase font-bold text-muted-foreground">OR</span>
+                <div className="flex-grow border-t border-border" />
+              </div>
+
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => loginWithGoogle(rememberDevice)}
+                className="w-full h-10 px-4 rounded-xl border border-border bg-background hover:bg-secondary text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                <span>Continue with Google (OAuth 2.0)</span>
+              </button>
+            </div>
+          ) : mode === 'forgot' ? (
+            /* STATE 3A: FORGOT PASSWORD REQUEST OTP */
+            <form onSubmit={handleSendResetOtp} className="space-y-4 text-xs">
+              <p className="text-muted-foreground leading-relaxed">
+                Enter your registered account email to receive a live 6-digit recovery code via Gmail / SMTP.
+              </p>
+              <div>
+                <label className="block font-semibold mb-1">Registered Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="owner@gmail.com"
+                  className="w-full px-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+
+              <Button type="submit" disabled={resetLoading} className="w-full h-10 font-bold">
+                {resetLoading ? 'Sending OTP...' : 'Send 6-Digit Recovery OTP'}
+              </Button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalError(null);
+                  setMode('login');
+                }}
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Sign In</span>
+              </button>
+            </form>
+          ) : mode === 'reset' ? (
+            /* STATE 3B: VERIFY OTP & SET NEW PASSWORD */
+            <form onSubmit={handleConfirmReset} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">6-Digit Email OTP *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={resetOtp}
+                  onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
+                  placeholder="000000"
+                  className="w-full py-2 px-3 rounded-xl bg-background border border-border text-center font-mono text-lg font-bold tracking-widest"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">New Password (min 8 chars) *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={resetNewPwd}
+                  onChange={(e) => setResetNewPwd(e.target.value)}
+                  placeholder="Enter strong new password"
+                  className="w-full py-2 px-3 rounded-xl bg-background border border-border"
+                />
+              </div>
+              <Button type="submit" disabled={resetLoading || resetOtp.length !== 6} className="w-full h-10 font-bold">
+                {resetLoading ? 'Updating...' : 'Verify OTP & Reset Password'}
+              </Button>
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </form>
+          ) : (
+            /* STATE 4: RETURNING USER SIGN IN */
+            <div className="space-y-4">
+              <form onSubmit={handleLoginSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold mb-1">Email or Username *</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="owner@gmail.com or Administrator"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold">Password *</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalError(null);
+                        setResetMessage(null);
+                        setMode('forgot');
+                      }}
+                      className="text-[11px] text-primary hover:underline font-medium"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                      className="w-full pl-9 pr-9 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd(!showPwd)}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                    >
+                      {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1 text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="rounded border-border"
+                  />
+                  <span>Remember this device for 7 days</span>
+                </label>
+
+                <Button type="submit" disabled={isLoading} className="w-full h-10 font-bold bg-red-600 hover:bg-red-700 text-white">
+                  {isLoading ? 'Authenticating...' : 'Sign In'}
+                </Button>
+              </form>
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-border" />
+                <span className="shrink mx-3 text-[10px] uppercase font-bold text-muted-foreground">OR</span>
+                <div className="flex-grow border-t border-border" />
+              </div>
+
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => loginWithGoogle(rememberDevice)}
+                className="w-full h-10 px-4 rounded-xl border border-border bg-background hover:bg-secondary text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <KeyRound className="w-4 h-4 text-blue-600" />
+                <span>Continue with Google</span>
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setIsCredModalOpen(true)}
+                  className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                >
+                  Configure Google OAuth Client / SMTP Settings
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <CloudCredentialsModal
+        isOpen={isCredModalOpen}
+        onClose={() => setIsCredModalOpen(false)}
+        onSaved={() => checkAuthStatus()}
+      />
+    </div>
+  );
+};
