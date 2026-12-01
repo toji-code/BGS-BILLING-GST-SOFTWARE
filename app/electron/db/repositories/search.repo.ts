@@ -85,7 +85,7 @@ export class SearchRepository {
     try {
       const txns = conn
         .prepare(`
-          SELECT t.txn_id, t.txn_ref_number_char, t.txn_type, t.txn_date, 
+          SELECT t.txn_id, t.txn_ref_number_char, t.txn_type, t.txn_sub_type, t.txn_date, 
                  t.txn_cash_amount, t.txn_balance_amount, p.full_name as party_name
           FROM kb_transactions t
           LEFT JOIN kb_names p ON t.txn_name_id = p.name_id
@@ -102,7 +102,10 @@ export class SearchRepository {
         let typeName = 'Invoice';
         let targetRoute = 'sales';
 
-        if (tx.txn_type === 1) typeName = 'Sale Invoice';
+        if (tx.txn_type === 1 && tx.txn_sub_type === 3) {
+          typeName = 'POS Invoice';
+          targetRoute = 'sales-pos';
+        } else if (tx.txn_type === 1) typeName = 'Sale Invoice';
         else if (tx.txn_type === 2) {
           typeName = 'Purchase Bill';
           targetRoute = 'purchases';
@@ -114,7 +117,7 @@ export class SearchRepository {
           targetRoute = 'banking';
         } else if (tx.txn_type === 101) {
           typeName = 'POS Invoice';
-          targetRoute = 'pos';
+          targetRoute = 'sales-pos';
         }
 
         results.push({
@@ -143,6 +146,14 @@ export class SearchRepository {
         subtitle: 'Create standard B2B / B2C tax invoice with GST calculation',
         badge: 'Sales',
         route: 'sales',
+      },
+      {
+        id: 'act_pos_register',
+        category: 'action',
+        title: 'High-Speed POS Sales',
+        subtitle: 'View POS counter sales register, stats, receipts, and history',
+        badge: 'Sales',
+        route: 'sales-pos',
       },
       {
         id: 'act_open_pos',

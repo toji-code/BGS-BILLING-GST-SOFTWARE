@@ -11,6 +11,7 @@ export type AppRoute =
   | 'sales-orders'
   | 'sales-challans'
   | 'sales-returns'
+  | 'sales-pos'
   | 'pos'
   | 'purchases'
   | 'purchase-bills'

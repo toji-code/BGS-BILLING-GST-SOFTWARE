@@ -7,6 +7,7 @@ import { PartiesView } from './features/parties/PartiesView';
 import { ItemsView } from './features/items/ItemsView';
 import { SalesListView } from './features/sales/SalesListView';
 import { PaymentInView } from './features/sales/PaymentInView';
+import { POSSalesListView } from './features/pos/POSSalesListView';
 import { POSBillingView } from './features/pos/POSBillingView';
 import { PurchasesListView } from './features/purchases/PurchasesListView';
 import { PaymentOutView } from './features/purchases/PaymentOutView';
@@ -47,6 +48,8 @@ export const App: React.FC = () => {
         return <SalesListView />;
       case 'sales-payment-in':
         return <PaymentInView />;
+      case 'sales-pos':
+        return <POSSalesListView />;
       case 'pos':
         return <POSBillingView />;
       case 'purchases':

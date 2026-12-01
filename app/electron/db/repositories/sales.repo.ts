@@ -11,8 +11,10 @@ import {
   TXN_STATUS_PAID,
   TXN_STATUS_PARTIAL,
   TXN_STATUS_UNPAID,
+  TXN_SUB_TYPE_POS,
   TXN_TYPE_DELIVERY_CHALLAN,
   TXN_TYPE_ESTIMATE,
+  TXN_TYPE_POS_SALE,
   TXN_TYPE_PROFORMA_INVOICE,
   TXN_TYPE_SALE_INVOICE,
   TXN_TYPE_SALE_ORDER,
@@ -51,6 +53,7 @@ export class SalesRepository {
       else if (txnType === TXN_TYPE_DELIVERY_CHALLAN) defaultPrefix = 'DC-';
       else if (txnType === TXN_TYPE_SALE_RETURN) defaultPrefix = 'CN-';
       else if (txnType === TXN_TYPE_PROFORMA_INVOICE) defaultPrefix = 'PI-';
+      else if (txnType === TXN_TYPE_POS_SALE) defaultPrefix = 'POS-';
 
       conn
         .prepare('INSERT INTO kb_prefix (voucher_type, prefix_val, sequence_num) VALUES (?, ?, ?)')
@@ -257,7 +260,7 @@ export class SalesRepository {
           }
         }
       }
-    } else if (txnType === TXN_TYPE_SALE_INVOICE) {
+    } else if (txnType === TXN_TYPE_SALE_INVOICE || txnType === TXN_TYPE_POS_SALE) {
       // SALE INVOICE:
       // A. Deduct stock only if not already deducted by Delivery Challan
       if (!alreadyDeductedByChallan) {
@@ -319,7 +322,7 @@ export class SalesRepository {
     let stockWasDeducted = false;
     if (txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN) {
       stockWasDeducted = true;
-    } else if (txn.txn_type === TXN_TYPE_SALE_INVOICE) {
+    } else if (txn.txn_type === TXN_TYPE_SALE_INVOICE || txn.txn_type === TXN_TYPE_POS_SALE) {
       let convertedFromChallan = false;
       if (txn.converted_from_txn_id) {
         const source = conn
@@ -369,7 +372,7 @@ export class SalesRepository {
     }
 
     if (txn.txn_name_id && txn.txn_balance_amount > 0) {
-      if (txn.txn_type === TXN_TYPE_SALE_INVOICE) {
+      if (txn.txn_type === TXN_TYPE_SALE_INVOICE || txn.txn_type === TXN_TYPE_POS_SALE) {
         conn
           .prepare('UPDATE kb_names SET amount = amount - ?, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?')
           .run(txn.txn_balance_amount, txn.txn_name_id);
@@ -731,12 +734,14 @@ export class SalesRepository {
     `;
     const params: any[] = [];
 
-    if (filter?.txn_type) {
+    if (filter?.txn_type === TXN_TYPE_POS_SALE) {
+      query += ` AND (t.txn_type = ${TXN_TYPE_POS_SALE} OR (t.txn_type = ${TXN_TYPE_SALE_INVOICE} AND t.txn_sub_type = ${TXN_SUB_TYPE_POS}))`;
+    } else if (filter?.txn_type) {
       query += ' AND t.txn_type = ?';
       params.push(filter.txn_type);
     } else {
       // Default to sales related documents
-      query += ` AND t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_ESTIMATE}, ${TXN_TYPE_SALE_ORDER}, ${TXN_TYPE_DELIVERY_CHALLAN}, ${TXN_TYPE_SALE_RETURN}, ${TXN_TYPE_PROFORMA_INVOICE})`;
+      query += ` AND t.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_ESTIMATE}, ${TXN_TYPE_SALE_ORDER}, ${TXN_TYPE_DELIVERY_CHALLAN}, ${TXN_TYPE_SALE_RETURN}, ${TXN_TYPE_PROFORMA_INVOICE}, ${TXN_TYPE_POS_SALE})`;
     }
 
     if (filter?.sub_type) {

@@ -1,0 +1,621 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Zap,
+  Plus,
+  Printer,
+  FileText,
+  DollarSign,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  MoreVertical,
+  Mail,
+  MessageSquare,
+  Copy,
+  Trash2,
+} from 'lucide-react';
+import { useCompanyStore } from '../../store/company.store';
+import { useUIStore } from '../../store/ui.store';
+import { useSalesStore } from '../../store/sales.store';
+import {
+  SalesTransaction,
+  TXN_STATUS_CANCELLED,
+  TXN_STATUS_PAID,
+  TXN_STATUS_PARTIAL,
+  TXN_STATUS_UNPAID,
+  TXN_TYPE_POS_SALE,
+  TXN_TYPE_SALE_INVOICE,
+} from '../../types/transaction';
+import { SaleInvoiceFormView } from '../sales/SaleInvoiceFormView';
+import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
+import { Badge } from '../../components/ui/badge';
+import {
+  TransactionFilterBar,
+  StandardDatePreset,
+  getPresetDateRange,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+
+type POSSortCol = 'ref' | 'date' | 'customer' | 'total' | 'received' | 'balance' | 'status';
+
+export const POSSalesListView: React.FC = () => {
+  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
+  const { activeCompany } = useCompanyStore();
+  const { cancelTransaction } = useSalesStore();
+
+  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<number | null>(null);
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
+  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
+  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
+  const [isLoading, setIsLoading] = useState(false);
+  const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
+
+  const [editingTransaction, setEditingTransaction] = useState<SalesTransaction | null>(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [printingTransaction, setPrintingTransaction] = useState<SalesTransaction | null>(null);
+
+  const loadPosTransactions = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const txns = await window.api.listSalesTransactions({
+        txn_type: TXN_TYPE_POS_SALE,
+        search: searchQuery.trim() || undefined,
+      });
+      setTransactions(txns || []);
+    } catch (err) {
+      console.error('[POSSalesListView] Failed to load POS transactions:', err);
+      setTransactions([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery]);
+
+  useEffect(() => {
+    loadPosTransactions();
+  }, [loadPosTransactions]);
+
+  useEffect(() => {
+    const handleDataChanged = () => {
+      loadPosTransactions();
+    };
+    window.addEventListener('bgs:data-changed', handleDataChanged);
+    return () => window.removeEventListener('bgs:data-changed', handleDataChanged);
+  }, [loadPosTransactions]);
+
+  const handleOpenEdit = async (txn: SalesTransaction) => {
+    try {
+      const full = await window.api.getSalesTransaction(txn.txn_id);
+      setEditingTransaction(full || txn);
+    } catch {
+      setEditingTransaction(txn);
+    }
+  };
+
+  const handleOpenPrint = async (txn: SalesTransaction) => {
+    try {
+      const full = await window.api.getSalesTransaction(txn.txn_id);
+      setPrintingTransaction(full || txn);
+    } catch {
+      setPrintingTransaction(txn);
+    }
+    setIsPrintModalOpen(true);
+  };
+
+  const handleCancel = async (txn: SalesTransaction) => {
+    if (
+      window.confirm(
+        `Are you sure you want to cancel POS bill "${txn.txn_ref_number_char}"? This will void the bill and reverse any stock or ledger impacts.`
+      )
+    ) {
+      const ok = await cancelTransaction(txn.txn_id);
+      if (ok) {
+        await loadPosTransactions();
+      }
+    }
+  };
+
+  const filteredTxns = useMemo(() => {
+    let list = [...transactions];
+
+    if (statusFilter !== null) {
+      list = list.filter((t) => t.txn_status === statusFilter);
+    }
+
+    if (customStartDate) {
+      list = list.filter((t) => (t.txn_date || '').slice(0, 10) >= customStartDate);
+    }
+    if (customEndDate) {
+      list = list.filter((t) => (t.txn_date || '').slice(0, 10) <= customEndDate);
+    }
+
+    return list;
+  }, [transactions, statusFilter, customStartDate, customEndDate]);
+
+  const {
+    sortState,
+    toggleSort,
+    sortedItems: sortedAndFilteredTxns,
+  } = useTableSort<SalesTransaction, POSSortCol>(filteredTxns, {
+    ref: (t) => t.txn_ref_number_char || '',
+    date: (t) => (t.txn_date || '').slice(0, 10),
+    customer: (t) => t.customer_name || 'Walk-in Customer',
+    total: (t) => t.txn_total_amount || 0,
+    received: (t) => t.txn_cash_amount || 0,
+    balance: (t) => t.txn_balance_amount || 0,
+    status: (t) => t.txn_status || 0,
+  });
+
+  const dynamicKpis = useMemo(() => {
+    const totalAmount = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_total_amount || 0), 0);
+    const receivedAmount = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_cash_amount || 0), 0);
+    const balanceDue = sortedAndFilteredTxns.reduce((sum, t) => sum + (t.txn_balance_amount || 0), 0);
+    const count = sortedAndFilteredTxns.length;
+    return { totalAmount, receivedAmount, balanceDue, count };
+  }, [sortedAndFilteredTxns]);
+
+  const handleExportXLS = () => {
+    const headers = [
+      'Reference ID',
+      'Date',
+      'Customer',
+      'Phone',
+      'Payment Mode',
+      'Total Amount',
+      'Received',
+      'Balance Due',
+      'Status',
+    ];
+    const rows = sortedAndFilteredTxns.map((t) => [
+      t.txn_ref_number_char,
+      t.txn_date,
+      `"${t.customer_name || 'Walk-in Customer'}"`,
+      t.customer_phone || '',
+      `"${t.payment_type_name || 'Cash'}"`,
+      t.txn_total_amount.toFixed(2),
+      t.txn_cash_amount.toFixed(2),
+      t.txn_balance_amount.toFixed(2),
+      t.txn_status === TXN_STATUS_PAID
+        ? 'Paid'
+        : t.txn_status === TXN_STATUS_PARTIAL
+        ? 'Partial'
+        : t.txn_status === TXN_STATUS_CANCELLED
+        ? 'Cancelled'
+        : 'Unpaid',
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `POS_Sales_Register_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleShareRowWhatsApp = (txn: SalesTransaction) => {
+    const text = encodeURIComponent(
+      `Hello ${txn.customer_name || 'Customer'},\nHere are your POS bill details from ${activeCompany?.name || 'our store'}:\nReference ID: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nAmount Received: ₹${txn.txn_cash_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\nThank you for shopping with us!`
+    );
+    window.open(
+      `https://wa.me/${txn.customer_phone ? txn.customer_phone.replace(/[^0-9]/g, '') : ''}?text=${text}`,
+      '_blank'
+    );
+  };
+
+  const handleShareRowEmail = (txn: SalesTransaction) => {
+    const subject = encodeURIComponent(`POS Bill ${txn.txn_ref_number_char} from ${activeCompany?.name || 'Business'}`);
+    const body = encodeURIComponent(
+      `Dear ${txn.customer_name || 'Customer'},\n\nPlease find your POS bill summary:\nReference ID: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\n\nThank you!`
+    );
+    window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
+  };
+
+  const handleCopyRowSummary = (txn: SalesTransaction) => {
+    const text = `POS Bill: ${txn.txn_ref_number_char} | Customer: ${txn.customer_name || 'Walk-in Customer'} | Date: ${txn.txn_date} | Mode: ${txn.payment_type_name || 'Cash'} | Total: ₹${txn.txn_total_amount.toFixed(2)} | Balance Due: ₹${txn.txn_balance_amount.toFixed(2)}`;
+    navigator.clipboard.writeText(text);
+    alert('POS bill summary copied to clipboard!');
+  };
+
+  if (editingTransaction) {
+    return (
+      <SaleInvoiceFormView
+        onClose={() => setEditingTransaction(null)}
+        onSuccess={() => {
+          setEditingTransaction(null);
+          loadPosTransactions();
+        }}
+        initialDocType={TXN_TYPE_SALE_INVOICE}
+        editingTransaction={editingTransaction}
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12" onClick={() => setOpenMenuTxnId(null)}>
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Zap className="w-6 h-6 text-red-600" />
+            <span>High-Speed POS Sales</span>
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Fast counter checkouts, walk-in bills, payment modes, receipts, and POS sales history
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={loadPosTransactions}
+            className="p-2.5 rounded-xl border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="Refresh POS Sales"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setCurrentRoute('pos')}
+            title="Start New High-Speed POS Sale (Alt+Z)"
+            className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>Add POS Sale</span>
+            <kbd className="hidden sm:inline-block ml-1 text-[10px] bg-red-800/80 px-1.5 py-0.5 rounded font-mono">
+              Alt+Z
+            </kbd>
+          </button>
+        </div>
+      </div>
+
+      {/* Dynamic KPI Stats Strip (Same layout as Sale Invoices) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total POS Revenue</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              ₹{dynamicKpis.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Filtered timeframe POS sales</span>
+          </div>
+          <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
+            <DollarSign className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Amount Received</p>
+            <h3 className="text-xl font-bold font-mono text-emerald-500 mt-1">
+              ₹{dynamicKpis.receivedAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Collected counter payments</span>
+          </div>
+          <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Receivables / Balance Due</p>
+            <h3 className="text-xl font-bold font-mono text-rose-500 mt-1">
+              ₹{dynamicKpis.balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">Pending customer dues</span>
+          </div>
+          <div className="p-3 bg-rose-500/10 text-rose-500 rounded-xl">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <p className="text-xs text-muted-foreground font-medium">Total POS Bills Count</p>
+            <h3 className="text-xl font-bold font-mono text-foreground mt-1">
+              {dynamicKpis.count}
+            </h3>
+            <span className="text-[10px] text-muted-foreground">POS bills in active filter</span>
+          </div>
+          <div className="p-3 bg-primary/10 text-primary rounded-xl">
+            <Zap className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Standardized Filter & Action Icons Bar */}
+      <TransactionFilterBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search Reference ID, Customer, Phone..."
+        activePreset={dateFilter}
+        onPresetChange={(preset, s, e) => {
+          setDateFilter(preset);
+          setCustomStartDate(s);
+          setCustomEndDate(e);
+        }}
+        startDate={customStartDate}
+        endDate={customEndDate}
+        onStartDateChange={(d) => {
+          setCustomStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setCustomEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('sales');
+          setCurrentRoute('sales-analytics');
+        }}
+        analyticsTitle="Open Sales Analytics Dashboard"
+        onExportClick={handleExportXLS}
+        exportTitle="Export POS Sales to Excel / CSV"
+        onPrintClick={() => window.print()}
+        printTitle="Print POS Sales Register"
+      >
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
+          <button
+            onClick={() => setStatusFilter(null)}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === null
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            All Status
+          </button>
+          <button
+            onClick={() => setStatusFilter(TXN_STATUS_PAID)}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_PAID
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
+            }`}
+          >
+            Paid
+          </button>
+          <button
+            onClick={() => setStatusFilter(TXN_STATUS_PARTIAL)}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_PARTIAL
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
+            }`}
+          >
+            Partial
+          </button>
+          <button
+            onClick={() => setStatusFilter(TXN_STATUS_UNPAID)}
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
+              statusFilter === TXN_STATUS_UNPAID
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
+            }`}
+          >
+            Unpaid
+          </button>
+        </div>
+      </TransactionFilterBar>
+
+      {/* Main POS Transactions Table */}
+      <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
+              <tr>
+                <SortableTh label="Reference ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Customer Details" sortKey="customer" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Total Amount (₹)" sortKey="total" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Received (₹)" sortKey="received" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Balance Due (₹)" sortKey="balance" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Status" sortKey="status" sortState={sortState} onSort={toggleSort} align="center" />
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary" />
+                    <span>Loading POS transactions...</span>
+                  </td>
+                </tr>
+              ) : sortedAndFilteredTxns.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                    <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                    <p className="font-medium">No POS bills found in this timeframe</p>
+                    <p className="text-[10px] mt-0.5 mb-3">
+                      Click &quot;Add POS Sale&quot; above to launch the High-Speed POS billing terminal, or expand the date filter.
+                    </p>
+                    <button
+                      onClick={() => setCurrentRoute('pos')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition-colors"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>Start New POS Sale</span>
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                sortedAndFilteredTxns.map((txn) => {
+                  const isPaid = txn.txn_status === TXN_STATUS_PAID;
+                  const isPartial = txn.txn_status === TXN_STATUS_PARTIAL;
+                  const isUnpaid = txn.txn_status === TXN_STATUS_UNPAID;
+                  const isCancelled = txn.txn_status === TXN_STATUS_CANCELLED;
+
+                  return (
+                    <tr
+                      key={txn.txn_id}
+                      onClick={() => {
+                        if (!isCancelled) handleOpenEdit(txn);
+                      }}
+                      title={isCancelled ? 'Cancelled POS bill' : 'Click to open editable POS bill'}
+                      className={`hover:bg-primary/5 transition-colors ${!isCancelled ? 'cursor-pointer' : ''}`}
+                    >
+                      <td className="py-3 px-4 font-mono font-semibold text-foreground">
+                        <div>{txn.txn_ref_number_char}</div>
+                        <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-sans text-[10px] font-medium">
+                          POS &bull; {txn.payment_type_name || 'Cash'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground font-mono">{txn.txn_date}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-foreground">
+                          {txn.customer_name || 'Walk-in Customer'}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground font-mono flex items-center gap-2">
+                          {txn.customer_phone && <span>{txn.customer_phone}</span>}
+                          {txn.customer_gstin && <span>&bull; {txn.customer_gstin}</span>}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                        ₹{txn.txn_total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        ₹{txn.txn_cash_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-rose-600 dark:text-rose-400">
+                        ₹{txn.txn_balance_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        {isPaid && (
+                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px]">
+                            Paid
+                          </Badge>
+                        )}
+                        {isPartial && (
+                          <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px]">
+                            Partial
+                          </Badge>
+                        )}
+                        {isUnpaid && (
+                          <Badge variant="outline" className="bg-rose-500/10 text-rose-600 border-rose-500/30 text-[10px]">
+                            Unpaid
+                          </Badge>
+                        )}
+                        {isCancelled && (
+                          <Badge variant="outline" className="bg-slate-500/10 text-slate-500 border-slate-500/30 text-[10px]">
+                            Cancelled
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5 relative">
+                          <button
+                            onClick={() => handleOpenPrint(txn)}
+                            className="p-1.5 rounded-lg border border-border bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                            title="Print / View POS Receipt"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuTxnId(openMenuTxnId === txn.txn_id ? null : txn.txn_id);
+                              }}
+                              className="p-1.5 rounded-lg border border-border hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                              title="More Options"
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+
+                            {openMenuTxnId === txn.txn_id && (
+                              <div
+                                className="absolute right-0 top-full mt-1 w-44 bg-card border border-border rounded-xl shadow-2xl p-1 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-border/60 text-xs text-left"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="p-1 space-y-0.5">
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleOpenPrint(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Printer className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                    <span>Print / PDF</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleShareRowWhatsApp(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 font-medium"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleShareRowEmail(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Mail className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                    <span>Email</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => {
+                                      setOpenMenuTxnId(null);
+                                      handleCopyRowSummary(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
+                                  >
+                                    <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                    <span>Copy Details</span>
+                                  </button>
+                                </div>
+
+                                {!isCancelled && (
+                                  <div className="p-1">
+                                    <button
+                                      onClick={() => {
+                                        setOpenMenuTxnId(null);
+                                        handleCancel(txn);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 font-medium"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Cancel Bill</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <InvoicePrintPreviewModal
+        isOpen={isPrintModalOpen}
+        onClose={() => {
+          setIsPrintModalOpen(false);
+          setPrintingTransaction(null);
+        }}
+        transaction={printingTransaction}
+      />
+    </div>
+  );
+};

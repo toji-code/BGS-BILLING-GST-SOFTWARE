@@ -279,6 +279,7 @@ export const LeftSidebar: React.FC = () => {
                 currentRoute === 'sales-orders' ||
                 currentRoute === 'sales-challans' ||
                 currentRoute === 'sales-returns' ||
+                currentRoute === 'sales-pos' ||
                 currentRoute === 'pos'
                 ? 'text-white font-bold'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -409,6 +410,31 @@ export const LeftSidebar: React.FC = () => {
                   onClick={(e) => handleQuickSale(TXN_TYPE_SALE_RETURN, e)}
                   className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
                   title="Create Sale Return"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                <button
+                  onClick={() => navigate('sales-pos')}
+                  className={cn(
+                    'flex-1 flex items-center gap-1.5 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-pos' || currentRoute === 'pos'
+                      ? 'text-red-400 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="truncate">High-Speed POS</span>
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate('pos');
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                  title="Start New POS Sale (Alt+Z)"
                 >
                   <Plus className="w-3 h-3" />
                 </button>

@@ -15,6 +15,7 @@ import {
   Receipt,
   RotateCcw,
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   X,
   Check,
@@ -299,13 +300,14 @@ export const POSBillingView: React.FC = () => {
             <span>Clear Cart</span>
           </button>
 
-          {/* Sales Hub Link */}
+          {/* Back to High-Speed POS Sales Register */}
           <button
-            onClick={() => setCurrentRoute('sales')}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border hover:bg-secondary text-xs text-muted-foreground transition-colors ml-2"
+            onClick={() => setCurrentRoute('sales-pos')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-secondary text-xs font-medium text-foreground transition-colors ml-2"
+            title="Back to High-Speed POS Sales List"
           >
-            <span>Sales Hub</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>POS Sales</span>
           </button>
         </div>
       </div>
@@ -563,9 +565,9 @@ export const POSBillingView: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setPaymentMode(2)}
+                onClick={() => setPaymentMode(4)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  paymentModeId === 2
+                  paymentModeId === 4
                     ? 'border-primary bg-primary/10 text-primary shadow-sm'
                     : 'border-border bg-background hover:bg-secondary text-muted-foreground'
                 }`}
@@ -576,9 +578,9 @@ export const POSBillingView: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setPaymentMode(4)}
+                onClick={() => setPaymentMode(5)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  paymentModeId === 4
+                  paymentModeId === 5
                     ? 'border-primary bg-primary/10 text-primary shadow-sm'
                     : 'border-border bg-background hover:bg-secondary text-muted-foreground'
                 }`}
@@ -666,8 +668,14 @@ export const POSBillingView: React.FC = () => {
 
       {/* MODAL 1: Customer Selection & Quick Add (F1) */}
       {isCustomerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[85vh]">
+        <div
+          onClick={() => toggleCustomerModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[85vh]"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2">
                 <User className="w-5 h-5 text-primary" />
@@ -781,8 +789,14 @@ export const POSBillingView: React.FC = () => {
 
       {/* MODAL 2: Held Bills Queue (F9) */}
       {isHeldBillsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[80vh]">
+        <div
+          onClick={() => toggleHeldBillsModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[80vh]"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2">
                 <PauseCircle className="w-5 h-5 text-amber-500" />

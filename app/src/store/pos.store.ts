@@ -44,7 +44,7 @@ interface POSState {
   selectedCustomerId: number | null;
   customerName: string;
   customerPhone: string;
-  paymentModeId: number; // 1=Cash, 2=UPI, 4=Card
+  paymentModeId: number; // 1=Cash, 4=UPI, 5=Credit Card
   tenderedCash: number;
   heldBills: HeldBill[];
   isHeldBillsModalOpen: boolean;

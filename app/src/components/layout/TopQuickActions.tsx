@@ -14,6 +14,7 @@ import {
   ArrowLeftRight,
   ClipboardList,
   RotateCcw,
+  Zap,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useUIStore } from '../../store/ui.store';
@@ -168,6 +169,16 @@ export const TopQuickActions: React.FC = () => {
                 >
                   <Truck className="w-3.5 h-3.5 text-indigo-500" />
                   <span>Delivery Challan</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    setCurrentRoute('pos');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left font-medium"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span>High-Speed POS</span>
                 </button>
               </div>
 
