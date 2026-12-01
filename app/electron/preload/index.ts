@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CompanyProfile } from '../../src/types/company';
+import { CloseFiscalYearInput, CompanyProfile } from '../../src/types/company';
 import { PartyFilter, PartyInput } from '../../src/types/party';
 import { ItemFilter, ItemInput, StockAdjustmentInput } from '../../src/types/item';
 
@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   createCompany: (profile: CompanyProfile) => ipcRenderer.invoke('company:create', profile),
   switchCompany: (companyId: string) => ipcRenderer.invoke('company:switch', companyId),
   backupCompany: (companyId?: string) => ipcRenderer.invoke('company:backup', companyId),
+  closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => ipcRenderer.invoke('company:closeFiscalYear', input),
 
   // Settings APIs
   getSettings: () => ipcRenderer.invoke('settings:getAll'),

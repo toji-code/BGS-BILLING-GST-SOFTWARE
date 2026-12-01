@@ -791,44 +791,103 @@ export class ReportsRepository {
   // -------------------------------------------------------------
 
   public getDashboardMetrics(): DashboardMetrics {
-    // 1. Total Sales
-    const salesRow = this.getConn()
-      .prepare(`
-        SELECT COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as total_sales
-        FROM kb_transactions
-        WHERE txn_type = 1 AND txn_status != 4
-      `)
-      .get() as any;
-    const totalSales = Math.round((salesRow?.total_sales || 0) * 100) / 100;
+    const conn = this.getConn();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 
-    // 2. Total Purchases
-    const purchaseRow = this.getConn()
+    // 1. Total Sales (As of Now / Active FY)
+    const salesRow = conn
       .prepare(`
-        SELECT COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as total_purchases
+        SELECT 
+          COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as total_sales,
+          COUNT(*) as sales_cnt,
+          COALESCE(SUM(txn_tax_amount), 0.0) as sales_tax,
+          COALESCE(SUM(CASE WHEN SUBSTR(txn_date, 1, 10) = ? THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as today_sales,
+          COUNT(CASE WHEN SUBSTR(txn_date, 1, 10) = ? THEN 1 END) as today_cnt
+        FROM kb_transactions
+        WHERE txn_type IN (1, 101) AND txn_status != 4
+      `)
+      .get(todayStr, todayStr) as any;
+    const totalSales = Math.round((salesRow?.total_sales || 0) * 100) / 100;
+    const salesInvoicesCount = Number(salesRow?.sales_cnt || 0);
+    const todaySales = Math.round((salesRow?.today_sales || 0) * 100) / 100;
+    const todayInvoicesCount = Number(salesRow?.today_cnt || 0);
+
+    // 2. Total Purchases (As of Now / Active FY)
+    const purchaseRow = conn
+      .prepare(`
+        SELECT 
+          COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as total_purchases,
+          COUNT(*) as purch_cnt,
+          COALESCE(SUM(txn_tax_amount), 0.0) as purch_tax
         FROM kb_transactions
         WHERE txn_type = 2 AND txn_status != 4
       `)
       .get() as any;
     const totalPurchases = Math.round((purchaseRow?.total_purchases || 0) * 100) / 100;
+    const purchaseBillsCount = Number(purchaseRow?.purch_cnt || 0);
 
-    // 2b. Total Expenses
-    const expenseRow = this.getConn()
+    // 2b. Total Expenses (As of Now / Active FY)
+    const expenseRow = conn
       .prepare(`
-        SELECT COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as total_expenses
+        SELECT 
+          COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as total_expenses,
+          COUNT(*) as exp_cnt
         FROM kb_transactions
         WHERE txn_type = 7 AND txn_status != 4
       `)
       .get() as any;
     const totalExpenses = Math.round((expenseRow?.total_expenses || 0) * 100) / 100;
+    const expensesCount = Number(expenseRow?.exp_cnt || 0);
+
+    // 2c. Returns, GST, Cashflow, Profit & Parties (As of Now / Active FY)
+    const returnsRow = conn
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN txn_type = 21 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as sale_returns,
+          COALESCE(SUM(CASE WHEN txn_type = 21 THEN txn_tax_amount ELSE 0 END), 0.0) as sale_returns_tax,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as purchase_returns,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN txn_tax_amount ELSE 0 END), 0.0) as purchase_returns_tax,
+          COALESCE(SUM(CASE WHEN txn_type = 3 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as payment_in,
+          COALESCE(SUM(CASE WHEN txn_type = 4 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as payment_out
+        FROM kb_transactions
+        WHERE txn_type IN (21, 23, 3, 4) AND txn_status != 4
+      `)
+      .get() as any;
+    const totalSaleReturns = Math.round((returnsRow?.sale_returns || 0) * 100) / 100;
+    const totalPurchaseReturns = Math.round((returnsRow?.purchase_returns || 0) * 100) / 100;
+    const totalPaymentIn = Math.round((returnsRow?.payment_in || 0) * 100) / 100;
+    const totalPaymentOut = Math.round((returnsRow?.payment_out || 0) * 100) / 100;
+    const netCashFlow = Math.round((totalPaymentIn - totalPaymentOut) * 100) / 100;
+
+    const outputGstTotal = Math.max(0, Math.round(((salesRow?.sales_tax || 0) - (returnsRow?.sale_returns_tax || 0)) * 100) / 100);
+    const inputGstTotal = Math.max(0, Math.round(((purchaseRow?.purch_tax || 0) - (returnsRow?.purchase_returns_tax || 0)) * 100) / 100);
+    const netGstPayable = Math.round((outputGstTotal - inputGstTotal) * 100) / 100;
+
+    const cogsRow = conn
+      .prepare(`
+        SELECT COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cogs
+        FROM kb_lineitems l
+        JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
+        LEFT JOIN kb_items i ON l.item_id = i.item_id
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+      `)
+      .get() as any;
+    const netRevenue = Math.max(0, totalSales - totalSaleReturns);
+    const estimatedNetProfit = Math.round((netRevenue - Number(cogsRow?.cogs || 0) - totalExpenses) * 100) / 100;
+    const estimatedMarginPercent = netRevenue > 0 ? Math.round((estimatedNetProfit / netRevenue) * 1000) / 10 : 0;
 
     // 3. Receivables & Payables + Counts
-    const partyBalances = this.getConn()
+    const partyBalances = conn
       .prepare(`
         SELECT 
           COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0.0) as receivables,
           COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0.0) as payables,
           COUNT(CASE WHEN amount > 0 THEN 1 END) as party_count_rec,
-          COUNT(CASE WHEN amount < 0 THEN 1 END) as party_count_pay
+          COUNT(CASE WHEN amount < 0 THEN 1 END) as party_count_pay,
+          COUNT(CASE WHEN name_type IN (1, 3) THEN 1 END) as cust_cnt,
+          COUNT(CASE WHEN name_type IN (2, 3) THEN 1 END) as supp_cnt
         FROM kb_names
         WHERE name_is_active = 1
       `)
@@ -837,6 +896,8 @@ export class ReportsRepository {
     const payables = Math.round((partyBalances?.payables || 0) * 100) / 100;
     const partyCountReceivable = Number(partyBalances?.party_count_rec || 0);
     const partyCountPayable = Number(partyBalances?.party_count_pay || 0);
+    const activeCustomersCount = Number(partyBalances?.cust_cnt || 0);
+    const activeSuppliersCount = Number(partyBalances?.supp_cnt || 0);
 
     // 4. Cash & Bank
     const bankRows = this.getConn()
@@ -871,26 +932,56 @@ export class ReportsRepository {
       .get() as any;
     const stockValue = Math.round((stockRow?.stock_val || 0) * 100) / 100;
 
-    // Open Orders & Challans
-    const openOrdersRow = this.getConn()
+    // Open Orders, Estimates, POs, Challans & Pending Cheques
+    const openOrdersRow = conn
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type = 6 AND txn_status != 4
+        WHERE txn_type IN (6, 24) AND txn_status != 4
       `)
       .get() as any;
     const openSaleOrdersCount = Number(openOrdersRow?.cnt || 0);
     const openSaleOrdersValue = Math.round((openOrdersRow?.val || 0) * 100) / 100;
 
-    const openChallansRow = this.getConn()
+    const openChallansRow = conn
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type = 8 AND txn_status != 4
+        WHERE txn_type IN (8, 30) AND txn_status != 4
       `)
       .get() as any;
     const openChallansCount = Number(openChallansRow?.cnt || 0);
     const openChallansValue = Math.round((openChallansRow?.val || 0) * 100) / 100;
+
+    const openEstimatesRow = conn
+      .prepare(`
+        SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
+        FROM kb_transactions
+        WHERE txn_type = 27 AND txn_status != 4
+      `)
+      .get() as any;
+    const openEstimatesCount = Number(openEstimatesRow?.cnt || 0);
+    const openEstimatesValue = Math.round((openEstimatesRow?.val || 0) * 100) / 100;
+
+    const openPORow = conn
+      .prepare(`
+        SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
+        FROM kb_transactions
+        WHERE txn_type = 28 AND txn_status != 4
+      `)
+      .get() as any;
+    const openPurchaseOrdersCount = Number(openPORow?.cnt || 0);
+    const openPurchaseOrdersValue = Math.round((openPORow?.val || 0) * 100) / 100;
+
+    const chequesRow = conn
+      .prepare(`
+        SELECT COUNT(*) as cnt, COALESCE(SUM(amount), 0.0) as val
+        FROM kb_cheque_register
+        WHERE status IN (1, 2)
+      `)
+      .get() as any;
+    const pendingChequesCount = Number(chequesRow?.cnt || 0);
+    const pendingChequesValue = Math.round((chequesRow?.val || 0) * 100) / 100;
 
     // 5. Monthly Trend (last 6 months)
     const trendRows = this.getConn()
@@ -948,7 +1039,6 @@ export class ReportsRepository {
     }));
 
     // 7. Recent Transactions (overall top 40 + recent expenses so Expenses category never starves)
-    const conn = this.getConn();
     const generalRecentTxns = conn
       .prepare(`
         SELECT 
@@ -1040,8 +1130,13 @@ export class ReportsRepository {
 
     return {
       totalSales,
+      salesInvoicesCount,
       totalPurchases,
+      purchaseBillsCount,
       totalExpenses,
+      expensesCount,
+      totalSaleReturns,
+      totalPurchaseReturns,
       receivables,
       payables,
       partyCountReceivable,
@@ -1053,6 +1148,24 @@ export class ReportsRepository {
       openSaleOrdersValue,
       openChallansCount,
       openChallansValue,
+      openEstimatesCount,
+      openEstimatesValue,
+      openPurchaseOrdersCount,
+      openPurchaseOrdersValue,
+      outputGstTotal,
+      inputGstTotal,
+      netGstPayable,
+      totalPaymentIn,
+      totalPaymentOut,
+      netCashFlow,
+      estimatedNetProfit,
+      estimatedMarginPercent,
+      todaySales,
+      todayInvoicesCount,
+      pendingChequesCount,
+      pendingChequesValue,
+      activeCustomersCount,
+      activeSuppliersCount,
       salesGrowthPercentage,
       bankAccountsList,
       monthlyTrend,

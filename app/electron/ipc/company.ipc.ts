@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { CompanyManager } from '../main/company-manager';
-import { CompanyProfile } from '../../src/types/company';
+import { CloseFiscalYearInput, CompanyProfile } from '../../src/types/company';
 import { CompanyRepository } from '../db/repositories/company.repo';
 
 export function registerCompanyIPC(companyManager: CompanyManager): void {
@@ -60,6 +60,15 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
       return { success: true, backupPath };
     } catch (err: any) {
       console.error('[IPC] company:backup error:', err);
+      return { success: false, error: err.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('company:closeFiscalYear', async (_, input: CloseFiscalYearInput) => {
+    try {
+      return await companyManager.closeFiscalYearAndRollover(input);
+    } catch (err: any) {
+      console.error('[IPC] company:closeFiscalYear error:', err);
       return { success: false, error: err.message || String(err) };
     }
   });

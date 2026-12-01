@@ -1,58 +1,361 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   TrendingUp,
-  TrendingDown,
   ArrowDown,
   ArrowUp,
-  HardDrive,
-  Settings,
   Plus,
   Landmark,
   Wallet,
   AlertTriangle,
   FileText,
   ChevronRight,
-  ChevronDown,
   ShoppingCart,
   Truck,
   RotateCcw,
   Boxes,
   X,
-  Eye,
   Check,
-  Maximize2,
   Calendar,
+  Receipt,
+  Users,
+  IndianRupee,
+  ArrowLeftRight,
+  ClipboardList,
+  Scale,
+  Search,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useDashboardStore } from '../../store/dashboard.store';
 import { usePartyStore } from '../../store/party.store';
-import { Card, CardContent } from '../../components/ui/card';
-import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
 import { SalesGraphWidget } from './SalesGraphWidget';
 
 interface ActiveWidgets {
   stockValue: boolean;
   purchases: boolean;
+  expenses: boolean;
   cashInHand: boolean;
   lowStock: boolean;
   bankBalance: boolean;
-  expenses: boolean;
-  orders: boolean;
-  recentTxns: boolean;
+  totalSales: boolean;
+  netProfit: boolean;
+  todaySales: boolean;
+  netGstLiability: boolean;
+  cashFlowSummary: boolean;
+  openEstimates: boolean;
+  openSaleOrders: boolean;
+  openChallans: boolean;
+  saleReturns: boolean;
+  openPurchaseOrders: boolean;
+  purchaseReturns: boolean;
+  pendingCheques: boolean;
+  partyCount: boolean;
 }
 
 const DEFAULT_WIDGETS: ActiveWidgets = {
   stockValue: true,
   purchases: true,
+  expenses: true,
   cashInHand: true,
   lowStock: true,
   bankBalance: true,
-  expenses: true,
-  orders: true,
-  recentTxns: true,
+  totalSales: false,
+  netProfit: false,
+  todaySales: false,
+  netGstLiability: false,
+  cashFlowSummary: false,
+  openEstimates: false,
+  openSaleOrders: false,
+  openChallans: false,
+  saleReturns: false,
+  openPurchaseOrders: false,
+  purchaseReturns: false,
+  pendingCheques: false,
+  partyCount: false,
 };
+
+interface WidgetDef {
+  key: keyof ActiveWidgets;
+  category: 'Core Liquidity & Inventory' | 'Sales & Profitability' | 'GST, Compliance & Payables';
+  title: string;
+  description: string;
+  badgeText: string;
+  route: AppRoute;
+  borderClass: string;
+  iconBgClass: string;
+  titleColorClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+  getValue: (metrics: any) => string;
+  getSubtext?: (metrics: any) => string;
+}
+
+const WIDGET_CATALOG: WidgetDef[] = [
+  {
+    key: 'stockValue',
+    category: 'Core Liquidity & Inventory',
+    title: 'Stock Value',
+    description: 'Closing inventory valuation at purchase cost',
+    badgeText: 'As of Now',
+    route: 'items',
+    borderClass: 'border-indigo-400 dark:border-indigo-600',
+    iconBgClass: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400',
+    titleColorClass: 'text-indigo-700 dark:text-indigo-300',
+    icon: Boxes,
+    getValue: (m) => `₹ ${(m?.stockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+  },
+  {
+    key: 'purchases',
+    category: 'Core Liquidity & Inventory',
+    title: 'Purchases',
+    description: 'Cumulative supplier purchase bills in active FY',
+    badgeText: 'As of Now',
+    route: 'purchase-bills',
+    borderClass: 'border-amber-400 dark:border-amber-600',
+    iconBgClass: 'bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400',
+    titleColorClass: 'text-amber-700 dark:text-amber-300',
+    icon: ShoppingCart,
+    getValue: (m) => `₹ ${(m?.totalPurchases || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.purchaseBillsCount || 0} bills recorded`,
+  },
+  {
+    key: 'expenses',
+    category: 'Core Liquidity & Inventory',
+    title: 'Expenses',
+    description: 'Total business overheads & operating costs',
+    badgeText: 'As of Now',
+    route: 'purchase-expenses',
+    borderClass: 'border-rose-400 dark:border-rose-600',
+    iconBgClass: 'bg-rose-100 text-rose-500 dark:bg-rose-950/70 dark:text-rose-400',
+    titleColorClass: 'text-rose-700 dark:text-rose-300',
+    icon: FileText,
+    getValue: (m) => `₹ ${(m?.totalExpenses || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.expensesCount || 0} expense vouchers`,
+  },
+  {
+    key: 'cashInHand',
+    category: 'Core Liquidity & Inventory',
+    title: 'Cash In Hand',
+    description: 'Live physical cash register balance',
+    badgeText: 'As of Now',
+    route: 'banking-cash',
+    borderClass: 'border-teal-400 dark:border-teal-600',
+    iconBgClass: 'bg-teal-100 text-teal-600 dark:bg-teal-950/70 dark:text-teal-400',
+    titleColorClass: 'text-teal-700 dark:text-teal-300',
+    icon: Wallet,
+    getValue: (m) => `₹ ${(m?.cashInHand || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+  },
+  {
+    key: 'lowStock',
+    category: 'Core Liquidity & Inventory',
+    title: 'Low Stocks Items',
+    description: 'Products at or below reorder alert level',
+    badgeText: 'As of Now',
+    route: 'items',
+    borderClass: 'border-yellow-400 dark:border-yellow-600',
+    iconBgClass: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-950/70 dark:text-yellow-400',
+    titleColorClass: 'text-yellow-700 dark:text-yellow-400',
+    icon: AlertTriangle,
+    getValue: (m) =>
+      (m?.lowStockItems?.length || 0) > 0 ? `${m?.lowStockItems?.length} items alert` : 'No items to show',
+  },
+  {
+    key: 'bankBalance',
+    category: 'Core Liquidity & Inventory',
+    title: 'Total Bank Balance',
+    description: 'Combined balance across active bank accounts',
+    badgeText: 'As of Now',
+    route: 'banking-banks',
+    borderClass: 'border-cyan-400 dark:border-cyan-600',
+    iconBgClass: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-950/70 dark:text-cyan-400',
+    titleColorClass: 'text-cyan-700 dark:text-cyan-300',
+    icon: Landmark,
+    getValue: (m) => `₹ ${(m?.bankBalances || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+  },
+  {
+    key: 'totalSales',
+    category: 'Sales & Profitability',
+    title: 'Total Sales Billing',
+    description: 'Cumulative sales revenue & invoice volume',
+    badgeText: 'As of Now',
+    route: 'sales-invoices',
+    borderClass: 'border-blue-400 dark:border-blue-600',
+    iconBgClass: 'bg-blue-100 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400',
+    titleColorClass: 'text-blue-700 dark:text-blue-300',
+    icon: IndianRupee,
+    getValue: (m) => `₹ ${(m?.totalSales || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.salesInvoicesCount || 0} invoices issued`,
+  },
+  {
+    key: 'netProfit',
+    category: 'Sales & Profitability',
+    title: 'Est. Net Profit & Margin',
+    description: 'Net Sales less Item COGS & Business Expenses',
+    badgeText: 'As of Now',
+    route: 'sales-analytics',
+    borderClass: 'border-emerald-400 dark:border-emerald-600',
+    iconBgClass: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400',
+    titleColorClass: 'text-emerald-700 dark:text-emerald-300',
+    icon: TrendingUp,
+    getValue: (m) => `₹ ${(m?.estimatedNetProfit || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.estimatedMarginPercent ?? 0}% net margin`,
+  },
+  {
+    key: 'todaySales',
+    category: 'Sales & Profitability',
+    title: "Today's Counter Billing",
+    description: 'Sales invoices billed today',
+    badgeText: 'Today',
+    route: 'sales-invoices',
+    borderClass: 'border-sky-400 dark:border-sky-600',
+    iconBgClass: 'bg-sky-100 text-sky-600 dark:bg-sky-950/70 dark:text-sky-400',
+    titleColorClass: 'text-sky-700 dark:text-sky-300',
+    icon: Calendar,
+    getValue: (m) => `₹ ${(m?.todaySales || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.todayInvoicesCount || 0} bills today`,
+  },
+  {
+    key: 'openEstimates',
+    category: 'Sales & Profitability',
+    title: 'Estimates / Quotations',
+    description: 'Open customer quotes ready to convert',
+    badgeText: 'As of Now',
+    route: 'sales-estimates',
+    borderClass: 'border-violet-400 dark:border-violet-600',
+    iconBgClass: 'bg-violet-100 text-violet-600 dark:bg-violet-950/70 dark:text-violet-400',
+    titleColorClass: 'text-violet-700 dark:text-violet-300',
+    icon: ClipboardList,
+    getValue: (m) => `₹ ${(m?.openEstimatesValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.openEstimatesCount || 0} active quotes`,
+  },
+  {
+    key: 'openSaleOrders',
+    category: 'Sales & Profitability',
+    title: 'Open Sale Orders',
+    description: 'Confirmed orders awaiting invoicing',
+    badgeText: 'As of Now',
+    route: 'sales-orders',
+    borderClass: 'border-purple-400 dark:border-purple-600',
+    iconBgClass: 'bg-purple-100 text-purple-600 dark:bg-purple-950/70 dark:text-purple-400',
+    titleColorClass: 'text-purple-700 dark:text-purple-300',
+    icon: ShoppingCart,
+    getValue: (m) => `₹ ${(m?.openSaleOrdersValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.openSaleOrdersCount || 0} pending orders`,
+  },
+  {
+    key: 'openChallans',
+    category: 'Sales & Profitability',
+    title: 'Delivery Challans',
+    description: 'Dispatched goods pending invoice closure',
+    badgeText: 'As of Now',
+    route: 'sales-challans',
+    borderClass: 'border-fuchsia-400 dark:border-fuchsia-600',
+    iconBgClass: 'bg-fuchsia-100 text-fuchsia-600 dark:bg-fuchsia-950/70 dark:text-fuchsia-400',
+    titleColorClass: 'text-fuchsia-700 dark:text-fuchsia-300',
+    icon: Truck,
+    getValue: (m) => `₹ ${(m?.openChallansValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.openChallansCount || 0} open challans`,
+  },
+  {
+    key: 'saleReturns',
+    category: 'Sales & Profitability',
+    title: 'Sale Returns / Credit Notes',
+    description: 'Cumulative goods returned by customers',
+    badgeText: 'As of Now',
+    route: 'sales-returns',
+    borderClass: 'border-orange-400 dark:border-orange-600',
+    iconBgClass: 'bg-orange-100 text-orange-600 dark:bg-orange-950/70 dark:text-orange-400',
+    titleColorClass: 'text-orange-700 dark:text-orange-300',
+    icon: RotateCcw,
+    getValue: (m) => `₹ ${(m?.totalSaleReturns || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+  },
+  {
+    key: 'netGstLiability',
+    category: 'GST, Compliance & Payables',
+    title: 'Net GST Liability',
+    description: 'Output GST collected minus Input Tax Credit (ITC)',
+    badgeText: 'As of Now',
+    route: 'reports',
+    borderClass: 'border-blue-500 dark:border-blue-500',
+    iconBgClass: 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300',
+    titleColorClass: 'text-blue-800 dark:text-blue-300',
+    icon: Scale,
+    getValue: (m) => `₹ ${(m?.netGstPayable || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) =>
+      `Out ₹${(m?.outputGstTotal || 0).toLocaleString('en-IN')} • ITC ₹${(m?.inputGstTotal || 0).toLocaleString('en-IN')}`,
+  },
+  {
+    key: 'cashFlowSummary',
+    category: 'GST, Compliance & Payables',
+    title: 'Net Payment Cash Flow',
+    description: 'Payment-In receipts minus Payment-Out payouts',
+    badgeText: 'As of Now',
+    route: 'banking-cash',
+    borderClass: 'border-emerald-500 dark:border-emerald-500',
+    iconBgClass: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+    titleColorClass: 'text-emerald-800 dark:text-emerald-300',
+    icon: ArrowLeftRight,
+    getValue: (m) => `₹ ${(m?.netCashFlow || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) =>
+      `In ₹${(m?.totalPaymentIn || 0).toLocaleString('en-IN')} • Out ₹${(m?.totalPaymentOut || 0).toLocaleString('en-IN')}`,
+  },
+  {
+    key: 'openPurchaseOrders',
+    category: 'GST, Compliance & Payables',
+    title: 'Pending Purchase Orders',
+    description: 'Supplier POs awaiting inward stock delivery',
+    badgeText: 'As of Now',
+    route: 'purchase-orders',
+    borderClass: 'border-amber-500 dark:border-amber-500',
+    iconBgClass: 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+    titleColorClass: 'text-amber-800 dark:text-amber-300',
+    icon: ClipboardList,
+    getValue: (m) => `₹ ${(m?.openPurchaseOrdersValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.openPurchaseOrdersCount || 0} open POs`,
+  },
+  {
+    key: 'purchaseReturns',
+    category: 'GST, Compliance & Payables',
+    title: 'Purchase Returns / Debit Notes',
+    description: 'Cumulative supplier returns & debit notes',
+    badgeText: 'As of Now',
+    route: 'purchase-returns',
+    borderClass: 'border-rose-500 dark:border-rose-500',
+    iconBgClass: 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+    titleColorClass: 'text-rose-800 dark:text-rose-300',
+    icon: RotateCcw,
+    getValue: (m) => `₹ ${(m?.totalPurchaseReturns || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+  },
+  {
+    key: 'pendingCheques',
+    category: 'GST, Compliance & Payables',
+    title: 'Uncleared Cheques',
+    description: 'Post-dated & pending cheques in register',
+    badgeText: 'As of Now',
+    route: 'banking-cheques',
+    borderClass: 'border-slate-400 dark:border-slate-600',
+    iconBgClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    titleColorClass: 'text-slate-700 dark:text-slate-300',
+    icon: Receipt,
+    getValue: (m) => `₹ ${(m?.pendingChequesValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}`,
+    getSubtext: (m) => `${m?.pendingChequesCount || 0} cheques pending`,
+  },
+  {
+    key: 'partyCount',
+    category: 'GST, Compliance & Payables',
+    title: 'Customers & Suppliers',
+    description: 'Active party ledger directory breakdown',
+    badgeText: 'As of Now',
+    route: 'parties',
+    borderClass: 'border-teal-500 dark:border-teal-500',
+    iconBgClass: 'bg-teal-100 text-teal-700 dark:bg-teal-950/70 dark:text-teal-300',
+    titleColorClass: 'text-teal-800 dark:text-teal-300',
+    icon: Users,
+    getValue: (m) => `${(m?.activeCustomersCount || 0) + (m?.activeSuppliersCount || 0)} Parties`,
+    getSubtext: (m) => `${m?.activeCustomersCount || 0} Customers • ${m?.activeSuppliersCount || 0} Suppliers`,
+  },
+];
 
 export const DashboardView: React.FC = () => {
   const { activeCompany } = useCompanyStore();
@@ -60,34 +363,47 @@ export const DashboardView: React.FC = () => {
   const { metrics, loadMetrics } = useDashboardStore();
   const [recentFilter, setRecentFilter] = useState<'ALL' | 'SALES' | 'PURCHASE' | 'PAYMENT' | 'EXPENSE'>('ALL');
 
-  // Widget customizer drawer state - persisted in localStorage (Point 6)
+  // Widget customizer drawer state - persisted in localStorage
   const [isWidgetDrawerOpen, setIsWidgetDrawerOpen] = useState(false);
+  const [widgetSearch, setWidgetSearch] = useState('');
   const [activeWidgets, setActiveWidgets] = useState<ActiveWidgets>(() => {
     try {
       const saved = localStorage.getItem('billing_dashboard_widgets_v11');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
+      if (saved) return { ...DEFAULT_WIDGETS, ...JSON.parse(saved) };
+    } catch {
       // fallback
     }
     return DEFAULT_WIDGETS;
   });
 
+  const persistWidgets = (next: ActiveWidgets) => {
+    localStorage.setItem('billing_dashboard_widgets_v11', JSON.stringify(next));
+    return next;
+  };
+
   const toggleWidget = (key: keyof ActiveWidgets) => {
-    setActiveWidgets((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('billing_dashboard_widgets_v11', JSON.stringify(next));
-      return next;
-    });
+    setActiveWidgets((prev) => persistWidgets({ ...prev, [key]: !prev[key] }));
   };
 
   const removeWidget = (key: keyof ActiveWidgets, e: React.MouseEvent) => {
     e.stopPropagation();
-    setActiveWidgets((prev) => {
-      const next = { ...prev, [key]: false };
-      localStorage.setItem('billing_dashboard_widgets_v11', JSON.stringify(next));
-      return next;
-    });
+    setActiveWidgets((prev) => persistWidgets({ ...prev, [key]: false }));
   };
+
+  const resetDefaultWidgets = () => {
+    setActiveWidgets(persistWidgets({ ...DEFAULT_WIDGETS }));
+  };
+
+  const filteredCatalog = useMemo(() => {
+    const q = widgetSearch.trim().toLowerCase();
+    if (!q) return WIDGET_CATALOG;
+    return WIDGET_CATALOG.filter(
+      (w) =>
+        w.title.toLowerCase().includes(q) ||
+        w.description.toLowerCase().includes(q) ||
+        w.category.toLowerCase().includes(q)
+    );
+  }, [widgetSearch]);
 
   useEffect(() => {
     loadMetrics();
@@ -191,144 +507,58 @@ export const DashboardView: React.FC = () => {
           <SalesGraphWidget enableDrillDown={true} />
         </div>
 
-        {/* RIGHT COLUMN: Dedicated Vertical Stack (Step 2 - Bigger, Boxy & Color-Coded Cards)
-            Order: Stock Value -> Purchase -> Expenses -> Cash in Hand -> Low Stock Items -> Total Bank Balance
-        */}
+        {/* RIGHT COLUMN: Dedicated Vertical Stack (As of Now FY Cumulative Cards) */}
         <div className="lg:col-span-4 flex flex-col gap-3.5">
-          {/* 1. Stock Value */}
-          {activeWidgets.stockValue && (
-            <div
-              onClick={() => setCurrentRoute('items')}
-              className="bg-card border-2 border-indigo-400 dark:border-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Boxes className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-indigo-700 dark:text-indigo-300 font-bold uppercase tracking-wider">Stock Value</div>
-                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                    ₹ {(metrics?.stockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
+          {WIDGET_CATALOG.filter((w) => activeWidgets[w.key]).map((widget) => {
+            const Icon = widget.icon;
+            const subtext = widget.getSubtext?.(metrics);
+            return (
+              <div
+                key={widget.key}
+                onClick={() => setCurrentRoute(widget.route)}
+                className={`bg-card border-2 ${widget.borderClass} hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group relative`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-10 h-10 rounded-lg ${widget.iconBgClass} flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform`}>
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className={`text-xs ${widget.titleColorClass} font-bold uppercase tracking-wider truncate`}>
+                      {widget.title}
+                    </div>
+                    <div className="text-lg font-extrabold font-mono text-foreground mt-0.5 truncate">
+                      {widget.getValue(metrics)}
+                    </div>
+                    {subtext && (
+                      <div className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                        {subtext}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
-            </div>
-          )}
-
-          {/* 2. Purchases */}
-          {activeWidgets.purchases && (
-            <div
-              onClick={() => setCurrentRoute('purchase-bills')}
-              className="bg-card border-2 border-amber-400 dark:border-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <ShoppingCart className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-amber-700 dark:text-amber-300 font-bold uppercase tracking-wider">Purchases</div>
-                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                    ₹ {(metrics?.totalPurchases || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                  </div>
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">
+                    {widget.badgeText}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => removeWidget(widget.key, e)}
+                    title={`Hide ${widget.title}`}
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-all"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">This Month</span>
-            </div>
-          )}
-
-          {/* 3. Expenses */}
-          {activeWidgets.expenses && (
-            <div
-              onClick={() => setCurrentRoute('purchase-expenses')}
-              className="bg-card border-2 border-rose-400 dark:border-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-rose-100 text-rose-500 dark:bg-rose-950/70 dark:text-rose-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-rose-700 dark:text-rose-300 font-bold uppercase tracking-wider">Expenses</div>
-                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                    ₹ {(metrics?.totalExpenses || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                  </div>
-                </div>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">This Month</span>
-            </div>
-          )}
-
-          {/* 4. Cash In Hand */}
-          {activeWidgets.cashInHand && (
-            <div
-              onClick={() => setCurrentRoute('banking-cash')}
-              className="bg-card border-2 border-teal-400 dark:border-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-teal-100 text-teal-600 dark:bg-teal-950/70 dark:text-teal-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-teal-700 dark:text-teal-300 font-bold uppercase tracking-wider">Cash In Hand</div>
-                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                    ₹ {(metrics?.cashInHand || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                  </div>
-                </div>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
-            </div>
-          )}
-
-          {/* 5. Low Stocks Items */}
-          {activeWidgets.lowStock && (
-            <div
-              onClick={() => setCurrentRoute('items')}
-              className="bg-card border-2 border-yellow-400 dark:border-yellow-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-yellow-100 text-yellow-600 dark:bg-yellow-950/70 dark:text-yellow-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-yellow-700 dark:text-yellow-400 font-bold uppercase tracking-wider">Low Stocks Items</div>
-                  <div className="text-sm font-bold font-mono text-foreground mt-0.5">
-                    {(metrics?.lowStockItems?.length || 0) > 0
-                      ? `${metrics?.lowStockItems?.length} items alert`
-                      : 'No items to show'}
-                  </div>
-                </div>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
-            </div>
-          )}
-
-          {/* 6. Total Bank Balance */}
-          {activeWidgets.bankBalance && (
-            <div
-              onClick={() => setCurrentRoute('banking-banks')}
-              className="bg-card border-2 border-cyan-400 dark:border-cyan-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-between group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-cyan-100 text-cyan-600 dark:bg-cyan-950/70 dark:text-cyan-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                  <Landmark className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs text-cyan-700 dark:text-cyan-300 font-bold uppercase tracking-wider">Total Bank Balance</div>
-                  <div className="text-lg font-extrabold font-mono text-foreground mt-0.5">
-                    ₹ {(metrics?.bankBalances || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                  </div>
-                </div>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground bg-secondary/80 px-2 py-0.5 rounded-full">As of Now</span>
-            </div>
-          )}
+            );
+          })}
 
           {/* Add Widget of Your Choice button */}
           <button
             onClick={() => setIsWidgetDrawerOpen(true)}
             className="w-full py-2.5 px-4 bg-card hover:bg-slate-100 dark:hover:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-foreground transition-all shadow-xs"
           >
-            <span>Add Widget of Your Choice</span>
+            <span>Add Widget of Your Choice ({Object.values(activeWidgets).filter(Boolean).length}/{WIDGET_CATALOG.length})</span>
             <Plus className="w-4 h-4 text-primary" />
           </button>
         </div>
@@ -572,17 +802,23 @@ export const DashboardView: React.FC = () => {
       </div>
 
       {/* =========================================================================
-          WIDGET CUSTOMIZER SLIDE-OUT / DRAWER (Point 6)
+          WIDGET CUSTOMIZER SLIDE-OUT / DRAWER (19 Business, GST & Liquidity Widgets)
       ========================================================================= */}
       {isWidgetDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end">
-          <div className="w-full max-w-sm bg-card border-l border-border h-full p-5 flex flex-col justify-between shadow-2xl animate-in slide-in-from-right duration-200">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-border">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end"
+          onClick={() => setIsWidgetDrawerOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-card border-l border-border h-full p-5 flex flex-col justify-between shadow-2xl animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col min-h-0 flex-1">
+              <div className="flex items-center justify-between pb-3 border-b border-border shrink-0">
                 <div>
                   <h3 className="text-sm font-bold text-foreground">Add Widget of Your Choice</h3>
                   <p className="text-[11px] text-muted-foreground">
-                    Customize your right-side stack & dashboard widgets
+                    All cards show cumulative <strong>As of Now</strong> fiscal year totals
                   </p>
                 </div>
                 <button
@@ -593,60 +829,75 @@ export const DashboardView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="divide-y divide-border mt-3">
-                {[
-                  {
-                    key: 'stockValue' as const,
-                    name: 'Stock Value',
-                    amount: `₹ ${(metrics?.stockValue || 0).toLocaleString('en-IN')}`,
-                  },
-                  {
-                    key: 'purchases' as const,
-                    name: 'Purchases',
-                    amount: `₹ ${(metrics?.totalPurchases || 0).toLocaleString('en-IN')}`,
-                  },
-                  {
-                    key: 'cashInHand' as const,
-                    name: 'Cash in Hand',
-                    amount: `₹ ${(metrics?.cashInHand || 0).toLocaleString('en-IN')}`,
-                  },
-                  {
-                    key: 'lowStock' as const,
-                    name: 'Low Stock Items',
-                    amount: `${metrics?.lowStockItems?.length || 0} Items Alert`,
-                  },
-                  {
-                    key: 'bankBalance' as const,
-                    name: 'Total Bank Balance',
-                    amount: `₹ ${(metrics?.bankBalances || 0).toLocaleString('en-IN')}`,
-                  },
-                  {
-                    key: 'expenses' as const,
-                    name: 'Expenses',
-                    amount: '₹ 0.00',
-                  },
-                ].map((item) => (
-                  <div key={item.key} className="py-3 flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-semibold text-foreground">{item.name}</div>
-                      <div className="text-[11px] font-mono text-muted-foreground">{item.amount}</div>
+              <div className="mt-3 flex items-center gap-2 shrink-0">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={widgetSearch}
+                    onChange={(e) => setWidgetSearch(e.target.value)}
+                    placeholder="Search GST, profit, cheques, orders..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={resetDefaultWidgets}
+                  className="px-2.5 py-1.5 rounded-lg border border-border text-[11px] font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary whitespace-nowrap"
+                >
+                  Reset 6
+                </button>
+              </div>
+
+              <div className="mt-3 overflow-y-auto pr-1 space-y-4 flex-1">
+                {(['Core Liquidity & Inventory', 'Sales & Profitability', 'GST, Compliance & Payables'] as const).map((cat) => {
+                  const catItems = filteredCatalog.filter((w) => w.category === cat);
+                  if (catItems.length === 0) return null;
+                  return (
+                    <div key={cat}>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                        {cat}
+                      </div>
+                      <div className="divide-y divide-border/70 border border-border/80 rounded-xl px-3 bg-secondary/15">
+                        {catItems.map((item) => {
+                          const enabled = activeWidgets[item.key];
+                          const Icon = item.icon;
+                          return (
+                            <div key={item.key} className="py-2.5 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className={`w-8 h-8 rounded-lg ${item.iconBgClass} flex items-center justify-center shrink-0`}>
+                                  <Icon className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-foreground truncate">{item.title}</div>
+                                  <div className="text-[10px] text-muted-foreground truncate">{item.description}</div>
+                                  <div className="text-[11px] font-mono font-bold text-primary mt-0.5">
+                                    {item.getValue(metrics)}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => toggleWidget(item.key)}
+                                className={`p-1.5 rounded-lg border text-xs flex items-center justify-center shrink-0 transition-colors ${
+                                  enabled
+                                    ? 'bg-primary text-primary-foreground border-primary'
+                                    : 'bg-secondary text-muted-foreground border-border hover:text-foreground'
+                                }`}
+                              >
+                                {enabled ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <button
-                      onClick={() => toggleWidget(item.key)}
-                      className={`p-1.5 rounded-lg border text-xs flex items-center justify-center transition-colors ${activeWidgets[item.key]
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-secondary text-muted-foreground border-border hover:text-foreground'
-                        }`}
-                    >
-                      {activeWidgets[item.key] ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
-            <Button onClick={() => setIsWidgetDrawerOpen(false)} className="w-full text-xs">
-              Save Widget Layout
+            <Button onClick={() => setIsWidgetDrawerOpen(false)} className="w-full text-xs mt-4 shrink-0">
+              Done ({Object.values(activeWidgets).filter(Boolean).length} Active)
             </Button>
           </div>
         </div>

@@ -14,6 +14,7 @@ import {
   UserCheck,
   KeyRound,
   Keyboard,
+  CalendarRange,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
@@ -24,7 +25,7 @@ import { User } from '../../types/user';
 import { ShortcutsModal } from './ShortcutsModal';
 
 export const TopHeader: React.FC = () => {
-  const { companies, activeCompany, switchCompany, setCreateModalOpen, backupCompany } =
+  const { companies, activeCompany, switchCompany, setCreateModalOpen, setFiscalYearModalOpen, backupCompany } =
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
   const { currentUser, users, loadUsers, switchUser, lockScreen, setUserPin } = useAuthStore();
@@ -119,6 +120,18 @@ export const TopHeader: React.FC = () => {
               <span className="text-[10px] text-white/70 uppercase font-medium">
                 {activeCompany?.state || 'GST Ready'}
               </span>
+              {activeCompany?.fiscalYearLabel && (
+                <Badge
+                  variant="default"
+                  className={`text-[9px] px-1.5 py-0 h-3.5 leading-none font-mono border-none ${
+                    activeCompany?.isFiscalArchive
+                      ? 'bg-amber-500 text-slate-950 font-bold'
+                      : 'bg-emerald-500/90 text-white'
+                  }`}
+                >
+                  {activeCompany.isFiscalArchive ? `${activeCompany.fiscalYearLabel} Archive` : activeCompany.fiscalYearLabel}
+                </Badge>
+              )}
               {activeCompany?.gstin && (
                 <Badge variant="default" className="text-[9px] px-1 py-0 h-3.5 leading-none font-mono bg-blue-600 text-white border-none">
                   {activeCompany.gstin.substring(0, 7)}...
@@ -131,14 +144,17 @@ export const TopHeader: React.FC = () => {
         {/* Dropdown Menu */}
         {isDropdownOpen && (
           <div
-            className="absolute left-0 top-full mt-1.5 w-72 rounded-xl border border-border bg-card shadow-xl p-1.5 flex flex-col gap-1 z-50 animate-in fade-in zoom-in-95 duration-100"
+            className="absolute left-0 top-full mt-1.5 w-80 rounded-xl border border-border bg-card shadow-xl p-1.5 flex flex-col gap-1 z-50 animate-in fade-in zoom-in-95 duration-100"
             onMouseLeave={() => setIsDropdownOpen(false)}
           >
-            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-              Your Companies
+            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+              <span>Companies & Fiscal Years</span>
+              <span className="text-[10px] font-mono text-primary font-bold">
+                {activeCompany?.fiscalYearLabel || 'Active FY'}
+              </span>
             </div>
 
-            <div className="max-h-56 overflow-y-auto flex flex-col gap-0.5">
+            <div className="max-h-60 overflow-y-auto flex flex-col gap-0.5">
               {companies.map((c) => {
                 const isActive = c.id === activeCompany?.id;
                 return (
@@ -152,8 +168,16 @@ export const TopHeader: React.FC = () => {
                     }`}
                   >
                     <div className="flex flex-col overflow-hidden">
-                      <span className="truncate">{c.name}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate">{c.name}</span>
+                        {c.isFiscalArchive && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                            Archived
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] text-muted-foreground font-mono truncate">
+                        {c.fiscalYearLabel ? `${c.fiscalYearLabel} • ` : ''}
                         {c.gstin || c.state}
                       </span>
                     </div>
@@ -164,6 +188,20 @@ export const TopHeader: React.FC = () => {
             </div>
 
             <div className="border-t border-border mt-1 pt-1 flex flex-col gap-1">
+              <button
+                onClick={() => {
+                  setIsDropdownOpen(false);
+                  setFiscalYearModalOpen(true);
+                }}
+                className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-foreground hover:bg-secondary transition-colors"
+              >
+                <CalendarRange className="w-4 h-4 text-amber-500" />
+                <div className="flex flex-col text-left">
+                  <span className="font-medium leading-tight">Manage Fiscal Years</span>
+                  <span className="text-[10px] text-muted-foreground">Close year, open new FY, view archives</span>
+                </div>
+              </button>
+
               <button
                 onClick={() => {
                   setIsDropdownOpen(false);

@@ -1090,7 +1090,7 @@ export const UtilitiesView: React.FC = () => {
                 </div>
               )}
 
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <Button
                   variant="primary"
                   onClick={handleCloseYear}
@@ -1099,6 +1099,18 @@ export const UtilitiesView: React.FC = () => {
                 >
                   <Lock className="w-4 h-4 mr-2" />
                   {closingInProgress ? 'Closing Year...' : 'Confirm & Close Financial Year'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    import('../../store/company.store').then(({ useCompanyStore }) => {
+                      useCompanyStore.getState().setFiscalYearModalOpen(true);
+                    });
+                  }}
+                  className="text-xs px-4"
+                >
+                  Open Archive & New FY Rollover Manager
                 </Button>
               </div>
             </CardContent>

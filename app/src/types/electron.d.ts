@@ -1,4 +1,4 @@
-import { CompanyMeta, CompanyProfile } from './company';
+import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile } from './company';
 import { DatabaseHealth } from './database';
 import { SettingsMap } from './settings';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from './party';
@@ -115,6 +115,7 @@ export interface ElectronAPI {
   createCompany: (profile: CompanyProfile) => Promise<{ success: boolean; company: CompanyMeta; error?: string }>;
   switchCompany: (companyId: string) => Promise<{ success: boolean; company: CompanyMeta; error?: string }>;
   backupCompany: (companyId?: string) => Promise<{ success: boolean; backupPath: string; error?: string }>;
+  closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => Promise<CloseFiscalYearResult>;
 
   // Settings IPC
   getSettings: () => Promise<SettingsMap>;

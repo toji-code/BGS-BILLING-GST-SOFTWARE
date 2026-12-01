@@ -210,49 +210,57 @@ export class UtilitiesRepository {
     closing_date: string;
   } {
     return this.getConn().transaction(() => {
-      // Compute Net Income: Total Sales + Direct Income - Total Purchases - Expenses
       const salesRow = this.getConn().prepare(`
-        SELECT COALESCE(SUM(total_amount), 0) AS total_sales
+        SELECT COALESCE(SUM(
+          CASE WHEN txn_type IN (1, 101) THEN (txn_cash_amount + txn_balance_amount)
+               WHEN txn_type = 21 THEN -(txn_cash_amount + txn_balance_amount)
+               ELSE 0 END
+        ), 0.0) AS total_sales
         FROM kb_transactions
-        WHERE txn_type IN (1, 8) AND is_cancelled = 0 AND txn_date <= ?
+        WHERE txn_type IN (1, 101, 21) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
       `).get(closingDate) || { total_sales: 0 };
 
       const purchasesRow = this.getConn().prepare(`
-        SELECT COALESCE(SUM(total_amount), 0) AS total_purchases
+        SELECT COALESCE(SUM(
+          CASE WHEN txn_type = 2 THEN (txn_cash_amount + txn_balance_amount)
+               WHEN txn_type = 23 THEN -(txn_cash_amount + txn_balance_amount)
+               ELSE 0 END
+        ), 0.0) AS total_purchases
         FROM kb_transactions
-        WHERE txn_type IN (2, 9) AND is_cancelled = 0 AND txn_date <= ?
+        WHERE txn_type IN (2, 23) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
       `).get(closingDate) || { total_purchases: 0 };
 
       const expensesRow = this.getConn().prepare(`
-        SELECT COALESCE(SUM(total_amount), 0) AS total_expenses
+        SELECT COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) AS total_expenses
         FROM kb_transactions
-        WHERE txn_type = 7 AND is_cancelled = 0 AND txn_date <= ?
+        WHERE txn_type = 7 AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
       `).get(closingDate) || { total_expenses: 0 };
 
       const netProfit = Math.round(
         (Number(salesRow.total_sales) - Number(purchasesRow.total_purchases) - Number(expensesRow.total_expenses)) * 100
       ) / 100;
 
-      // Transfer Net Profit to Equity / Retained Earnings (Account ID 3 or Reserves & Surplus)
+      // Record Year-End Closing Journal Entry in journal_entries + journal_entry_lines
       let closingEntryId = 0;
       if (netProfit !== 0) {
-        const entryStmt = this.getConn().prepare(`
-          INSERT INTO kb_ledger_entries (
-            account_id, entry_date, voucher_type, voucher_id,
-            debit, credit, narration
-          ) VALUES (?, ?, 'JOURNAL', 0, ?, ?, ?)
-        `);
+        const refNo = `FY-CLOSE-${closingDate}`;
+        const jvRes = this.getConn().prepare(`
+          INSERT OR REPLACE INTO journal_entries (entry_number, entry_date, reference_number, notes)
+          VALUES (?, ?, ?, ?)
+        `).run(refNo, closingDate, refNo, `Fiscal Year Closing Net ${netProfit >= 0 ? 'Profit' : 'Loss'} transfer`);
+        closingEntryId = Number(jvRes.lastInsertRowid);
 
+        const lineStmt = this.getConn().prepare(`
+          INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
+          VALUES (?, ?, ?, ?, ?)
+        `);
         if (netProfit > 0) {
-          // Debit P&L Summary (Close Income), Credit Reserves & Surplus (Equity)
-          entryStmt.run(4, closingDate, netProfit, 0, 'Year-End Close: Net Profit transferred to Reserves');
-          const res = entryStmt.run(3, closingDate, 0, netProfit, 'Year-End Close: Net Profit credit to Reserves');
-          closingEntryId = Number(res.lastInsertRowid);
+          lineStmt.run(closingEntryId, 4, netProfit, 0, 'Year-End Close: Net Profit transferred to Reserves');
+          lineStmt.run(closingEntryId, 3, 0, netProfit, 'Year-End Close: Net Profit credit to Reserves');
         } else {
           const absLoss = Math.abs(netProfit);
-          entryStmt.run(3, closingDate, absLoss, 0, 'Year-End Close: Net Loss debit from Reserves');
-          const res = entryStmt.run(4, closingDate, 0, absLoss, 'Year-End Close: Net Loss credit to P&L');
-          closingEntryId = Number(res.lastInsertRowid);
+          lineStmt.run(closingEntryId, 3, absLoss, 0, 'Year-End Close: Net Loss debit from Reserves');
+          lineStmt.run(closingEntryId, 4, 0, absLoss, 'Year-End Close: Net Loss credit to P&L');
         }
       }
 

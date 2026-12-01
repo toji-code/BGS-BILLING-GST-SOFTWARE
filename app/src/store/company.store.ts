@@ -1,18 +1,21 @@
 import { create } from 'zustand';
-import { CompanyMeta, CompanyProfile } from '../types/company';
+import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile } from '../types/company';
 
 interface CompanyState {
   companies: CompanyMeta[];
   activeCompany: CompanyMeta | null;
   isLoading: boolean;
   isCreateModalOpen: boolean;
+  isFiscalYearModalOpen: boolean;
   error: string | null;
 
   fetchCompanies: () => Promise<void>;
   createCompany: (profile: CompanyProfile) => Promise<boolean>;
   switchCompany: (companyId: string) => Promise<boolean>;
   backupCompany: () => Promise<string | null>;
+  closeFiscalYearAndRollover: (input: CloseFiscalYearInput) => Promise<CloseFiscalYearResult>;
   setCreateModalOpen: (open: boolean) => void;
+  setFiscalYearModalOpen: (open: boolean) => void;
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
@@ -20,6 +23,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   activeCompany: null,
   isLoading: false,
   isCreateModalOpen: false,
+  isFiscalYearModalOpen: false,
   error: null,
 
   fetchCompanies: async () => {
@@ -79,6 +83,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         const res = await window.api.switchCompany(companyId);
         if (res.success && res.company) {
           await get().fetchCompanies();
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
           set({ isLoading: false });
           return true;
         } else {
@@ -108,5 +113,29 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     }
   },
 
+  closeFiscalYearAndRollover: async (input: CloseFiscalYearInput) => {
+    set({ isLoading: true, error: null });
+    try {
+      if (window.api) {
+        const res = await window.api.closeFiscalYearAndRollover(input);
+        if (res.success) {
+          await get().fetchCompanies();
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+          set({ isLoading: false });
+          return res;
+        } else {
+          set({ error: res.error || 'Failed to close fiscal year', isLoading: false });
+          return res;
+        }
+      }
+      return { success: false, error: 'Desktop API unavailable' };
+    } catch (err: any) {
+      const msg = err.message || 'Failed to close fiscal year';
+      set({ error: msg, isLoading: false });
+      return { success: false, error: msg };
+    }
+  },
+
   setCreateModalOpen: (open: boolean) => set({ isCreateModalOpen: open }),
+  setFiscalYearModalOpen: (open: boolean) => set({ isFiscalYearModalOpen: open }),
 }));

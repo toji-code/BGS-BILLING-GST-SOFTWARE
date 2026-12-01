@@ -1,10 +1,17 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
-import { CompanyMeta, CompanyProfile, CompanyRegistry } from '../../src/types/company';
+import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile, CompanyRegistry } from '../../src/types/company';
 import { openDatabase, getDatabaseConnection } from '../db/connection';
 import { MigrationRunner } from '../db/migrations/runner';
 import { CompanyRepository } from '../db/repositories/company.repo';
+
+function computeDefaultFiscalYearLabel(refDate = new Date()): string {
+  const year = refDate.getFullYear();
+  const month = refDate.getMonth() + 1; // 1-12
+  const fyStart = month >= 4 ? year : year - 1;
+  return `FY ${fyStart}-${String(fyStart + 1).slice(-2)}`;
+}
 
 export class CompanyManager {
   private baseDir: string;
@@ -102,6 +109,15 @@ export class CompanyManager {
       this.saveRegistry();
     }
 
+    let changed = false;
+    for (const c of this.registry.companies) {
+      if (!c.fiscalYearLabel && !c.isFiscalArchive) {
+        c.fiscalYearLabel = computeDefaultFiscalYearLabel();
+        changed = true;
+      }
+    }
+    if (changed) this.saveRegistry();
+
     await this.openCompanyDatabase(active);
     return active;
   }
@@ -122,6 +138,7 @@ export class CompanyManager {
       dbPath,
       createdAt: new Date().toISOString(),
       lastOpenedAt: new Date().toISOString(),
+      fiscalYearLabel: computeDefaultFiscalYearLabel(),
     };
 
     // Open DB, run migrations and seed data
@@ -182,5 +199,138 @@ export class CompanyManager {
     conn.backup(backupPath);
     console.log(`[CompanyManager] Backup created at: ${backupPath}`);
     return backupPath;
+  }
+
+  public async closeFiscalYearAndRollover(input: CloseFiscalYearInput): Promise<CloseFiscalYearResult> {
+    const active = this.getActiveCompany();
+    if (!active) {
+      throw new Error('No active company found to close fiscal year.');
+    }
+    if (active.isFiscalArchive) {
+      throw new Error('Cannot close an archived fiscal year. Please switch to your active fiscal year first.');
+    }
+
+    const conn = getDatabaseConnection();
+    const closingDate = input.closingDate || new Date().toISOString().slice(0, 10);
+
+    // 1. Compute Fiscal Year financial summary before archiving
+    const salesRow = conn
+      .prepare(`
+        SELECT COALESCE(SUM(
+          CASE WHEN txn_type IN (1, 101) THEN (txn_cash_amount + txn_balance_amount)
+               WHEN txn_type = 21 THEN -(txn_cash_amount + txn_balance_amount)
+               ELSE 0 END
+        ), 0.0) AS total_sales
+        FROM kb_transactions
+        WHERE txn_type IN (1, 101, 21) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
+      `)
+      .get(closingDate) as any;
+
+    const purchasesRow = conn
+      .prepare(`
+        SELECT COALESCE(SUM(
+          CASE WHEN txn_type = 2 THEN (txn_cash_amount + txn_balance_amount)
+               WHEN txn_type = 23 THEN -(txn_cash_amount + txn_balance_amount)
+               ELSE 0 END
+        ), 0.0) AS total_purchases
+        FROM kb_transactions
+        WHERE txn_type IN (2, 23) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
+      `)
+      .get(closingDate) as any;
+
+    const expensesRow = conn
+      .prepare(`
+        SELECT COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) AS total_expenses
+        FROM kb_transactions
+        WHERE txn_type = 7 AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
+      `)
+      .get(closingDate) as any;
+
+    const totalSales = Math.round((Number(salesRow?.total_sales || 0)) * 100) / 100;
+    const totalPurchases = Math.round((Number(purchasesRow?.total_purchases || 0)) * 100) / 100;
+    const totalExpenses = Math.round((Number(expensesRow?.total_expenses || 0)) * 100) / 100;
+    const netProfit = Math.round((totalSales - totalPurchases - totalExpenses) * 100) / 100;
+
+    // 2. Freeze a complete copy of the closed fiscal year SQLite database
+    const archiveId = 'FY_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
+    const baseName = active.name.replace(/\s*\(FY.*?\)$/i, '').trim() || active.name;
+    const sanitizedName = baseName.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 20);
+    const sanitizedFy = input.closedFiscalYearLabel.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 16);
+    const archiveFileName = `${sanitizedName}_${sanitizedFy}_${archiveId}.sqlite`;
+    const archiveDbPath = path.join(this.companiesDir, archiveFileName);
+
+    conn.backup(archiveDbPath);
+
+    const archivedMeta: CompanyMeta = {
+      id: archiveId,
+      name: `${baseName} (${input.closedFiscalYearLabel})`,
+      gstin: active.gstin,
+      state: active.state,
+      phone: active.phone,
+      dbFileName: archiveFileName,
+      dbPath: archiveDbPath,
+      createdAt: active.createdAt,
+      lastOpenedAt: new Date().toISOString(),
+      fiscalYearLabel: input.closedFiscalYearLabel,
+      isFiscalArchive: true,
+      closedAt: new Date().toISOString(),
+      closingDate,
+      parentCompanyId: active.parentCompanyId || active.id,
+      netProfitClosed: netProfit,
+    };
+
+    // 3. Roll over the active workspace cleanly:
+    // Preserve Parties, Items/Stock/Units/Tax/Categories, Bank Accounts, Stores & Settings.
+    // Clear Sales, Purchases, Expenses, Payments, Orders, Challans & Journal Entries for the fresh Fiscal Year.
+    const safeDelete = (table: string) => {
+      try {
+        conn.prepare(`DELETE FROM ${table}`).run();
+      } catch {
+        // Optional table may not exist in older schemas
+      }
+    };
+
+    conn.transaction(() => {
+      safeDelete('kb_linked_transactions');
+      safeDelete('kb_lineitems');
+      safeDelete('kb_cheque_register');
+      safeDelete('kb_cash_adjustments');
+      safeDelete('journal_entry_lines');
+      safeDelete('journal_entries');
+      safeDelete('kb_item_adjustments');
+      safeDelete('store_transfer_items');
+      safeDelete('store_transfers');
+      safeDelete('manufacturing_orders');
+      safeDelete('kb_loan_transactions');
+      safeDelete('kb_transactions');
+
+      conn.prepare('UPDATE kb_prefix SET sequence_num = 1').run();
+      conn.prepare('UPDATE kb_firms SET firm_invoice_number = 0').run();
+
+      if (input.carryForwardBalances === false) {
+        conn.prepare('UPDATE kb_names SET amount = 0.0').run();
+        conn.prepare('UPDATE kb_bank_accounts SET opening_balance = 0.0, current_balance = 0.0').run();
+        conn.prepare('UPDATE chart_of_accounts SET current_balance = 0.0').run();
+      } else {
+        conn.prepare('UPDATE kb_bank_accounts SET opening_balance = current_balance').run();
+      }
+    });
+
+    // 4. Update Registry with new active FY label and archived previous FY entry
+    active.fiscalYearLabel = input.newFiscalYearLabel;
+    active.lastOpenedAt = new Date().toISOString();
+    this.registry.companies.push(archivedMeta);
+    this.saveRegistry();
+
+    return {
+      success: true,
+      archivedCompany: archivedMeta,
+      activeCompany: active,
+      netProfit,
+      totalSales,
+      totalPurchases,
+      totalExpenses,
+      closingDate,
+    };
   }
 }

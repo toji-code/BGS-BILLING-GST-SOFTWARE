@@ -33,6 +33,31 @@ export interface CompanyMeta {
   dbPath: string;
   createdAt: string;
   lastOpenedAt: string;
+  fiscalYearLabel?: string;
+  isFiscalArchive?: boolean;
+  closedAt?: string;
+  closingDate?: string;
+  parentCompanyId?: string;
+  netProfitClosed?: number;
+}
+
+export interface CloseFiscalYearInput {
+  closingDate: string;
+  closedFiscalYearLabel: string;
+  newFiscalYearLabel: string;
+  carryForwardBalances?: boolean;
+}
+
+export interface CloseFiscalYearResult {
+  success: boolean;
+  archivedCompany?: CompanyMeta;
+  activeCompany?: CompanyMeta;
+  netProfit?: number;
+  totalSales?: number;
+  totalPurchases?: number;
+  totalExpenses?: number;
+  closingDate?: string;
+  error?: string;
 }
 
 export interface CompanyRegistry {

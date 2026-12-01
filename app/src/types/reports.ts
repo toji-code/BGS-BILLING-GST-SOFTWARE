@@ -483,8 +483,13 @@ export interface SalesGraphResponse {
 
 export interface DashboardMetrics {
   totalSales: number;
+  salesInvoicesCount?: number;
   totalPurchases: number;
+  purchaseBillsCount?: number;
   totalExpenses?: number;
+  expensesCount?: number;
+  totalSaleReturns?: number;
+  totalPurchaseReturns?: number;
   receivables: number;
   payables: number;
   partyCountReceivable?: number;
@@ -496,6 +501,24 @@ export interface DashboardMetrics {
   openSaleOrdersValue?: number;
   openChallansCount?: number;
   openChallansValue?: number;
+  openEstimatesCount?: number;
+  openEstimatesValue?: number;
+  openPurchaseOrdersCount?: number;
+  openPurchaseOrdersValue?: number;
+  outputGstTotal?: number;
+  inputGstTotal?: number;
+  netGstPayable?: number;
+  totalPaymentIn?: number;
+  totalPaymentOut?: number;
+  netCashFlow?: number;
+  estimatedNetProfit?: number;
+  estimatedMarginPercent?: number;
+  todaySales?: number;
+  todayInvoicesCount?: number;
+  pendingChequesCount?: number;
+  pendingChequesValue?: number;
+  activeCustomersCount?: number;
+  activeSuppliersCount?: number;
   salesGrowthPercentage?: number;
   bankAccountsList?: {
     account_id: number;

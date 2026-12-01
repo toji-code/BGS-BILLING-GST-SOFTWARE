@@ -7,6 +7,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { CreateCompanyModal } from '../../features/company/CreateCompanyModal';
 import { CompanyProfileModal } from '../../features/company/CompanyProfileModal';
+import { FiscalYearManagerModal } from '../../features/company/FiscalYearManagerModal';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import { LockScreenOverlay } from './LockScreenOverlay';
 import { AddEditPartyModal } from '../../features/parties/AddEditPartyModal';
@@ -18,8 +19,9 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const { fetchCompanies, setCreateModalOpen } = useCompanyStore();
+  const { companies, activeCompany, fetchCompanies, switchCompany, setCreateModalOpen, setFiscalYearModalOpen } = useCompanyStore();
   const { fetchDbHealth, setSearchOpen, setCurrentRoute } = useUIStore();
+  const primaryActiveBook = companies.find((c) => !c.isFiscalArchive);
 
   useEffect(() => {
     fetchCompanies();
@@ -73,6 +75,31 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         <LeftSidebar />
 
         <div className="flex-1 flex flex-col overflow-hidden bg-background">
+          {activeCompany?.isFiscalArchive && (
+            <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-xs">
+              <span className="font-semibold text-amber-800 dark:text-amber-300">
+                Viewing Archived Fiscal Year: <strong>{activeCompany.fiscalYearLabel || activeCompany.name}</strong> (Historical Data Archive)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFiscalYearModalOpen(true)}
+                  className="px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-medium"
+                >
+                  Fiscal Year Manager
+                </button>
+                {primaryActiveBook && (
+                  <button
+                    type="button"
+                    onClick={() => switchCompany(primaryActiveBook.id)}
+                    className="px-2.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                  >
+                    Return to Live Year
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <TopQuickActions />
           <main className="flex-1 overflow-y-auto p-6 bg-secondary/15">{children}</main>
         </div>
@@ -84,6 +111,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Modals & Overlays */}
       <CreateCompanyModal />
       <CompanyProfileModal />
+      <FiscalYearManagerModal />
       <GlobalSearchModal />
       <LockScreenOverlay />
       <AddEditPartyModal />
