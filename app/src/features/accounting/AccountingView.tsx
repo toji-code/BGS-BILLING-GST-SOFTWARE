@@ -44,7 +44,7 @@ export const AccountingView: React.FC = () => {
   const handleExportExcel = () => {
     let csv = '';
     if (activeTab === 'daybook') {
-      csv = `DAY BOOK TRANSACTIONS\nDate,Voucher #,Type,Particulars,Account,Debit,Credit\n`;
+      csv = `DAY BOOK TRANSACTIONS\nDate,Reference ID,Type,Particulars,Account,Debit,Credit\n`;
       dayBook.forEach((r) => {
         csv += `"${r.entry_date}","${r.voucher_number}","${r.voucher_type_name}","${r.party_name}","${r.account_name}",${r.debit_amount},${r.credit_amount}\n`;
       });
@@ -335,7 +335,7 @@ export const AccountingView: React.FC = () => {
                 <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Date</th>
-                    <th className="py-3 px-4 font-semibold">Voucher #</th>
+                    <th className="py-3 px-4 font-semibold">Reference ID</th>
                     <th className="py-3 px-4 font-semibold">Type</th>
                     <th className="py-3 px-4 font-semibold">Particulars / Party</th>
                     <th className="py-3 px-4 font-semibold">Account Mode</th>
@@ -419,7 +419,7 @@ export const AccountingView: React.FC = () => {
                     <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
                       <tr>
                         <th className="py-2.5 px-4 font-semibold">Date</th>
-                        <th className="py-2.5 px-4 font-semibold">Voucher #</th>
+                        <th className="py-2.5 px-4 font-semibold">Reference ID</th>
                         <th className="py-2.5 px-4 font-semibold">Narration</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Debit</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Credit</th>

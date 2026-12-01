@@ -228,22 +228,20 @@ export const ManufacturingView: React.FC = () => {
       <div className="px-6 pt-4 flex gap-3 border-b border-border">
         <button
           onClick={() => setActiveTab('recipes')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-            activeTab === 'recipes'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${activeTab === 'recipes'
+            ? 'border-primary text-primary'
+            : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
         >
           <Layers className="w-4 h-4" />
           <span>BOM Recipes ({boms.length})</span>
         </button>
         <button
           onClick={() => setActiveTab('production_runs')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-            activeTab === 'production_runs'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${activeTab === 'production_runs'
+            ? 'border-primary text-primary'
+            : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
         >
           <Factory className="w-4 h-4" />
           <span>Production Run History ({orders.length})</span>
@@ -762,11 +760,10 @@ export const ManufacturingView: React.FC = () => {
                 <button
                   type="submit"
                   disabled={!productionStockCheck.isReady}
-                  className={`px-5 py-2 text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition-all ${
-                    productionStockCheck.isReady
-                      ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                      : 'bg-muted text-muted-foreground cursor-not-allowed'
-                  }`}
+                  className={`px-5 py-2 text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition-all ${productionStockCheck.isReady
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    : 'bg-muted text-muted-foreground cursor-not-allowed'
+                    }`}
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>Execute & Deduct Stock</span>

@@ -150,11 +150,10 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
               <button
                 type="button"
                 onClick={() => setPrintFormat('a4')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  printFormat === 'a4'
-                    ? 'bg-card text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${printFormat === 'a4'
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>A4 Standard</span>
@@ -162,11 +161,10 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
               <button
                 type="button"
                 onClick={() => setPrintFormat('thermal')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  printFormat === 'thermal'
-                    ? 'bg-card text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${printFormat === 'thermal'
+                  ? 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 <Receipt className="w-3.5 h-3.5" />
                 <span>80mm Thermal</span>
@@ -286,15 +284,15 @@ export const InvoicePrintPreviewModal: React.FC<InvoicePrintPreviewModalProps> =
                           transaction.txn_status === 3
                             ? 'text-emerald-700'
                             : transaction.txn_status === 1
-                            ? 'text-rose-700'
-                            : 'text-amber-700'
+                              ? 'text-rose-700'
+                              : 'text-amber-700'
                         }
                       >
                         {transaction.txn_status === 3
                           ? 'PAID'
                           : transaction.txn_status === 1
-                          ? 'UNPAID'
-                          : 'PARTIAL'}
+                            ? 'UNPAID'
+                            : 'PARTIAL'}
                       </strong>
                     </p>
                   </div>

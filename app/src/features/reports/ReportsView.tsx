@@ -1045,7 +1045,7 @@ export const ReportsView: React.FC = () => {
                       <tr>
                         <th className="p-2.5">Recipient GSTIN</th>
                         <th className="p-2.5">Party Name</th>
-                        <th className="p-2.5">Invoice #</th>
+                        <th className="p-2.5">Reference ID</th>
                         <th className="p-2.5">Date</th>
                         <th className="p-2.5">POS</th>
                         <th className="p-2.5 text-right">Taxable (₹)</th>
@@ -1082,7 +1082,7 @@ export const ReportsView: React.FC = () => {
                     )}
                     {['b2cl', 'cdnr'].includes(activeGstr1Tab) && (
                       <tr>
-                        <th className="p-2.5">Ref Number</th>
+                        <th className="p-2.5">Reference ID</th>
                         <th className="p-2.5">Date</th>
                         <th className="p-2.5">Party / POS</th>
                         <th className="p-2.5 text-right">Taxable Value (₹)</th>
@@ -1412,7 +1412,7 @@ export const ReportsView: React.FC = () => {
                     <tr>
                       <th className="p-2.5">Date</th>
                       <th className="p-2.5">Voucher Type</th>
-                      <th className="p-2.5">Ref / Bill #</th>
+                      <th className="p-2.5">Reference ID</th>
                       <th className="p-2.5">Description</th>
                       <th className="p-2.5 text-right">Debit (Dr) (₹)</th>
                       <th className="p-2.5 text-right">Credit (Cr) (₹)</th>
@@ -1533,7 +1533,7 @@ export const ReportsView: React.FC = () => {
                 <table className="w-full text-xs text-left">
                   <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
                     <tr>
-                      <th className="p-2.5">Invoice #</th>
+                      <th className="p-2.5">Reference ID</th>
                       <th className="p-2.5">Date</th>
                       <th className="p-2.5">Customer Name</th>
                       <th className="p-2.5 text-right">Revenue (Ex-Tax) (₹)</th>
@@ -1638,7 +1638,7 @@ export const ReportsView: React.FC = () => {
                     <tr>
                       <th className="p-2.5">Date</th>
                       <th className="p-2.5">Voucher Type</th>
-                      <th className="p-2.5">Voucher #</th>
+                      <th className="p-2.5">Reference ID</th>
                       <th className="p-2.5">Party / Reference</th>
                       <th className="p-2.5 text-right">In Qty</th>
                       <th className="p-2.5 text-right">Out Qty</th>
@@ -1692,7 +1692,7 @@ export const ReportsView: React.FC = () => {
                     <tr>
                       <th className="p-2.5">Date</th>
                       <th className="p-2.5">Type</th>
-                      <th className="p-2.5">Voucher / Invoice #</th>
+                      <th className="p-2.5">Reference ID</th>
                       <th className="p-2.5">Party Name</th>
                       <th className="p-2.5 text-right">Taxable</th>
                       <th className="p-2.5 text-right">Tax</th>

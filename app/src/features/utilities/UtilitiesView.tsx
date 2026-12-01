@@ -305,44 +305,40 @@ export const UtilitiesView: React.FC = () => {
         <div className="flex items-center bg-secondary/80 p-1 rounded-lg border border-border">
           <button
             onClick={() => setActiveTab('all_tools')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === 'all_tools'
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'all_tools'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
-            }`}
+              }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
             12 Utilities
           </button>
           <button
             onClick={() => setActiveTab('verify')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === 'verify'
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'verify'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
-            }`}
+              }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
             Verify My Data
           </button>
           <button
             onClick={() => setActiveTab('recycle')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === 'recycle'
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'recycle'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
-            }`}
+              }`}
           >
             <Trash2 className="w-3.5 h-3.5" />
             Recycle Bin
           </button>
           <button
             onClick={() => setActiveTab('close_year')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === 'close_year'
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'close_year'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
-            }`}
+              }`}
           >
             <Lock className="w-3.5 h-3.5" />
             Close Financial Year
@@ -353,11 +349,10 @@ export const UtilitiesView: React.FC = () => {
       {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`mt-3 p-3 rounded-xl border flex items-center justify-between text-xs animate-in fade-in ${
-            feedback.type === 'success'
+          className={`mt-3 p-3 rounded-xl border flex items-center justify-between text-xs animate-in fade-in ${feedback.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
@@ -684,9 +679,8 @@ export const UtilitiesView: React.FC = () => {
                     {verificationReport?.is_healthy ? 'All Core Integrity Tests Passed' : 'Issues Detected'}
                   </span>
                 </div>
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                  verificationReport?.is_healthy ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'
-                }`}>
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${verificationReport?.is_healthy ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'
+                  }`}>
                   <ShieldCheck className="w-6 h-6" />
                 </div>
               </CardContent>
@@ -856,25 +850,22 @@ export const UtilitiesView: React.FC = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setRecycleType('transactions')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  recycleType === 'transactions' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${recycleType === 'transactions' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                  }`}
               >
                 Cancelled Invoices ({recycleData.transactions.length})
               </button>
               <button
                 onClick={() => setRecycleType('items')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  recycleType === 'items' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${recycleType === 'items' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                  }`}
               >
                 Archived Items ({recycleData.items.length})
               </button>
               <button
                 onClick={() => setRecycleType('parties')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                  recycleType === 'parties' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${recycleType === 'parties' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                  }`}
               >
                 Archived Parties ({recycleData.parties.length})
               </button>

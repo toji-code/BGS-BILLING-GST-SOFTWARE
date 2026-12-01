@@ -209,7 +209,7 @@ export const PurchasePrintPreviewModal: React.FC<PurchasePrintPreviewModalProps>
                   </div>
                   <div className="mt-3 space-y-1 text-slate-700">
                     <p>
-                      <span className="text-slate-500">Ref #:</span>{' '}
+                      <span className="text-slate-500">Reference ID:</span>{' '}
                       <span className="font-bold text-slate-900">
                         {transaction.txn_ref_number_char}
                       </span>

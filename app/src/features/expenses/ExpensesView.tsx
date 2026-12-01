@@ -135,7 +135,7 @@ export const ExpensesView: React.FC = () => {
   });
 
   const handleExportXLS = () => {
-    const headers = ['Date', 'Ref Number', 'Expense Category', 'Vendor / Payee', 'Payment Account', 'Description / Notes', 'Amount'];
+    const headers = ['Date', 'Reference ID', 'Expense Category', 'Vendor / Payee', 'Payment Account', 'Description / Notes', 'Amount'];
     const rows = sortedExpenses.map((exp) => [
       exp.txn_date,
       `"${exp.txn_ref_number_char || ''}"`,
@@ -377,7 +377,7 @@ export const ExpensesView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Search vendor, ref #, notes..."
+        searchPlaceholder="Search vendor, Reference ID, notes..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
           setDateFilter(preset);
@@ -441,7 +441,7 @@ export const ExpensesView: React.FC = () => {
             <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
-                <SortableTh label="Ref Number" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Reference ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Expense Category" sortKey="category" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Vendor / Payee" sortKey="vendor" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Payment Account" sortKey="account" sortState={sortState} onSort={toggleSort} />

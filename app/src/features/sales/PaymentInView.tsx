@@ -274,7 +274,7 @@ export const PaymentInView: React.FC = () => {
     let csv = `PAYMENT IN (CUSTOMER RECEIPTS)\n`;
     csv += `Company: ${activeCompany?.name || 'Company'}\n`;
     csv += `Exported: ${new Date().toLocaleDateString()}\n\n`;
-    csv += `Date,Voucher #,Customer Name,Payment Mode,Account,Settled Invoices,Amount\n`;
+    csv += `Date,Reference ID,Customer Name,Payment Mode,Account,Settled Invoices,Amount\n`;
 
     receipts.forEach((r) => {
       const settled = (r.allocated_invoices || []).map((i) => i.invoice_ref).join('; ');
@@ -383,7 +383,7 @@ export const PaymentInView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchTerm}
         onSearchChange={setSearchTerm}
-        searchPlaceholder="Search Customer or Voucher #..."
+        searchPlaceholder="Search Customer or Reference ID..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
           setDateFilter(preset);
@@ -418,7 +418,7 @@ export const PaymentInView: React.FC = () => {
             <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
-                <SortableTh label="Voucher #" sortKey="voucher" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Reference ID" sortKey="voucher" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Party Name" sortKey="party" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Mode / Account" sortKey="mode" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Linked Bills" sortKey="settled" sortState={sortState} onSort={toggleSort} />

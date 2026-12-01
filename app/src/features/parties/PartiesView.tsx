@@ -135,23 +135,23 @@ export const PartiesView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Total To Receive */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs">
-            <ArrowDownLeft className="w-4 h-4 text-amber-500" />
+          {/* Total To Receive (Swapped to Emerald) */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
+            <ArrowDownLeft className="w-4 h-4 text-emerald-500" />
             <div>
               <span className="text-muted-foreground block text-[10px] leading-tight">Total To Receive</span>
-              <span className="font-semibold text-amber-500">
+              <span className="font-semibold text-emerald-500">
                 ₹{(stats?.totalToReceive ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
           </div>
 
-          {/* Total To Pay */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
-            <ArrowUpRight className="w-4 h-4 text-emerald-500" />
+          {/* Total To Pay (Swapped to Amber) */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs">
+            <ArrowUpRight className="w-4 h-4 text-amber-500" />
             <div>
               <span className="text-muted-foreground block text-[10px] leading-tight">Total To Pay</span>
-              <span className="font-semibold text-emerald-500">
+              <span className="font-semibold text-amber-500">
                 ₹{(stats?.totalToPay ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
@@ -527,7 +527,7 @@ export const PartiesView: React.FC = () => {
                             <tr>
                               <th className="py-2.5 px-3">Date</th>
                               <th className="py-2.5 px-3">Type</th>
-                              <th className="py-2.5 px-3 font-mono">Voucher #</th>
+                              <th className="py-2.5 px-3 font-mono">Reference ID</th>
                               <th className="py-2.5 px-3">Description</th>
                               <th className="py-2.5 px-3 text-right font-mono">Debit (₹)</th>
                               <th className="py-2.5 px-3 text-right font-mono">Credit (₹)</th>

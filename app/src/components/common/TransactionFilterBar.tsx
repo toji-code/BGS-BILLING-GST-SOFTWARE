@@ -90,7 +90,7 @@ interface TransactionFilterBarProps {
 export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
   searchQuery,
   onSearchChange,
-  searchPlaceholder = 'Search ref #, party...',
+  searchPlaceholder = 'Search Reference ID, party...',
   activePreset,
   onPresetChange,
   startDate,

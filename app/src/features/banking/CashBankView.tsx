@@ -810,7 +810,7 @@ export const CashBankView: React.FC = () => {
                 <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Date</th>
-                    <th className="py-3 px-4 font-semibold">Voucher #</th>
+                    <th className="py-3 px-4 font-semibold">Reference ID</th>
                     <th className="py-3 px-4 font-semibold">Type</th>
                     <th className="py-3 px-4 font-semibold">Party Name</th>
                     <th className="py-3 px-4 font-semibold">Mode / Account</th>
@@ -1007,7 +1007,7 @@ export const CashBankView: React.FC = () => {
                 <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Date</th>
-                    <th className="py-3 px-4 font-semibold">Voucher #</th>
+                    <th className="py-3 px-4 font-semibold">Reference ID</th>
                     <th className="py-3 px-4 font-semibold">Category</th>
                     <th className="py-3 px-4 font-semibold">Paid Through</th>
                     <th className="py-3 px-4 font-semibold">Notes</th>
@@ -1683,7 +1683,7 @@ export const CashBankView: React.FC = () => {
                     <table className="w-full text-xs text-left">
                       <thead className="bg-secondary/40 text-muted-foreground uppercase border-b border-border">
                         <tr>
-                          <th className="py-2 px-3">Invoice #</th>
+                          <th className="py-2 px-3">Reference ID</th>
                           <th className="py-2 px-3">Date</th>
                           <th className="py-2 px-3 text-right">Bill Total</th>
                           <th className="py-2 px-3 text-right">Balance Due</th>

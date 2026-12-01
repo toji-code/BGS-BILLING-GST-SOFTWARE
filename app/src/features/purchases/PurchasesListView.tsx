@@ -121,7 +121,7 @@ export const PurchasesListView: React.FC = () => {
 
   // Export current table to Excel / CSV
   const handleExportXLS = () => {
-    const headers = ['Ref #', 'Date', 'Supplier', 'Supplier Inv #', 'Warehouse', 'Total Amount', 'Paid', 'Balance Due', 'Status'];
+    const headers = ['Reference ID', 'Date', 'Supplier', 'Supplier Inv #', 'Warehouse', 'Total Amount', 'Paid', 'Balance Due', 'Status'];
     const rows = sortedAndFilteredTxns.map((t) => [
       t.txn_ref_number_char,
       t.txn_date,
@@ -357,7 +357,7 @@ export const PurchasesListView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={filter.search || ''}
         onSearchChange={(val) => setFilter({ search: val })}
-        searchPlaceholder="Search supplier, bill #..."
+        searchPlaceholder="Search supplier, Reference ID..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
           setDateFilter(preset);
@@ -435,7 +435,7 @@ export const PurchasesListView: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
-                <SortableTh label="Ref #" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Reference ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Supplier" sortKey="supplier" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Supplier Inv #" sortKey="supplierInv" sortState={sortState} onSort={toggleSort} />
