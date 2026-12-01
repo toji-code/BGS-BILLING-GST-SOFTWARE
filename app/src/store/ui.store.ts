@@ -13,6 +13,7 @@ interface UIState {
   sidebarSize: SidebarSizeOption;
   sidebarCollapsed: boolean;
   currentRoute: AppRoute;
+  analyticsMode: 'sales' | 'purchase';
   isSearchOpen: boolean;
   isCompanyProfileModalOpen: boolean;
   dbHealth: DatabaseHealth | null;
@@ -23,6 +24,7 @@ interface UIState {
   setSidebarSize: (size: SidebarSizeOption) => void;
   toggleSidebar: () => void;
   setCurrentRoute: (route: AppRoute) => void;
+  setAnalyticsMode: (mode: 'sales' | 'purchase') => void;
   setSearchOpen: (open: boolean) => void;
   setCompanyProfileModalOpen: (open: boolean) => void;
   fetchDbHealth: () => Promise<void>;
@@ -64,6 +66,7 @@ export const useUIStore = create<UIState>((set) => ({
   sidebarSize: initialSidebarSize,
   sidebarCollapsed: false,
   currentRoute: 'dashboard',
+  analyticsMode: 'sales',
   isSearchOpen: false,
   isCompanyProfileModalOpen: false,
   dbHealth: null,
@@ -103,6 +106,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   setCurrentRoute: (route: AppRoute) => set({ currentRoute: route }),
+  setAnalyticsMode: (mode: 'sales' | 'purchase') => set({ analyticsMode: mode }),
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
   setCompanyProfileModalOpen: (open: boolean) => set({ isCompanyProfileModalOpen: open }),
 

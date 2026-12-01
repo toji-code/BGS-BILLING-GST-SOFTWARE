@@ -112,9 +112,9 @@ export function registerReportsIPC(db?: SQLiteConnection): void {
     }
   });
 
-  ipcMain.handle('reports:getDeepBusinessAnalytics', async (_event, filter?: { startDate?: string; endDate?: string }) => {
+  ipcMain.handle('reports:getDeepBusinessAnalytics', async (_event, filter?: { startDate?: string; endDate?: string; mode?: 'sales' | 'purchase' }) => {
     try {
-      const data = reportsRepo.getDeepBusinessAnalytics(filter?.startDate, filter?.endDate);
+      const data = reportsRepo.getDeepBusinessAnalytics(filter?.startDate, filter?.endDate, filter?.mode);
       return { success: true, data };
     } catch (err: any) {
       console.error('[IPC] reports:getDeepBusinessAnalytics error:', err);

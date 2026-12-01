@@ -46,10 +46,17 @@ import { SaleInvoiceFormView } from './SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from './InvoicePrintPreviewModal';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
-import { DateRangePickers } from '../../components/common/CalendarDatePicker';
+import {
+  TransactionFilterBar,
+  StandardDatePreset,
+  getPresetDateRange,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+
+type SalesSortCol = 'ref' | 'date' | 'customer' | 'total' | 'received' | 'balance' | 'status';
 
 export const SalesListView: React.FC = () => {
-  const { currentRoute, setCurrentRoute } = useUIStore();
+  const { currentRoute, setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { activeCompany } = useCompanyStore();
   const {
     transactions,
@@ -72,13 +79,11 @@ export const SalesListView: React.FC = () => {
     cancelTransaction,
   } = useSalesStore();
 
+  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
-  const [dateFilter, setDateFilter] = useState<
-    'All' | 'This Week' | 'This Month' | 'Last Month' | 'This Quarter' | 'Half Year' | 'This Year' | 'Custom Range'
-  >('All');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
+  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
+  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
   const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
 
   // Point 15: Map current route from LeftSidebar directly to activeDocType
@@ -184,65 +189,38 @@ export const SalesListView: React.FC = () => {
     alert('Invoice summary copied to clipboard!');
   };
 
-  // Sort and date filtering
-  const sortedAndFilteredTxns = useMemo(() => {
+  // Date & status filtering (timezone-safe string comparison on YYYY-MM-DD)
+  const filteredTxns = useMemo(() => {
     let list = [...transactions];
 
-    // Status filter
     if (statusFilter !== null) {
       list = list.filter((t) => t.txn_status === statusFilter);
     }
 
-    // Date filter
-    const now = new Date();
-    if (dateFilter === 'This Week') {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(now.getDate() - 7);
-      list = list.filter((t) => new Date(t.txn_date) >= oneWeekAgo);
-    } else if (dateFilter === 'This Month') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      list = list.filter((t) => new Date(t.txn_date) >= startOfMonth);
-    } else if (dateFilter === 'Last Month') {
-      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
-      list = list.filter((t) => {
-        const d = new Date(t.txn_date);
-        return d >= startOfLastMonth && d <= endOfLastMonth;
-      });
-    } else if (dateFilter === 'This Quarter') {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const startOfQuarter = new Date(now.getFullYear(), currentQuarter * 3, 1);
-      list = list.filter((t) => new Date(t.txn_date) >= startOfQuarter);
-    } else if (dateFilter === 'Half Year') {
-      const halfYearAgo = new Date();
-      halfYearAgo.setMonth(now.getMonth() - 6);
-      list = list.filter((t) => new Date(t.txn_date) >= halfYearAgo);
-    } else if (dateFilter === 'This Year') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      list = list.filter((t) => new Date(t.txn_date) >= startOfYear);
-    } else if (dateFilter === 'Custom Range') {
-      if (customStartDate) {
-        list = list.filter((t) => t.txn_date >= customStartDate);
-      }
-      if (customEndDate) {
-        list = list.filter((t) => t.txn_date <= customEndDate);
-      }
+    if (customStartDate) {
+      list = list.filter((t) => (t.txn_date || '').slice(0, 10) >= customStartDate);
+    }
+    if (customEndDate) {
+      list = list.filter((t) => (t.txn_date || '').slice(0, 10) <= customEndDate);
     }
 
-    // Sort By
-    list.sort((a, b) => {
-      if (sortBy === 'date_asc') {
-        return new Date(a.txn_date).getTime() - new Date(b.txn_date).getTime();
-      } else if (sortBy === 'amount_desc') {
-        return b.txn_total_amount - a.txn_total_amount;
-      } else if (sortBy === 'amount_asc') {
-        return a.txn_total_amount - b.txn_total_amount;
-      }
-      return new Date(b.txn_date).getTime() - new Date(a.txn_date).getTime();
-    });
-
     return list;
-  }, [transactions, statusFilter, dateFilter, customStartDate, customEndDate, sortBy]);
+  }, [transactions, statusFilter, customStartDate, customEndDate]);
+
+  // 3-State Clickable Column Sorting (Default: normal)
+  const {
+    sortState,
+    toggleSort,
+    sortedItems: sortedAndFilteredTxns,
+  } = useTableSort<SalesTransaction, SalesSortCol>(filteredTxns, {
+    ref: (t) => t.txn_ref_number_char || '',
+    date: (t) => (t.txn_date || '').slice(0, 10),
+    customer: (t) => t.customer_name || 'Walk-in Customer',
+    total: (t) => t.txn_total_amount || 0,
+    received: (t) => t.txn_cash_amount || 0,
+    balance: (t) => t.txn_balance_amount || 0,
+    status: (t) => t.txn_status || 0,
+  });
 
   // Dynamic KPI Cards Synced to Active Filter (Point 8 & 9)
   const dynamicKpis = useMemo(() => {
@@ -376,107 +354,42 @@ export const SalesListView: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter, Sort & Action Icons Bar */}
-      <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm space-y-3">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={filter.search || ''}
-              onChange={(e) => setFilter({ search: e.target.value })}
-              placeholder="Search by Invoice #, Customer Name, or Phone..."
-              className="w-full bg-secondary/30 border border-border rounded-xl pl-9 pr-4 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-
-          {/* Filter by Date Dropdown & Custom Range Picker */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-              <select
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value as any)}
-                className="bg-transparent text-foreground outline-none text-xs font-medium cursor-pointer"
-              >
-                <option value="All">All Time</option>
-                <option value="This Week">This Week</option>
-                <option value="This Month">This Month</option>
-                <option value="Last Month">Last Month</option>
-                <option value="This Quarter">This Quarter</option>
-                <option value="Half Year">Half Year</option>
-                <option value="This Year">This Year</option>
-                <option value="Custom Range">Custom Range</option>
-              </select>
-            </div>
-
-            {dateFilter === 'Custom Range' && (
-              <DateRangePickers
-                startDate={customStartDate}
-                endDate={customEndDate}
-                onStartChange={setCustomStartDate}
-                onEndChange={setCustomEndDate}
-                allowClear
-                variant="compact"
-              />
-            )}
-
-            {/* Sort By Dropdown */}
-            <div className="flex items-center gap-1.5 bg-secondary/30 border border-border rounded-xl px-2.5 py-1.5 text-xs">
-              <ArrowUpDown className="w-3.5 h-3.5 text-primary shrink-0" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-transparent text-foreground outline-none text-xs font-medium cursor-pointer"
-              >
-                <option value="date_desc">Latest Date</option>
-                <option value="date_asc">Oldest Date</option>
-                <option value="amount_desc">Amount: High to Low</option>
-                <option value="amount_asc">Amount: Low to High</option>
-              </select>
-            </div>
-
-            {/* 3 Functional Icon Buttons (Graph -> Analytics, XLS, Print) */}
-            <div className="flex items-center gap-1 border-l border-border pl-2">
-              {/* 1. Graph Toggle Button -> Opens Sales Analytics View (Point 4) */}
-              <button
-                type="button"
-                onClick={() => setCurrentRoute('sales-analytics')}
-                className="p-2 rounded-lg border bg-card text-muted-foreground hover:text-foreground border-border hover:bg-secondary transition-colors"
-                title="Open Sales Analytics Dashboard"
-              >
-                <BarChart3 className="w-4 h-4 text-blue-600" />
-              </button>
-
-              {/* 2. XLS Export Button */}
-              <button
-                type="button"
-                onClick={handleExportXLS}
-                className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-emerald-600 hover:bg-secondary transition-colors"
-                title="Export to Excel / CSV (.xlsx)"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-              </button>
-
-              {/* 3. Print Register Button */}
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-                title="Print Sales Register"
-              >
-                <Printer className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Status Filter Pills (Point 6: Cancelled tab removed) */}
+      {/* Standardized Filter & Action Icons Bar */}
+      <TransactionFilterBar
+        searchQuery={filter.search || ''}
+        onSearchChange={(val) => setFilter({ search: val })}
+        searchPlaceholder="Search Invoice #, Customer, Phone..."
+        activePreset={dateFilter}
+        onPresetChange={(preset, s, e) => {
+          setDateFilter(preset);
+          setCustomStartDate(s);
+          setCustomEndDate(e);
+        }}
+        startDate={customStartDate}
+        endDate={customEndDate}
+        onStartDateChange={(d) => {
+          setCustomStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setCustomEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('sales');
+          setCurrentRoute('sales-analytics');
+        }}
+        analyticsTitle="Open Sales Analytics Dashboard"
+        onExportClick={handleExportXLS}
+        exportTitle="Export to Excel / CSV (.xlsx)"
+        onPrintClick={() => window.print()}
+        printTitle="Print Sales Register"
+      >
+        {/* Status Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50">
           <button
             onClick={() => handleStatusFilter(null)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === null
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${statusFilter === null
               ? 'bg-primary text-primary-foreground shadow-sm'
               : 'bg-secondary/40 text-muted-foreground hover:bg-secondary hover:text-foreground'
               }`}
@@ -485,7 +398,7 @@ export const SalesListView: React.FC = () => {
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_PAID)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PAID
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PAID
               ? 'bg-emerald-600 text-white shadow-sm'
               : 'bg-secondary/40 text-emerald-500 hover:bg-secondary'
               }`}
@@ -494,7 +407,7 @@ export const SalesListView: React.FC = () => {
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_PARTIAL)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PARTIAL
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_PARTIAL
               ? 'bg-amber-600 text-white shadow-sm'
               : 'bg-secondary/40 text-amber-500 hover:bg-secondary'
               }`}
@@ -503,7 +416,7 @@ export const SalesListView: React.FC = () => {
           </button>
           <button
             onClick={() => handleStatusFilter(TXN_STATUS_UNPAID)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_UNPAID
+            className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${statusFilter === TXN_STATUS_UNPAID
               ? 'bg-rose-600 text-white shadow-sm'
               : 'bg-secondary/40 text-rose-500 hover:bg-secondary'
               }`}
@@ -511,7 +424,7 @@ export const SalesListView: React.FC = () => {
             Unpaid
           </button>
         </div>
-      </div>
+      </TransactionFilterBar>
 
       {/* Main Transactions Table */}
       <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
@@ -519,13 +432,13 @@ export const SalesListView: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-secondary/50 text-muted-foreground border-b border-border uppercase text-[11px] font-semibold tracking-wider">
               <tr>
-                <th className="py-3 px-4">Ref #</th>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Customer Details</th>
-                <th className="py-3 px-4 text-right">Total Amount (₹)</th>
-                <th className="py-3 px-4 text-right">Received (₹)</th>
-                <th className="py-3 px-4 text-right">Balance Due (₹)</th>
-                <th className="py-3 px-4 text-center">Status</th>
+                <SortableTh label="Ref #" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Customer Details" sortKey="customer" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Total Amount (₹)" sortKey="total" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Received (₹)" sortKey="received" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Balance Due (₹)" sortKey="balance" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Status" sortKey="status" sortState={sortState} onSort={toggleSort} align="center" />
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>

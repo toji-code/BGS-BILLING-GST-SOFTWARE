@@ -16,9 +16,14 @@ import {
   TrendingDown,
   Layers,
   Filter,
+  ExternalLink,
 } from 'lucide-react';
 import { Item } from '../../types/item';
+import { SalesTransaction } from '../../types/transaction';
+import { PurchaseTransaction } from '../../types/purchase';
 import { useItemStore } from '../../store/item.store';
+import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
+import { PurchasePrintPreviewModal } from '../purchases/PurchasePrintPreviewModal';
 
 interface ItemHistoryDrawerProps {
   item: Item | null;
@@ -52,6 +57,38 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
   const [history, setHistory] = useState<ItemTxnRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [filterType, setFilterType] = useState<'ALL' | 'SALES' | 'PURCHASES'>('ALL');
+  const [selectedSaleTxn, setSelectedSaleTxn] = useState<SalesTransaction | null>(null);
+  const [selectedPurchaseTxn, setSelectedPurchaseTxn] = useState<PurchaseTransaction | null>(null);
+  const [isOpeningTxnId, setIsOpeningTxnId] = useState<number | null>(null);
+
+  const handleOpenLinkedBill = async (txn: ItemTxnRecord) => {
+    if (!window.api || !txn.txn_id) return;
+    const isPurchaseType = txn.txn_type === 2 || txn.txn_type === 23 || txn.txn_type === 28;
+    const isSaleType =
+      txn.txn_type === 1 ||
+      txn.txn_type === 21 ||
+      txn.txn_type === 24 ||
+      txn.txn_type === 27 ||
+      txn.txn_type === 30 ||
+      txn.txn_type === 83 ||
+      txn.txn_type === 101;
+    if (!isPurchaseType && !isSaleType) return;
+
+    setIsOpeningTxnId(txn.txn_id);
+    try {
+      if (isPurchaseType) {
+        const full = await window.api.getPurchaseTransaction(txn.txn_id);
+        if (full) setSelectedPurchaseTxn(full);
+      } else {
+        const full = await window.api.getSalesTransaction(txn.txn_id);
+        if (full) setSelectedSaleTxn(full);
+      }
+    } catch (err) {
+      console.error('Failed to open linked transaction:', err);
+    } finally {
+      setIsOpeningTxnId(null);
+    }
+  };
 
   useEffect(() => {
     if (isOpen && item) {
@@ -273,14 +310,30 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
               return (
                 <div
                   key={`${txn.txn_id}-${txn.lineitem_id}`}
-                  className="p-3 bg-background border border-border rounded-xl shadow-xs hover:border-slate-400 dark:hover:border-slate-600 transition-all flex flex-col gap-2"
+                  onClick={() => handleOpenLinkedBill(txn)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenLinkedBill(txn);
+                    }
+                  }}
+                  title="Click to open full bill"
+                  className="p-3 bg-background border border-border rounded-xl shadow-xs hover:border-primary/60 hover:bg-primary/5 cursor-pointer transition-all flex flex-col gap-2 group"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       {getTxnTypeBadge(txn.txn_type)}
-                      <span className="font-mono font-bold text-foreground text-xs">
+                      <span className="font-mono font-bold text-foreground text-xs group-hover:text-primary transition-colors flex items-center gap-1">
                         {txn.txn_ref_number_char}
+                        <ExternalLink className="w-3 h-3 opacity-50 group-hover:opacity-100 text-primary" />
                       </span>
+                      {isOpeningTxnId === txn.txn_id && (
+                        <span className="text-[10px] text-primary animate-pulse font-medium">
+                          Opening bill...
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 text-muted-foreground text-[11px] font-mono">
@@ -326,7 +379,7 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
         {/* Footer Summary Strip */}
         <div className="p-3 bg-muted/60 border-t border-border flex items-center justify-between text-xs shrink-0">
           <div className="text-muted-foreground text-[11px]">
-            Movement tracked automatically across Sale and Purchase vouchers
+            Click any entry to open the full invoice or purchase bill
           </div>
           <button
             onClick={onClose}
@@ -336,6 +389,18 @@ export const ItemHistoryDrawer: React.FC<ItemHistoryDrawerProps> = ({ item, isOp
           </button>
         </div>
       </div>
+
+      {/* Linked Sale Invoice / Purchase Bill Modals */}
+      <InvoicePrintPreviewModal
+        transaction={selectedSaleTxn}
+        isOpen={!!selectedSaleTxn}
+        onClose={() => setSelectedSaleTxn(null)}
+      />
+      <PurchasePrintPreviewModal
+        transaction={selectedPurchaseTxn}
+        isOpen={!!selectedPurchaseTxn}
+        onClose={() => setSelectedPurchaseTxn(null)}
+      />
     </div>
   );
 };

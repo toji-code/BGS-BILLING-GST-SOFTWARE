@@ -1,11 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
-  Search,
-  Filter,
   DollarSign,
   TrendingDown,
-  Calendar,
   Tag,
   Receipt,
   CreditCard,
@@ -13,26 +10,34 @@ import {
   X,
   Check,
   AlertCircle,
-  FileSpreadsheet,
 } from 'lucide-react';
 import { ExpenseTransaction, ExpenseCategory, CreateExpenseInput } from '../../types/payment';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
-import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { useUIStore } from '../../store/ui.store';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import {
+  TransactionFilterBar,
+  StandardDatePreset,
+  getPresetDateRange,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { toLocalYMD } from '../../utils/date';
 
+type ExpenseSortCol = 'date' | 'ref' | 'category' | 'vendor' | 'account' | 'notes' | 'amount';
+
 export const ExpensesView: React.FC = () => {
+  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [expenses, setExpenses] = useState<ExpenseTransaction[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [dateFilter, setDateFilter] = useState<'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'ALL' | 'CUSTOM'>('THIS_MONTH');
-  const [customStartDate, setCustomStartDate] = useState<string>(() => {
-    const d = new Date();
-    return toLocalYMD(new Date(d.getFullYear(), d.getMonth(), 1));
-  });
-  const [customEndDate, setCustomEndDate] = useState<string>(() => toLocalYMD(new Date()));
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
+  const [customStartDate, setCustomStartDate] = useState<string>(defaultRange.startDate);
+  const [customEndDate, setCustomEndDate] = useState<string>(defaultRange.endDate);
+
+  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -88,26 +93,12 @@ export const ExpensesView: React.FC = () => {
     loadAccounts();
   }, []);
 
-  // Filtered Expenses
+  // Filtered Expenses (timezone-safe YYYY-MM-DD bounds)
   const filteredExpenses = useMemo(() => {
-    const now = new Date();
-    const todayStr = toLocalYMD(now);
-
-    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
-    const startOfWeekStr = toLocalYMD(startOfWeek);
-
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfMonthStr = toLocalYMD(startOfMonth);
-
     return expenses.filter((exp) => {
-      // Date filter
-      if (dateFilter === 'TODAY' && exp.txn_date !== todayStr) return false;
-      if (dateFilter === 'THIS_WEEK' && exp.txn_date < startOfWeekStr) return false;
-      if (dateFilter === 'THIS_MONTH' && exp.txn_date < startOfMonthStr) return false;
-      if (dateFilter === 'CUSTOM') {
-        if (customStartDate && exp.txn_date < customStartDate) return false;
-        if (customEndDate && exp.txn_date > customEndDate) return false;
-      }
+      const expDate = (exp.txn_date || '').slice(0, 10);
+      if (customStartDate && expDate < customStartDate) return false;
+      if (customEndDate && expDate > customEndDate) return false;
 
       // Category filter
       if (selectedCategory !== 'ALL' && exp.category_name !== selectedCategory) return false;
@@ -124,7 +115,45 @@ export const ExpensesView: React.FC = () => {
 
       return true;
     });
-  }, [expenses, dateFilter, customStartDate, customEndDate, selectedCategory, searchQuery]);
+  }, [expenses, customStartDate, customEndDate, selectedCategory, searchQuery]);
+
+  // 3-State Clickable Column Sorting (Default: normal)
+  const {
+    sortState,
+    toggleSort,
+    sortedItems: sortedExpenses,
+  } = useTableSort<ExpenseTransaction, ExpenseSortCol>(filteredExpenses, {
+    date: (e) => (e.txn_date || '').slice(0, 10),
+    ref: (e) => e.txn_ref_number_char || '',
+    category: (e) => e.category_name || '',
+    vendor: (e) => e.vendor_name || '',
+    account: (e) => (e.payment_mode === 'CASH' ? 'Cash in Hand' : e.bank_account_name || 'Bank Account'),
+    notes: (e) => e.notes || '',
+    amount: (e) => e.amount || 0,
+  });
+
+  const handleExportXLS = () => {
+    const headers = ['Date', 'Ref Number', 'Expense Category', 'Vendor / Payee', 'Payment Account', 'Description / Notes', 'Amount'];
+    const rows = sortedExpenses.map((exp) => [
+      exp.txn_date,
+      `"${exp.txn_ref_number_char || ''}"`,
+      `"${exp.category_name || ''}"`,
+      `"${exp.vendor_name || ''}"`,
+      `"${exp.payment_mode === 'CASH' ? 'Cash in Hand' : exp.bank_account_name || 'Bank Account'}"`,
+      `"${(exp.notes || '').replace(/"/g, '""')}"`,
+      (exp.amount || 0).toFixed(2),
+    ]);
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Expenses_Register_${toLocalYMD(new Date())}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   // Metrics
   const metrics = useMemo(() => {
@@ -302,24 +331,41 @@ export const ExpensesView: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <div className="relative flex-1 md:w-72">
-            <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by ref, category or vendor..."
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-            />
-          </div>
-
+      {/* Standardized Filter Toolbar */}
+      <TransactionFilterBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search ref, category or vendor..."
+        activePreset={dateFilter}
+        onPresetChange={(preset, s, e) => {
+          setDateFilter(preset);
+          setCustomStartDate(s);
+          setCustomEndDate(e);
+        }}
+        startDate={customStartDate}
+        endDate={customEndDate}
+        onStartDateChange={(d) => {
+          setCustomStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setCustomEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('purchase');
+          setCurrentRoute('sales-analytics');
+        }}
+        analyticsTitle="Open Purchase & Expense Analytics Dashboard"
+        onExportClick={handleExportXLS}
+        exportTitle="Export Expenses to Excel / CSV"
+        onPrintClick={() => window.print()}
+        printTitle="Print Expenses Register"
+        extraLeftControls={
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 outline-none focus:border-primary"
+            className="text-xs bg-secondary/40 border border-border rounded-xl px-2.5 py-1.5 text-foreground outline-none focus:border-primary shrink-0"
           >
             <option value="ALL">All Categories</option>
             {categories.map((c) => (
@@ -328,72 +374,8 @@ export const ExpensesView: React.FC = () => {
               </option>
             ))}
           </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto justify-end">
-          <button
-            onClick={() => setDateFilter('TODAY')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              dateFilter === 'TODAY'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            Today
-          </button>
-          <button
-            onClick={() => setDateFilter('THIS_WEEK')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              dateFilter === 'THIS_WEEK'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            This Week
-          </button>
-          <button
-            onClick={() => setDateFilter('THIS_MONTH')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              dateFilter === 'THIS_MONTH'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            This Month
-          </button>
-          <button
-            onClick={() => setDateFilter('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              dateFilter === 'ALL'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            All Time
-          </button>
-          <button
-            onClick={() => setDateFilter('CUSTOM')}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              dateFilter === 'CUSTOM'
-                ? 'bg-rose-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Custom</span>
-          </button>
-          {dateFilter === 'CUSTOM' && (
-            <DateRangePickers
-              startDate={customStartDate}
-              endDate={customEndDate}
-              onStartChange={setCustomStartDate}
-              onEndChange={setCustomEndDate}
-              allowClear
-              variant="compact"
-            />
-          )}
-        </div>
-      </div>
+        }
+      />
 
       {/* Expenses Table */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -401,13 +383,13 @@ export const ExpensesView: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-semibold tracking-wider">
               <tr>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Ref Number</th>
-                <th className="py-3 px-4">Expense Category</th>
-                <th className="py-3 px-4">Vendor / Payee</th>
-                <th className="py-3 px-4">Payment Account</th>
-                <th className="py-3 px-4">Description / Notes</th>
-                <th className="py-3 px-4 text-right">Amount (₹)</th>
+                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Ref Number" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Expense Category" sortKey="category" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Vendor / Payee" sortKey="vendor" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Payment Account" sortKey="account" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Description / Notes" sortKey="notes" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Amount (₹)" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -417,7 +399,7 @@ export const ExpensesView: React.FC = () => {
                     Loading expenses register...
                   </td>
                 </tr>
-              ) : filteredExpenses.length === 0 ? (
+              ) : sortedExpenses.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-500">
                     <Receipt className="w-10 h-10 text-slate-300 mx-auto mb-2" />
@@ -426,7 +408,7 @@ export const ExpensesView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredExpenses.map((exp) => (
+                sortedExpenses.map((exp) => (
                   <tr key={exp.txn_id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 font-mono text-slate-600">{exp.txn_date}</td>
                     <td className="py-3 px-4 font-mono font-bold text-slate-800">

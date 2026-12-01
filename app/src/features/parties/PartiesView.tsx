@@ -1,16 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { usePartyStore } from '../../store/party.store';
+import { useUIStore } from '../../store/ui.store';
 import { Party } from '../../types/party';
 import { PartyStatementItem } from '../../types/reports';
+import { SalesTransaction } from '../../types/transaction';
+import { PurchaseTransaction } from '../../types/purchase';
+import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
+import { PurchasePrintPreviewModal } from '../purchases/PurchasePrintPreviewModal';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card } from '../../components/ui/card';
 import {
+  AlertCircle,
   Archive,
   ArrowDownLeft,
   ArrowUpRight,
   Building2,
   Edit2,
+  ExternalLink,
   FileText,
   Mail,
   MapPin,
@@ -20,9 +27,11 @@ import {
   ShieldCheck,
   User,
   Users,
+  X,
 } from 'lucide-react';
 
 export const PartiesView: React.FC = () => {
+  const { setCurrentRoute } = useUIStore();
   const {
     parties,
     selectedParty,
@@ -45,6 +54,11 @@ export const PartiesView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'profile' | 'transactions'>('transactions');
   const [partyTransactions, setPartyTransactions] = useState<PartyStatementItem[]>([]);
   const [isLoadingTxns, setIsLoadingTxns] = useState(false);
+  const [txnError, setTxnError] = useState<string | null>(null);
+  const [selectedSaleTxn, setSelectedSaleTxn] = useState<SalesTransaction | null>(null);
+  const [selectedPurchaseTxn, setSelectedPurchaseTxn] = useState<PurchaseTransaction | null>(null);
+  const [selectedPaymentTx, setSelectedPaymentTx] = useState<PartyStatementItem | null>(null);
+  const [openingTxnId, setOpeningTxnId] = useState<number | null>(null);
 
   const filteredAndSortedParties = useMemo(() => {
     let list = [...parties];
@@ -67,6 +81,7 @@ export const PartiesView: React.FC = () => {
   useEffect(() => {
     if (selectedParty && selectedParty.name_id && window.api) {
       setIsLoadingTxns(true);
+      setTxnError(null);
       window.api
         .getPartyStatement({ partyId: selectedParty.name_id })
         .then((res) => {
@@ -74,17 +89,51 @@ export const PartiesView: React.FC = () => {
             setPartyTransactions(res.data.transactions || []);
           } else {
             setPartyTransactions([]);
+            setTxnError(res.error || 'Failed to load party ledger.');
           }
           setIsLoadingTxns(false);
         })
-        .catch(() => {
+        .catch((err: any) => {
           setPartyTransactions([]);
+          setTxnError(err?.message || 'Failed to load party ledger.');
           setIsLoadingTxns(false);
         });
     } else {
       setPartyTransactions([]);
+      setTxnError(null);
     }
   }, [selectedParty]);
+
+  const handleOpenLedgerTransaction = async (tx: PartyStatementItem) => {
+    if (!tx.txn_id || !window.api) return;
+    const tType = tx.txn_type || 0;
+    const isPurchaseType = tType === 2 || tType === 23 || tType === 28;
+    const isSaleType =
+      tType === 1 || tType === 21 || tType === 24 || tType === 27 || tType === 30 || tType === 83 || tType === 101;
+    const isPaymentType = tType === 3 || tType === 4;
+
+    if (isPaymentType) {
+      setSelectedPaymentTx(tx);
+      return;
+    }
+
+    if (!isPurchaseType && !isSaleType) return;
+
+    setOpeningTxnId(tx.txn_id);
+    try {
+      if (isPurchaseType) {
+        const full = await window.api.getPurchaseTransaction(tx.txn_id);
+        if (full) setSelectedPurchaseTxn(full);
+      } else {
+        const full = await window.api.getSalesTransaction(tx.txn_id);
+        if (full) setSelectedSaleTxn(full);
+      }
+    } catch (err) {
+      console.error('Failed to load linked bill:', err);
+    } finally {
+      setOpeningTxnId(null);
+    }
+  };
 
   const handleArchive = async (party: Party) => {
     if (confirm(`Are you sure you want to archive "${party.full_name}"?`)) {
@@ -499,6 +548,14 @@ export const PartiesView: React.FC = () => {
                       <div className="py-12 text-center text-xs text-muted-foreground">
                         Loading transaction history...
                       </div>
+                    ) : txnError ? (
+                      <div className="p-6 text-center border border-rose-500/30 bg-rose-500/5 rounded-xl space-y-2">
+                        <AlertCircle className="w-7 h-7 text-rose-500 mx-auto" />
+                        <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                          Unable to Load Transaction Ledger
+                        </h3>
+                        <p className="text-xs text-muted-foreground max-w-sm mx-auto">{txnError}</p>
+                      </div>
                     ) : partyTransactions.length === 0 ? (
                       <div className="p-8 text-center border border-dashed border-border rounded-xl space-y-2">
                         <FileText className="w-8 h-8 text-muted-foreground/40 mx-auto" />
@@ -509,6 +566,10 @@ export const PartiesView: React.FC = () => {
                       </div>
                     ) : (
                       <div className="border border-border rounded-xl overflow-hidden shadow-xs bg-card">
+                        <div className="px-3 py-2 bg-secondary/30 border-b border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>Chronological Party Statement ({partyTransactions.length} entries)</span>
+                          <span className="text-primary font-medium">Click any transaction row to inspect bill / voucher</span>
+                        </div>
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
                             <tr>
@@ -522,31 +583,49 @@ export const PartiesView: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/60">
-                            {partyTransactions.map((tx, idx) => (
-                              <tr key={idx} className="hover:bg-secondary/30 transition-colors">
-                                <td className="py-2.5 px-3 font-mono text-muted-foreground">{tx.date}</td>
-                                <td className="py-2.5 px-3">
-                                  <Badge variant="outline" className="text-[10px] font-medium">
-                                    {tx.voucher_type}
-                                  </Badge>
-                                </td>
-                                <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
-                                  {tx.voucher_number || '-'}
-                                </td>
-                                <td className="py-2.5 px-3 text-muted-foreground truncate max-w-xs">
-                                  {tx.description || '-'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-600 dark:text-amber-400">
-                                  {tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                                  {tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
-                                  ₹{tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                                </td>
-                              </tr>
-                            ))}
+                            {partyTransactions.map((tx, idx) => {
+                              const isClickable = !!tx.txn_id;
+                              return (
+                                <tr
+                                  key={tx.txn_id ? `${tx.txn_id}-${idx}` : idx}
+                                  onClick={() => isClickable && handleOpenLedgerTransaction(tx)}
+                                  className={`transition-colors ${
+                                    isClickable
+                                      ? 'hover:bg-primary/5 cursor-pointer group'
+                                      : 'hover:bg-secondary/30'
+                                  }`}
+                                  title={isClickable ? 'Click to open full bill or voucher' : undefined}
+                                >
+                                  <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{tx.date}</td>
+                                  <td className="py-2.5 px-3">
+                                    <Badge variant="outline" className="text-[10px] font-medium">
+                                      {tx.voucher_type}
+                                    </Badge>
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
+                                    <span className={isClickable ? 'inline-flex items-center gap-1 group-hover:text-primary transition-colors' : ''}>
+                                      <span>{tx.voucher_number || '-'}</span>
+                                      {isClickable && <ExternalLink className="w-3 h-3 opacity-50 group-hover:opacity-100 text-primary" />}
+                                      {openingTxnId && tx.txn_id === openingTxnId && (
+                                        <span className="text-[10px] font-sans text-primary animate-pulse ml-1">Opening...</span>
+                                      )}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-muted-foreground truncate max-w-xs">
+                                    {tx.description || '-'}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-amber-600 dark:text-amber-400">
+                                    {tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                    {tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
+                                    ₹{tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -566,6 +645,83 @@ export const PartiesView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Linked Sale / Purchase Bill Modals */}
+      <InvoicePrintPreviewModal
+        transaction={selectedSaleTxn}
+        isOpen={!!selectedSaleTxn}
+        onClose={() => setSelectedSaleTxn(null)}
+      />
+      <PurchasePrintPreviewModal
+        transaction={selectedPurchaseTxn}
+        isOpen={!!selectedPurchaseTxn}
+        onClose={() => setSelectedPurchaseTxn(null)}
+      />
+
+      {/* Payment-In / Payment-Out Voucher Details Modal */}
+      {selectedPaymentTx && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-secondary/40">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">{selectedPaymentTx.voucher_type}</h3>
+                <p className="text-[11px] font-mono text-muted-foreground">
+                  Voucher #{selectedPaymentTx.voucher_number || '-'}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedPaymentTx(null)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="flex justify-between py-1 border-b border-border/50">
+                <span className="text-muted-foreground">Party</span>
+                <span className="font-semibold text-foreground">{selectedParty?.full_name}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-border/50">
+                <span className="text-muted-foreground">Date</span>
+                <span className="font-mono text-foreground">{selectedPaymentTx.date}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-border/50">
+                <span className="text-muted-foreground">Amount</span>
+                <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                  ₹{Math.max(selectedPaymentTx.debit || 0, selectedPaymentTx.credit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-border/50">
+                <span className="text-muted-foreground">Description</span>
+                <span className="text-foreground text-right max-w-[240px]">{selectedPaymentTx.description || '-'}</span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-muted-foreground">Balance After Voucher</span>
+                <span className="font-mono font-bold text-foreground">
+                  ₹{selectedPaymentTx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-border bg-secondary/20 flex items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const target = selectedPaymentTx.txn_type === 4 ? 'purchase-payment-out' : 'sales-payment-in';
+                  setSelectedPaymentTx(null);
+                  setCurrentRoute(target);
+                }}
+                className="text-xs"
+              >
+                Open in {selectedPaymentTx.txn_type === 4 ? 'Payment-Out' : 'Payment-In'} Register
+              </Button>
+              <Button size="sm" onClick={() => setSelectedPaymentTx(null)} className="text-xs">
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

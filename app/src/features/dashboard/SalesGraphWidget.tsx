@@ -152,7 +152,7 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
   enableDrillDown = true,
   className = '',
 }) => {
-  const { setCurrentRoute } = useUIStore();
+  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
   const {
     salesGraphData,
     selectedGraphPeriod,
@@ -167,6 +167,7 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [hoveredPieIndex, setHoveredPieIndex] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -231,6 +232,7 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
 
   const handleCardClick = () => {
     if (enableDrillDown) {
+      setAnalyticsMode('sales');
       setCurrentRoute('sales-analytics');
     }
   };
@@ -671,11 +673,12 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
           >
             {/* Donut SVG */}
             <div className="relative w-44 h-44 shrink-0 flex items-center justify-center">
-              <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+              <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90 overflow-visible">
                 {pieSlices.length === 0 ? (
                   <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" strokeWidth="16" opacity="0.1" />
                 ) : (
                   pieSlices.map((slice, idx) => {
+                    const isHovered = hoveredPieIndex === idx;
                     const strokeDasharray = `${(slice.fraction * 238.76).toFixed(2)} 238.76`;
                     const strokeDashoffset = (-((slice.startAngle / 360) * 238.76)).toFixed(2);
                     return (
@@ -686,20 +689,30 @@ export const SalesGraphWidget: React.FC<SalesGraphWidgetProps> = ({
                         r="38"
                         fill="none"
                         stroke={slice.color}
-                        strokeWidth="16"
+                        strokeWidth={isHovered ? '20' : '16'}
                         strokeDasharray={strokeDasharray}
                         strokeDashoffset={strokeDashoffset}
-                        className="transition-all hover:opacity-80"
+                        onMouseEnter={() => setHoveredPieIndex(idx)}
+                        onMouseLeave={() => setHoveredPieIndex(null)}
+                        className="transition-all cursor-pointer"
+                        style={{ opacity: hoveredPieIndex === null || isHovered ? 1 : 0.45 }}
                       />
                     );
                   })
                 )}
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase">Revenue</span>
-                <span className="text-sm font-bold font-mono text-foreground">
-                  ₹ {formatCurrencyK(salesGraphData?.totalRevenue || 0)}
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
+                <span className="text-[10px] font-semibold text-muted-foreground uppercase truncate max-w-[85px]">
+                  {hoveredPieIndex !== null && pieSlices[hoveredPieIndex] ? pieSlices[hoveredPieIndex].name : 'Revenue'}
                 </span>
+                <span className="text-sm font-bold font-mono text-foreground">
+                  ₹ {formatCurrencyK(hoveredPieIndex !== null && pieSlices[hoveredPieIndex] ? pieSlices[hoveredPieIndex].value : (salesGraphData?.totalRevenue || 0))}
+                </span>
+                {hoveredPieIndex !== null && pieSlices[hoveredPieIndex] && (
+                  <span className="text-[10px] font-mono font-bold text-primary">
+                    {(pieSlices[hoveredPieIndex].fraction * 100).toFixed(1)}%
+                  </span>
+                )}
               </div>
             </div>
 

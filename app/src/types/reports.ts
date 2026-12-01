@@ -402,6 +402,8 @@ export interface ItemStockDetailLedger {
 }
 
 export interface PartyStatementItem {
+  txn_id?: number;
+  txn_type?: number;
   date: string;
   voucher_type: string;
   voucher_number: string;
@@ -529,6 +531,7 @@ export interface DashboardMetrics {
 // -------------------------------------------------------------
 
 export interface DeepBusinessAnalytics {
+  mode?: 'sales' | 'purchase';
   startDate: string;
   endDate: string;
   annualKPIs: {

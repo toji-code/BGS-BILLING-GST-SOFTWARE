@@ -2,28 +2,36 @@ import React, { useEffect, useState, useMemo } from 'react';
 import {
   ArrowUpRight,
   Plus,
-  Search,
   Printer,
   FileSpreadsheet,
   Trash2,
-  Calendar,
   Building,
   CreditCard,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
   Wallet,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { usePaymentStore } from '../../store/payment.store';
+import { PaymentTransaction } from '../../types/payment';
 import { usePartyStore } from '../../store/party.store';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useUIStore } from '../../store/ui.store';
 import { TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
-import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import {
+  TransactionFilterBar,
+  StandardDatePreset,
+  getPresetDateRange,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { toLocalYMD } from '../../utils/date';
+
+type PaymentOutSortCol = 'date' | 'voucher' | 'party' | 'mode' | 'settled' | 'amount';
 
 export const PaymentOutView: React.FC = () => {
   const {
@@ -39,26 +47,25 @@ export const PaymentOutView: React.FC = () => {
   const { parties, loadParties } = usePartyStore();
   const { accounts, loadAccounts } = useBankingStore();
   const { activeCompany } = useCompanyStore();
+  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
 
+  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [searchTerm, setSearchTerm] = useState('');
-  const [dateFilter, setDateFilter] = useState<
-    'All' | 'This Week' | 'This Month' | 'Last Month' | 'This Quarter' | 'Half Year' | 'This Year' | 'Custom Range'
-  >('All');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'>('date_desc');
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
+  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
+  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
     party_id: 0,
-    payment_date: new Date().toISOString().split('T')[0],
+    payment_date: toLocalYMD(new Date()),
     total_amount: 0,
     payment_mode: 'CASH' as 'CASH' | 'BANK' | 'CHEQUE' | 'UPI',
     bank_account_id: 1,
     cheque_number: '',
-    cheque_date: new Date().toISOString().split('T')[0],
+    cheque_date: toLocalYMD(new Date()),
     cheque_bank_name: '',
     reference_number: '',
     notes: '',
@@ -72,8 +79,8 @@ export const PaymentOutView: React.FC = () => {
     loadAccounts();
   }, [loadPayments, loadParties, loadAccounts]);
 
-  // Filter and sort payments strictly for Payment-Out (Supplier Vouchers)
-  const vouchers = useMemo(() => {
+  // Filter payments strictly for Payment-Out (Supplier Vouchers)
+  const filteredVouchers = useMemo(() => {
     let list = payments.filter((p) => p.txn_type === TXN_TYPE_PAYMENT_OUT);
 
     if (searchTerm) {
@@ -85,65 +92,38 @@ export const PaymentOutView: React.FC = () => {
       });
     }
 
-    const now = new Date();
-    if (dateFilter === 'This Week') {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(now.getDate() - 7);
-      list = list.filter((p) => new Date(p.txn_date) >= oneWeekAgo);
-    } else if (dateFilter === 'This Month') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      list = list.filter((p) => new Date(p.txn_date) >= startOfMonth);
-    } else if (dateFilter === 'Last Month') {
-      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
-      list = list.filter((p) => {
-        const d = new Date(p.txn_date);
-        return d >= startOfLastMonth && d <= endOfLastMonth;
-      });
-    } else if (dateFilter === 'This Quarter') {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const startOfQuarter = new Date(now.getFullYear(), currentQuarter * 3, 1);
-      list = list.filter((p) => new Date(p.txn_date) >= startOfQuarter);
-    } else if (dateFilter === 'Half Year') {
-      const halfYearAgo = new Date();
-      halfYearAgo.setMonth(now.getMonth() - 6);
-      list = list.filter((p) => new Date(p.txn_date) >= halfYearAgo);
-    } else if (dateFilter === 'This Year') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      list = list.filter((p) => new Date(p.txn_date) >= startOfYear);
-    } else if (dateFilter === 'Custom Range') {
-      if (customStartDate) {
-        list = list.filter((p) => p.txn_date >= customStartDate);
-      }
-      if (customEndDate) {
-        list = list.filter((p) => p.txn_date <= customEndDate);
-      }
+    if (customStartDate) {
+      list = list.filter((p) => (p.txn_date || '').slice(0, 10) >= customStartDate);
+    }
+    if (customEndDate) {
+      list = list.filter((p) => (p.txn_date || '').slice(0, 10) <= customEndDate);
     }
 
-    // Sort By
-    list.sort((a, b) => {
-      if (sortBy === 'date_asc') {
-        return new Date(a.txn_date).getTime() - new Date(b.txn_date).getTime();
-      } else if (sortBy === 'amount_desc') {
-        return (b.total_amount || 0) - (a.total_amount || 0);
-      } else if (sortBy === 'amount_asc') {
-        return (a.total_amount || 0) - (b.total_amount || 0);
-      }
-      return new Date(b.txn_date).getTime() - new Date(a.txn_date).getTime();
-    });
-
     return list;
-  }, [payments, searchTerm, dateFilter, customStartDate, customEndDate, sortBy]);
+  }, [payments, searchTerm, customStartDate, customEndDate]);
+
+  const {
+    sortState,
+    toggleSort,
+    sortedItems: vouchers,
+  } = useTableSort<PaymentTransaction, PaymentOutSortCol>(filteredVouchers, {
+    date: (r) => (r.txn_date || '').slice(0, 10),
+    voucher: (r) => r.txn_ref_number_char || '',
+    party: (r) => r.party_name || '',
+    mode: (r) => `${r.payment_mode || ''} ${r.bank_account_name || ''}`,
+    settled: (r) => (r.allocated_invoices || []).map((i) => i.invoice_ref).join(', '),
+    amount: (r) => r.total_amount || 0,
+  });
 
   // KPIs
   const totalPaid = useMemo(() => {
     return vouchers.reduce((sum, p) => sum + (p.total_amount || 0), 0);
   }, [vouchers]);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = toLocalYMD(new Date());
   const todayPaid = useMemo(() => {
     return vouchers
-      .filter((p) => p.txn_date === todayStr)
+      .filter((p) => (p.txn_date || '').slice(0, 10) === todayStr)
       .reduce((sum, p) => sum + (p.total_amount || 0), 0);
   }, [vouchers, todayStr]);
 
@@ -342,85 +322,37 @@ export const PaymentOutView: React.FC = () => {
         </Card>
       </div>
 
-      {/* Filter and Search Bar */}
-      <Card className="p-4 bg-card border-border shadow-xs">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Search by Supplier or Voucher #..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-secondary/40 border border-border rounded-lg pl-8 pr-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {/* Presets */}
-            <div className="flex items-center gap-1 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
-              <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <select
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value as any)}
-                className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
-              >
-                <option value="All">All Time</option>
-                <option value="This Week">This Week</option>
-                <option value="This Month">This Month</option>
-                <option value="Last Month">Last Month</option>
-                <option value="This Quarter">This Quarter</option>
-                <option value="Half Year">Half Year</option>
-                <option value="This Year">This Year</option>
-                <option value="Custom Range">Custom Range</option>
-              </select>
-            </div>
-
-            {/* Custom Range Picker */}
-            {dateFilter === 'Custom Range' && (
-              <DateRangePickers
-                startDate={customStartDate}
-                endDate={customEndDate}
-                onStartChange={setCustomStartDate}
-                onEndChange={setCustomEndDate}
-                allowClear
-                variant="compact"
-              />
-            )}
-
-            {/* Sort Selector */}
-            <div className="flex items-center gap-1 bg-secondary/40 border border-border rounded-lg px-2.5 py-1">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer"
-              >
-                <option value="date_desc">Date: Newest First</option>
-                <option value="date_asc">Date: Oldest First</option>
-                <option value="amount_desc">Amount: High to Low</option>
-                <option value="amount_asc">Amount: Low to High</option>
-              </select>
-            </div>
-
-            {(dateFilter !== 'All' || customStartDate || customEndDate || searchTerm) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDateFilter('All');
-                  setCustomStartDate('');
-                  setCustomEndDate('');
-                  setSearchTerm('');
-                }}
-                className="text-xs h-7 px-2 text-muted-foreground hover:text-foreground"
-              >
-                Clear
-              </Button>
-            )}
-          </div>
-        </div>
-      </Card>
+      {/* Standardized Filter and Search Bar */}
+      <TransactionFilterBar
+        searchQuery={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search Supplier or Voucher #..."
+        activePreset={dateFilter}
+        onPresetChange={(preset, s, e) => {
+          setDateFilter(preset);
+          setCustomStartDate(s);
+          setCustomEndDate(e);
+        }}
+        startDate={customStartDate}
+        endDate={customEndDate}
+        onStartDateChange={(d) => {
+          setCustomStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setCustomEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('purchase');
+          setCurrentRoute('sales-analytics');
+        }}
+        analyticsTitle="Open Purchase Analytics Dashboard"
+        onExportClick={handleExportExcel}
+        exportTitle="Export Payment-Out Vouchers to Excel / CSV"
+        onPrintClick={() => window.print()}
+        printTitle="Print Payment-Out Register"
+      />
 
       {/* Vouchers Table */}
       <Card className="p-5 bg-card border-border shadow-xs">
@@ -428,12 +360,12 @@ export const PaymentOutView: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-border text-muted-foreground text-[11px] font-semibold uppercase">
-                <th className="py-2.5 px-3">Date</th>
-                <th className="py-2.5 px-3">Voucher #</th>
-                <th className="py-2.5 px-3">Supplier Name</th>
-                <th className="py-2.5 px-3">Mode / Account</th>
-                <th className="py-2.5 px-3">Settled Purchase Bills</th>
-                <th className="py-2.5 px-3 text-right">Amount Paid</th>
+                <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
+                <SortableTh label="Voucher #" sortKey="voucher" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
+                <SortableTh label="Supplier Name" sortKey="party" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
+                <SortableTh label="Mode / Account" sortKey="mode" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
+                <SortableTh label="Settled Purchase Bills" sortKey="settled" sortState={sortState} onSort={toggleSort} className="py-2.5 px-3" />
+                <SortableTh label="Amount Paid" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" className="py-2.5 px-3" />
                 <th className="py-2.5 px-3 text-center">Actions</th>
               </tr>
             </thead>

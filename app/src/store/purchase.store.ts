@@ -107,8 +107,13 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => ({
     set({ isEditorOpen: false });
   },
 
-  openPrintModal: (txn: PurchaseTransaction) => {
-    set({ isPrintModalOpen: true, printingTransaction: txn });
+  openPrintModal: async (txn: PurchaseTransaction) => {
+    let full = txn;
+    if (!txn.line_items || txn.line_items.length === 0) {
+      const loaded = await window.api.getPurchaseTransaction(txn.txn_id);
+      if (loaded) full = loaded;
+    }
+    set({ isPrintModalOpen: true, printingTransaction: full });
   },
 
   closePrintModal: () => {
