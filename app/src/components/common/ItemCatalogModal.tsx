@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Search, X, Package, Check, AlertCircle, Plus } from 'lucide-react';
 import { Item } from '../../types/item';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 interface ItemCatalogModalProps {
   isOpen: boolean;
@@ -47,6 +48,22 @@ export const ItemCatalogModal: React.FC<ItemCatalogModalProps> = ({
     });
   }, [items, query, selectedCategory]);
 
+  const {
+    highlightedIndex: kbRowIdx,
+    setHighlightedIndex: setKbRowIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleSearchKeyDown,
+  } = useKeyboardListNav({
+    items: filteredItems,
+    isOpen,
+    initialIndex: 0,
+    onSelect: (item) => {
+      onSelectItem(item);
+      onClose();
+    },
+    onEscape: onClose,
+  });
+
   if (!isOpen) return null;
 
   return (
@@ -88,6 +105,7 @@ export const ItemCatalogModal: React.FC<ItemCatalogModalProps> = ({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
               placeholder="Search by Item Name, Barcode/SKU, or HSN Code..."
               className="w-full pl-10 pr-4 py-2 text-sm border border-slate-200 rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all shadow-sm"
             />
@@ -145,18 +163,23 @@ export const ItemCatalogModal: React.FC<ItemCatalogModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredItems.map((item) => {
+                  {filteredItems.map((item, rowIdx) => {
                     const stock = item.item_stock_quantity || 0;
                     const inStock = stock > 0;
+                    const isKbActive = kbRowIdx === rowIdx;
 
                     return (
                       <tr
                         key={item.item_id || item.id}
+                        ref={setKbRowRef(rowIdx)}
+                        onMouseEnter={() => setKbRowIdx(rowIdx)}
                         onClick={() => {
                           onSelectItem(item);
                           onClose();
                         }}
-                        className="hover:bg-primary/5 cursor-pointer transition-colors group"
+                        className={`hover:bg-primary/5 cursor-pointer transition-colors group ${
+                          isKbActive ? 'bg-primary/10' : ''
+                        }`}
                       >
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-slate-800 group-hover:text-primary">

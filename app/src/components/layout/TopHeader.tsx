@@ -47,6 +47,12 @@ export const TopHeader: React.FC = () => {
     loadUsers();
   }, [loadUsers]);
 
+  useEffect(() => {
+    const handleOpenShortcuts = () => setIsShortcutsOpen(true);
+    window.addEventListener('bgs:open-shortcuts', handleOpenShortcuts);
+    return () => window.removeEventListener('bgs:open-shortcuts', handleOpenShortcuts);
+  }, []);
+
   const handleSwitchUser = async (targetUser: User) => {
     if (targetUser.has_pin) {
       setPromptPinUser(targetUser);

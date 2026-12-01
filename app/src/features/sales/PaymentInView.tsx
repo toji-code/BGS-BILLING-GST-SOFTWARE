@@ -24,6 +24,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 import { toLocalYMD } from '../../utils/date';
 
 type PaymentInSortCol = 'date' | 'voucher' | 'party' | 'mode' | 'settled' | 'amount';
@@ -77,6 +78,25 @@ export const PaymentInView: React.FC = () => {
     loadAccounts();
   }, [loadPayments, loadParties, loadAccounts]);
 
+  useEffect(() => {
+    const consumePending = () => {
+      if ((window as any).__bgsPendingShortcutAction === 'new-payment-in') {
+        (window as any).__bgsPendingShortcutAction = null;
+        openNewPaymentModal();
+      }
+    };
+    consumePending();
+    const onAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ action?: string }>).detail;
+      if (detail?.action === 'new-payment-in') {
+        (window as any).__bgsPendingShortcutAction = null;
+        openNewPaymentModal();
+      }
+    };
+    window.addEventListener('bgs:shortcut-action', onAction);
+    return () => window.removeEventListener('bgs:shortcut-action', onAction);
+  }, [accounts]);
+
   // Filter payments strictly for Payment-In (Receipts)
   const filteredReceipts = useMemo(() => {
     let list = payments.filter((p) => p.txn_type === TXN_TYPE_PAYMENT_IN);
@@ -111,6 +131,16 @@ export const PaymentInView: React.FC = () => {
     mode: (r) => `${r.payment_mode || ''} ${r.bank_account_name || ''}`,
     settled: (r) => (r.allocated_invoices || []).map((i) => i.invoice_ref).join(', '),
     amount: (r) => r.total_amount || 0,
+  });
+
+  const {
+    highlightedIndex: kbRowIdx,
+    setHighlightedIndex: setKbRowIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleSearchKeyDown,
+  } = useKeyboardListNav({
+    items: receipts,
+    onSelect: (r) => openEditPaymentModal(r),
   });
 
   // KPIs
@@ -383,6 +413,7 @@ export const PaymentInView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchTerm}
         onSearchChange={setSearchTerm}
+        onSearchKeyDown={handleSearchKeyDown}
         searchPlaceholder="Search Customer or Reference ID..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
@@ -441,12 +472,16 @@ export const PaymentInView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                receipts.map((r) => (
+                receipts.map((r, rowIdx) => (
                   <tr
                     key={r.txn_id}
+                    ref={setKbRowRef(rowIdx)}
+                    onMouseEnter={() => setKbRowIdx(rowIdx)}
                     onClick={() => openEditPaymentModal(r)}
                     title="Click to open editable payment receipt"
-                    className="hover:bg-primary/5 cursor-pointer transition-colors"
+                    className={`hover:bg-primary/5 cursor-pointer transition-colors ${
+                      kbRowIdx === rowIdx ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : ''
+                    }`}
                   >
                     <td className="py-2.5 px-3 font-mono text-muted-foreground">{r.txn_date}</td>
                     <td className="py-2.5 px-3 font-mono font-bold text-emerald-600 dark:text-emerald-400">

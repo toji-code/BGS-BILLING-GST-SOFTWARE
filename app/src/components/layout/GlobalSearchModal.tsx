@@ -21,6 +21,7 @@ export const GlobalSearchModal: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   // Load results on query change
   const fetchResults = useCallback(async (q: string) => {
@@ -55,13 +56,9 @@ export const GlobalSearchModal: React.FC = () => {
     return () => clearTimeout(handler);
   }, [query, isSearchOpen, fetchResults]);
 
-  // Global Ctrl+K keyboard shortcut listener
+  // Escape closes modal cleanly (opening is handled globally in AppShell)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen(!isSearchOpen);
-      }
       if (e.key === 'Escape' && isSearchOpen) {
         e.preventDefault();
         setSearchOpen(false);
@@ -71,6 +68,12 @@ export const GlobalSearchModal: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSearchOpen, setSearchOpen]);
+
+  useEffect(() => {
+    if (isSearchOpen && selectedIndex >= 0) {
+      itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedIndex, isSearchOpen]);
 
   // Arrow key navigation inside modal
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
@@ -159,6 +162,9 @@ export const GlobalSearchModal: React.FC = () => {
                 return (
                   <div
                     key={item.id}
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
                     onClick={() => handleSelectItem(item)}
                     onMouseEnter={() => setSelectedIndex(idx)}
                     className={cn(

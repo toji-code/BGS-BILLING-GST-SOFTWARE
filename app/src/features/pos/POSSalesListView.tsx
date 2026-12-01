@@ -35,6 +35,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 type POSSortCol = 'ref' | 'date' | 'customer' | 'total' | 'received' | 'balance' | 'status';
 
@@ -146,6 +147,18 @@ export const POSSalesListView: React.FC = () => {
     received: (t) => t.txn_cash_amount || 0,
     balance: (t) => t.txn_balance_amount || 0,
     status: (t) => t.txn_status || 0,
+  });
+
+  const {
+    highlightedIndex: kbRowIdx,
+    setHighlightedIndex: setKbRowIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleSearchKeyDown,
+  } = useKeyboardListNav({
+    items: sortedAndFilteredTxns,
+    onSelect: (txn) => {
+      if (txn.txn_status !== TXN_STATUS_CANCELLED) handleOpenEdit(txn);
+    },
   });
 
   const dynamicKpis = useMemo(() => {
@@ -330,6 +343,7 @@ export const POSSalesListView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onSearchKeyDown={handleSearchKeyDown}
         searchPlaceholder="Search Reference ID, Customer, Phone..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
@@ -444,20 +458,25 @@ export const POSSalesListView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                sortedAndFilteredTxns.map((txn) => {
+                sortedAndFilteredTxns.map((txn, rowIdx) => {
                   const isPaid = txn.txn_status === TXN_STATUS_PAID;
                   const isPartial = txn.txn_status === TXN_STATUS_PARTIAL;
                   const isUnpaid = txn.txn_status === TXN_STATUS_UNPAID;
                   const isCancelled = txn.txn_status === TXN_STATUS_CANCELLED;
+                  const isKbActive = kbRowIdx === rowIdx;
 
                   return (
                     <tr
                       key={txn.txn_id}
+                      ref={setKbRowRef(rowIdx)}
+                      onMouseEnter={() => setKbRowIdx(rowIdx)}
                       onClick={() => {
                         if (!isCancelled) handleOpenEdit(txn);
                       }}
                       title={isCancelled ? 'Cancelled POS bill' : 'Click to open editable POS bill'}
-                      className={`hover:bg-primary/5 transition-colors ${!isCancelled ? 'cursor-pointer' : ''}`}
+                      className={`hover:bg-primary/5 transition-colors ${!isCancelled ? 'cursor-pointer' : ''} ${
+                        isKbActive ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : ''
+                      }`}
                     >
                       <td className="py-3 px-4 font-mono font-semibold text-foreground">
                         <div>{txn.txn_ref_number_char}</div>

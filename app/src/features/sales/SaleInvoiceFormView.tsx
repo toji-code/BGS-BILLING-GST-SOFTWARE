@@ -47,7 +47,7 @@ import {
 } from '../../utils/gst-calculator';
 import { Item } from '../../types/item';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
-import { ItemSearchDropdown } from '../../components/common/ItemSearchDropdown';
+import { ItemSearchDropdown, filterItemsForDropdown } from '../../components/common/ItemSearchDropdown';
 
 interface SaleInvoiceFormViewProps {
   onClose: () => void;
@@ -198,7 +198,11 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   // Dropdown states
   const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState(false);
   const [partySearchQuery, setPartySearchQuery] = useState('');
+  const [partyHighlightIdx, setPartyHighlightIdx] = useState(0);
   const [activeItemDropdownIdx, setActiveItemDropdownIdx] = useState<number | null>(null);
+  const [itemHighlightIdx, setItemHighlightIdx] = useState(0);
+  const hasItemArrowNavRef = useRef(false);
+  const partyDropdownRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [showCalculator, setShowCalculator] = useState(false);
   const [calcInput, setCalcInput] = useState('');
 
@@ -560,11 +564,107 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
     openItemModal({ item_name: name });
   };
 
-  // Keyboard navigation on ITEM (Enter -> select matching or prompt new item)
+  // Keyboard navigation on ITEM (ArrowUp / ArrowDown / Enter / Escape)
+  const activeRowItemQuery =
+    activeItemDropdownIdx !== null ? activeDraft.lineItems[activeItemDropdownIdx]?.item_name || '' : '';
+
+  useEffect(() => {
+    setItemHighlightIdx(0);
+    hasItemArrowNavRef.current = false;
+  }, [activeItemDropdownIdx, activeRowItemQuery]);
+
+  useEffect(() => {
+    setPartyHighlightIdx(partySearchQuery.trim() && filteredParties.length > 0 ? 1 : 0);
+  }, [partySearchQuery, isPartyDropdownOpen, filteredParties.length]);
+
+  useEffect(() => {
+    if (isPartyDropdownOpen) {
+      partyDropdownRefs.current[partyHighlightIdx]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [partyHighlightIdx, isPartyDropdownOpen]);
+
+  // Form-level keyboard shortcuts (Ctrl+S, Ctrl+P, Ctrl+W)
+  useEffect(() => {
+    const onFormKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 's') {
+          e.preventDefault();
+          handleSubmit(false);
+        } else if (k === 'p') {
+          e.preventDefault();
+          handleSubmit(true);
+        } else if (k === 'w') {
+          e.preventDefault();
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onFormKeyDown);
+    return () => window.removeEventListener('keydown', onFormKeyDown);
+  });
+
+  const handlePartyKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const totalOptions = filteredParties.length + 1; // index 0 = Cash Sale
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isPartyDropdownOpen) setIsPartyDropdownOpen(true);
+      setPartyHighlightIdx((prev) => (prev + 1) % totalOptions);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isPartyDropdownOpen) setIsPartyDropdownOpen(true);
+      setPartyHighlightIdx((prev) => (prev - 1 + totalOptions) % totalOptions);
+    } else if (e.key === 'Enter') {
+      if (isPartyDropdownOpen) {
+        e.preventDefault();
+        if (partyHighlightIdx === 0) {
+          handleSelectParty(null);
+        } else {
+          const picked = filteredParties[partyHighlightIdx - 1];
+          if (picked) handleSelectParty(picked);
+        }
+      }
+    } else if (e.key === 'Escape') {
+      setIsPartyDropdownOpen(false);
+    }
+  };
+
   const handleItemKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    const matching = filterItemsForDropdown(items, activeDraft.lineItems[idx]?.item_name || '');
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (activeItemDropdownIdx !== idx) {
+        setActiveItemDropdownIdx(idx);
+        setItemHighlightIdx(0);
+      } else if (matching.length > 0) {
+        setItemHighlightIdx((prev) => (prev + 1) % matching.length);
+      }
+      hasItemArrowNavRef.current = true;
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (activeItemDropdownIdx !== idx) {
+        setActiveItemDropdownIdx(idx);
+        setItemHighlightIdx(Math.max(0, matching.length - 1));
+      } else if (matching.length > 0) {
+        setItemHighlightIdx((prev) => (prev - 1 + matching.length) % matching.length);
+      }
+      hasItemArrowNavRef.current = true;
+      return;
+    }
+
     if (e.key === 'Enter') {
       e.preventDefault();
       const currentName = activeDraft.lineItems[idx]?.item_name?.trim() || '';
+
+      if (hasItemArrowNavRef.current && matching[itemHighlightIdx]) {
+        handleSelectInlineItem(idx, matching[itemHighlightIdx]);
+        return;
+      }
+
       if (!currentName) {
         qtyInputRefs.current[idx]?.focus();
         qtyInputRefs.current[idx]?.select();
@@ -578,14 +678,8 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
         return;
       }
 
-      // Check for partial item match
-      const matching = items.filter(
-        (it) =>
-          it.item_name.toLowerCase().includes(currentName.toLowerCase()) ||
-          (it.item_code && it.item_code.toLowerCase().includes(currentName.toLowerCase()))
-      );
       if (matching.length > 0) {
-        handleSelectInlineItem(idx, matching[0]);
+        handleSelectInlineItem(idx, matching[itemHighlightIdx] || matching[0]);
         return;
       }
 
@@ -964,6 +1058,7 @@ Thank you for your business!`;
                         setIsPartyDropdownOpen(true);
                       }}
                       onFocus={() => setIsPartyDropdownOpen(true)}
+                      onKeyDown={handlePartyKeyDown}
                       placeholder="Cash Sale"
                       className="w-full bg-transparent text-xs text-slate-800 dark:text-white font-medium outline-none"
                     />
@@ -998,8 +1093,16 @@ Thank you for your business!`;
                     <div className="max-h-56 overflow-y-auto">
                       {/* Cash Sale Option */}
                       <div
+                        ref={(el) => {
+                          partyDropdownRefs.current[0] = el;
+                        }}
+                        onMouseEnter={() => setPartyHighlightIdx(0)}
                         onClick={() => handleSelectParty(null)}
-                        className="p-2.5 hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60"
+                        className={`p-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
+                          partyHighlightIdx === 0
+                            ? 'bg-blue-100 dark:bg-blue-900/50 text-slate-900 dark:text-white'
+                            : 'hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+                        }`}
                       >
                         <div>
                           <div className="font-semibold text-slate-800 dark:text-white">Cash Sale</div>
@@ -1008,14 +1111,23 @@ Thank you for your business!`;
                         <div className="font-mono text-slate-500">0</div>
                       </div>
 
-                      {filteredParties.map((party) => {
+                      {filteredParties.map((party, pIdx) => {
                         const bal = party.amount || 0;
                         const isPayable = bal < 0;
+                        const highlighted = partyHighlightIdx === pIdx + 1;
                         return (
                           <div
                             key={party.name_id || (party as any).id}
+                            ref={(el) => {
+                              partyDropdownRefs.current[pIdx + 1] = el;
+                            }}
+                            onMouseEnter={() => setPartyHighlightIdx(pIdx + 1)}
                             onClick={() => handleSelectParty(party)}
-                            className="p-2.5 hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60"
+                            className={`p-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
+                              highlighted
+                                ? 'bg-blue-100 dark:bg-blue-900/50 text-slate-900 dark:text-white'
+                                : 'hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+                            }`}
                           >
                             <div>
                               <div className="font-semibold text-slate-800 dark:text-white">
@@ -1251,6 +1363,8 @@ Thank you for your business!`;
                             items={items}
                             query={li.item_name}
                             mode="sale"
+                            highlightedIndex={itemHighlightIdx}
+                            onHoverIndex={setItemHighlightIdx}
                             onSelectItem={(selected) => handleSelectInlineItem(idx, selected)}
                             onCreateNewItem={(prefillName) => handlePromptCreateNewItem(idx, prefillName)}
                           />

@@ -1,40 +1,54 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Barcode,
-  Search,
-  Plus,
-  Minus,
-  Trash2,
-  PauseCircle,
-  PlayCircle,
-  DollarSign,
-  User,
-  CreditCard,
-  QrCode,
-  Banknote,
-  Receipt,
-  RotateCcw,
-  AlertCircle,
   ArrowLeft,
-  ArrowRight,
+  Banknote,
+  Barcode,
+  CheckCircle2,
+  CreditCard,
+  Grid,
+  History,
+  Layers,
+  Minus,
+  Pause,
+  Percent,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  Search,
+  ShoppingCart,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  User,
+  UserPlus,
   X,
-  Check,
-  ShoppingBag,
 } from 'lucide-react';
 import { usePOSStore } from '../../store/pos.store';
 import { useItemStore } from '../../store/item.store';
 import { usePartyStore } from '../../store/party.store';
+import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { Item } from '../../types/item';
+import { Party } from '../../types/party';
+import { Modal } from '../../components/ui/modal';
 import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
+import { cn } from '../../components/ui/button';
 
 export const POSBillingView: React.FC = () => {
+  const { setCurrentRoute } = useUIStore();
   const {
     cartItems,
+    selectedCustomerId,
     customerName,
     customerPhone,
     paymentModeId,
     tenderedCash,
+    billDiscountPercent,
+    billDiscountAmount,
+    notes,
+    isCreditSale,
+    customPaidAmount,
     heldBills,
     isHeldBillsModalOpen,
     isCustomerModalOpen,
@@ -53,6 +67,10 @@ export const POSBillingView: React.FC = () => {
     setCustomer,
     setPaymentMode,
     setTenderedCash,
+    setBillDiscount,
+    setNotes,
+    setIsCreditSale,
+    setCustomPaidAmount,
     holdCurrentBill,
     recallHeldBill,
     deleteHeldBill,
@@ -63,803 +81,1394 @@ export const POSBillingView: React.FC = () => {
     getTotals,
   } = usePOSStore();
 
-  const { items, loadItems } = useItemStore();
-  const { parties, loadParties } = usePartyStore();
-  const { setCurrentRoute } = useUIStore();
+  const { items, categories, loadItems, loadCategories } = useItemStore();
+  const { parties, loadParties, openCreateModal: openPartyCreateModal, lastCreatedParty } = usePartyStore();
+  const { activeCompany } = useCompanyStore();
 
+  // Refs for rapid counter keyboard focus & dropdown scrolling
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const tenderedInputRef = useRef<HTMLInputElement>(null);
-  const [itemSearchResults, setItemSearchResults] = useState<Item[]>([]);
-  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
-  const [selectedSearchIndex, setSelectedSearchIndex] = useState(0);
+  const partyInputRef = useRef<HTMLInputElement>(null);
+  const itemDropdownRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const partyDropdownRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const modalPartyRowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const heldBillRowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  // New quick customer state in customer modal
-  const [quickCustName, setQuickCustName] = useState('');
-  const [quickCustPhone, setQuickCustPhone] = useState('');
-  const [partySearch, setPartySearch] = useState('');
+  // Local UI state
+  const [showItemDropdown, setShowItemDropdown] = useState(false);
+  const [itemHighlightIdx, setItemHighlightIdx] = useState(0);
 
-  // Load items and parties on mount
+  const [partySearchQuery, setPartySearchQuery] = useState('');
+  const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState(false);
+  const [partyHighlightIdx, setPartyHighlightIdx] = useState(0);
+
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [modalCustomerIdx, setModalCustomerIdx] = useState(0);
+  const [heldBillIdx, setHeldBillIdx] = useState(0);
+
+  const [showQuickCatalog, setShowQuickCatalog] = useState(true);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'all'>('all');
+  const [discountMode, setDiscountMode] = useState<'pct' | 'amt'>('pct');
+  const [showFullPrintModal, setShowFullPrintModal] = useState(false);
+  const [lastSavedToast, setLastSavedToast] = useState<string | null>(null);
+  const [awaitingNewParty, setAwaitingNewParty] = useState(false);
+
   useEffect(() => {
     loadItems();
+    loadCategories();
     loadParties();
-    if (barcodeInputRef.current) {
-      barcodeInputRef.current.focus();
-    }
-  }, [loadItems, loadParties]);
+    const t = setTimeout(() => barcodeInputRef.current?.focus(), 60);
+    return () => clearTimeout(t);
+  }, [loadItems, loadCategories, loadParties]);
 
-  // Totals
+  // If cashier added a new customer inline from POS, auto-select it cleanly
+  useEffect(() => {
+    if (awaitingNewParty && lastCreatedParty) {
+      setCustomer(lastCreatedParty.name_id ?? null, lastCreatedParty.full_name, lastCreatedParty.phone_number || '');
+      setPartySearchQuery('');
+      setIsPartyDropdownOpen(false);
+      setAwaitingNewParty(false);
+      barcodeInputRef.current?.focus();
+    }
+  }, [awaitingNewParty, lastCreatedParty, setCustomer]);
+
   const totals = getTotals();
 
-  // Search filter
+  // Filtered items for instant search dropdown
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items.filter((i) => i.item_is_active === 1).slice(0, 12);
+    return items
+      .filter(
+        (i) =>
+          i.item_is_active === 1 &&
+          (i.item_name.toLowerCase().includes(q) ||
+            (i.item_code && i.item_code.toLowerCase().includes(q)) ||
+            (i.item_hsn_sac_code && i.item_hsn_sac_code.toLowerCase().includes(q)))
+      )
+      .slice(0, 20);
+  }, [items, searchQuery]);
+
+  // Filtered items for Visual Quick-Add Catalog Grid
+  const catalogItems = useMemo(() => {
+    return items
+      .filter((i) => {
+        if (i.item_is_active !== 1) return false;
+        if (selectedCategoryId !== 'all' && i.category_id !== selectedCategoryId) return false;
+        return true;
+      })
+      .slice(0, 60);
+  }, [items, selectedCategoryId]);
+
+  // Inline customer dropdown list
+  const inlineFilteredParties = useMemo(() => {
+    const q = partySearchQuery.trim().toLowerCase();
+    const list = !q
+      ? parties
+      : parties.filter(
+          (p) =>
+            p.full_name.toLowerCase().includes(q) ||
+            (p.phone_number && p.phone_number.includes(q)) ||
+            (p.address && p.address.toLowerCase().includes(q))
+        );
+    return list.slice(0, 20);
+  }, [parties, partySearchQuery]);
+
+  // F1 Customer Modal list
+  const modalFilteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return parties.slice(0, 30);
+    return parties
+      .filter(
+        (p) =>
+          p.full_name.toLowerCase().includes(q) ||
+          (p.phone_number && p.phone_number.includes(q)) ||
+          (p.address && p.address.toLowerCase().includes(q))
+      )
+      .slice(0, 30);
+  }, [parties, customerSearch]);
+
+  // Reset highlight indexes when lists change
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setItemSearchResults([]);
-      setIsSearchDropdownOpen(false);
-      return;
+    setItemHighlightIdx(0);
+  }, [searchQuery, showItemDropdown]);
+
+  useEffect(() => {
+    setPartyHighlightIdx(0);
+  }, [partySearchQuery, isPartyDropdownOpen]);
+
+  useEffect(() => {
+    setModalCustomerIdx(0);
+  }, [customerSearch, isCustomerModalOpen]);
+
+  useEffect(() => {
+    setHeldBillIdx(0);
+  }, [isHeldBillsModalOpen, heldBills.length]);
+
+  // Auto-scroll highlighted rows into view
+  useEffect(() => {
+    if (showItemDropdown) {
+      itemDropdownRefs.current[itemHighlightIdx]?.scrollIntoView({ block: 'nearest' });
     }
+  }, [itemHighlightIdx, showItemDropdown]);
 
-    const q = searchQuery.toLowerCase().trim();
-    const matched = items.filter(
-      (item) =>
-        item.item_name.toLowerCase().includes(q) ||
-        (item.item_code && item.item_code.toLowerCase().includes(q)) ||
-        (item.item_hsn_sac_code && item.item_hsn_sac_code.includes(q))
-    );
-    setItemSearchResults(matched.slice(0, 10));
-    setIsSearchDropdownOpen(matched.length > 0);
-    setSelectedSearchIndex(0);
-  }, [searchQuery, items]);
-
-  // Barcode / Item submit
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const query = searchQuery.trim();
-    if (!query) return;
-
-    // 1. Direct exact barcode / code match
-    const exactMatch = items.find(
-      (it) =>
-        it.item_code?.toLowerCase() === query.toLowerCase() ||
-        it.item_name.toLowerCase() === query.toLowerCase()
-    );
-
-    if (exactMatch) {
-      addItemByBarcodeOrItem(exactMatch, 1);
-      setSearchQuery('');
-      setIsSearchDropdownOpen(false);
-      if (barcodeInputRef.current) barcodeInputRef.current.focus();
-      return;
+  useEffect(() => {
+    if (isPartyDropdownOpen) {
+      partyDropdownRefs.current[partyHighlightIdx]?.scrollIntoView({ block: 'nearest' });
     }
+  }, [partyHighlightIdx, isPartyDropdownOpen]);
 
-    // 2. If dropdown has items, pick the selected one
-    if (itemSearchResults.length > 0) {
-      const selectedItem = itemSearchResults[selectedSearchIndex] || itemSearchResults[0];
-      addItemByBarcodeOrItem(selectedItem, 1);
-      setSearchQuery('');
-      setIsSearchDropdownOpen(false);
-      if (barcodeInputRef.current) barcodeInputRef.current.focus();
-      return;
+  useEffect(() => {
+    if (isCustomerModalOpen) {
+      modalPartyRowRefs.current[modalCustomerIdx]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [modalCustomerIdx, isCustomerModalOpen]);
+
+  useEffect(() => {
+    if (isHeldBillsModalOpen) {
+      heldBillRowRefs.current[heldBillIdx]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [heldBillIdx, isHeldBillsModalOpen]);
+
+  const handleSelectItemFromSearch = (item: Item) => {
+    addItemByBarcodeOrItem(item, 1);
+    setSearchQuery('');
+    setShowItemDropdown(false);
+    barcodeInputRef.current?.focus();
+  };
+
+  const handleSelectCustomer = (party: Party | null) => {
+    if (party) {
+      setCustomer(party.name_id ?? null, party.full_name, party.phone_number || '');
+    } else {
+      setCustomer(null, 'Walk-in Customer', '');
+    }
+    setPartySearchQuery('');
+    setIsPartyDropdownOpen(false);
+    barcodeInputRef.current?.focus();
+  };
+
+  const triggerCheckout = async (andPrint: boolean) => {
+    if (cartItems.length === 0 || isProcessing) return;
+    const txn = await completePOSCheckout({ openReceipt: andPrint });
+    if (txn) {
+      if (!andPrint) {
+        setLastSavedToast(`POS Bill ${txn.txn_ref_number_char} saved! Ready for next customer.`);
+        setTimeout(() => setLastSavedToast(null), 3500);
+      }
+      setTimeout(() => barcodeInputRef.current?.focus(), 80);
     }
   };
 
-  // Keyboard navigation for search dropdown & zero-mouse shortcuts
+  const handleExitPOS = () => {
+    setCurrentRoute('sales-pos');
+  };
+
+  // Global POS Hotkeys
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if receipt modal is open
-      if (isReceiptModalOpen) return;
-
-      // Ctrl + B: Focus Barcode
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
-        e.preventDefault();
-        barcodeInputRef.current?.focus();
-        barcodeInputRef.current?.select();
-        return;
-      }
-
-      // Ctrl + Enter: Complete Checkout
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        if (cartItems.length > 0 && !isProcessing) {
-          completePOSCheckout();
-        }
-        return;
-      }
-
-      // F1: Customer Modal
       if (e.key === 'F1') {
         e.preventDefault();
         toggleCustomerModal(true);
-        return;
-      }
-
-      // F8: Hold Bill
-      if (e.key === 'F8') {
+      } else if (e.key === 'F2') {
         e.preventDefault();
-        if (cartItems.length > 0) {
-          holdCurrentBill();
+        setShowQuickCatalog((v) => !v);
+      } else if (e.key === 'F3' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b')) {
+        e.preventDefault();
+        barcodeInputRef.current?.focus();
+        barcodeInputRef.current?.select();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        if (cartItems.length > 0 && window.confirm('Clear current POS bill cart?')) {
+          clearCart();
+          barcodeInputRef.current?.focus();
         }
-        return;
-      }
-
-      // F9: Recall Held Bills
-      if (e.key === 'F9') {
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        if (cartItems.length > 0) holdCurrentBill();
+      } else if (e.key === 'F9') {
         e.preventDefault();
         toggleHeldBillsModal(true);
-        return;
-      }
-
-      // F12: Focus Tendered Cash
-      if (e.key === 'F12') {
+      } else if (e.key === 'F12') {
         e.preventDefault();
-        tenderedInputRef.current?.focus();
-        tenderedInputRef.current?.select();
-        return;
-      }
-
-      // Dropdown navigation
-      if (isSearchDropdownOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          setSelectedSearchIndex((prev) =>
-            prev < itemSearchResults.length - 1 ? prev + 1 : 0
-          );
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          setSelectedSearchIndex((prev) =>
-            prev > 0 ? prev - 1 : itemSearchResults.length - 1
-          );
-        } else if (e.key === 'Escape') {
-          setIsSearchDropdownOpen(false);
+        setPaymentMode(1);
+        setTimeout(() => {
+          tenderedInputRef.current?.focus();
+          tenderedInputRef.current?.select();
+        }, 30);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        triggerCheckout(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        triggerCheckout(true);
+      } else if (e.key === 'Escape') {
+        if (showFullPrintModal) {
+          setShowFullPrintModal(false);
+          return;
         }
+        if (isReceiptModalOpen) {
+          closeReceiptModal();
+          barcodeInputRef.current?.focus();
+          return;
+        }
+        if (isHeldBillsModalOpen) {
+          toggleHeldBillsModal(false);
+          barcodeInputRef.current?.focus();
+          return;
+        }
+        if (isCustomerModalOpen) {
+          toggleCustomerModal(false);
+          barcodeInputRef.current?.focus();
+          return;
+        }
+        if (showItemDropdown) {
+          setShowItemDropdown(false);
+          return;
+        }
+        if (isPartyDropdownOpen) {
+          setIsPartyDropdownOpen(false);
+          return;
+        }
+        // Only leave POS if not holding active un-cleared text
+        handleExitPOS();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    isReceiptModalOpen,
-    isSearchDropdownOpen,
-    itemSearchResults,
-    selectedSearchIndex,
     cartItems.length,
     isProcessing,
-    completePOSCheckout,
-    holdCurrentBill,
-    toggleCustomerModal,
-    toggleHeldBillsModal,
+    showFullPrintModal,
+    isReceiptModalOpen,
+    isHeldBillsModalOpen,
+    isCustomerModalOpen,
+    showItemDropdown,
+    isPartyDropdownOpen,
   ]);
 
-  // Denominations for quick cash buttons
-  const cashPresets = [
-    totals.grandTotal,
-    Math.ceil(totals.grandTotal / 50) * 50,
-    Math.ceil(totals.grandTotal / 100) * 100,
-    Math.ceil(totals.grandTotal / 500) * 500,
-  ].filter((v, i, a) => v >= totals.grandTotal && a.indexOf(v) === i);
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!showItemDropdown) setShowItemDropdown(true);
+      if (filteredItems.length > 0) {
+        setItemHighlightIdx((prev) => (prev + 1) % filteredItems.length);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!showItemDropdown) setShowItemDropdown(true);
+      if (filteredItems.length > 0) {
+        setItemHighlightIdx((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
+      }
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = searchQuery.trim().toLowerCase();
+      if (!q && !showItemDropdown) return;
+
+      // Exact barcode/SKU scan match takes highest priority when user typed/scanned a code
+      if (q) {
+        const exactMatch = items.find(
+          (i) =>
+            i.item_is_active === 1 &&
+            ((i.item_code && i.item_code.toLowerCase() === q) || i.item_name.toLowerCase() === q)
+        );
+        if (exactMatch) {
+          handleSelectItemFromSearch(exactMatch);
+          return;
+        }
+      }
+
+      if (filteredItems.length > 0) {
+        const targetItem = filteredItems[itemHighlightIdx] || filteredItems[0];
+        handleSelectItemFromSearch(targetItem);
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      setShowItemDropdown(false);
+    }
+  };
+
+  const handlePartyInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const totalOptions = inlineFilteredParties.length + 1; // index 0 = Walk-in Customer
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isPartyDropdownOpen) setIsPartyDropdownOpen(true);
+      setPartyHighlightIdx((prev) => (prev + 1) % totalOptions);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isPartyDropdownOpen) setIsPartyDropdownOpen(true);
+      setPartyHighlightIdx((prev) => (prev - 1 + totalOptions) % totalOptions);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (partyHighlightIdx === 0) {
+        handleSelectCustomer(null);
+      } else {
+        const chosen = inlineFilteredParties[partyHighlightIdx - 1];
+        if (chosen) handleSelectCustomer(chosen);
+      }
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      setIsPartyDropdownOpen(false);
+      setPartySearchQuery('');
+    }
+  };
+
+  const handleThermalPrint = () => {
+    window.print();
+  };
+
+  const denominationOptions = [100, 200, 500, 1000, 2000];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-background text-foreground select-none">
-      {/* Top Header Strip */}
-      <div className="h-14 border-b border-border bg-card/80 px-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1 bg-primary/10 text-primary rounded-lg border border-primary/20">
-            <Barcode className="w-5 h-5" />
-            <span className="font-bold text-sm tracking-wide">POS Billing Terminal</span>
-          </div>
-
-          {/* Customer Selector Chip */}
+    <div className="fixed inset-0 z-50 bg-background flex flex-col overflow-hidden select-none">
+      {/* Top POS Command Bar */}
+      <header className="h-14 border-b border-border bg-card px-4 flex items-center justify-between gap-3 shrink-0 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
           <button
-            onClick={() => toggleCustomerModal(true)}
-            className="flex items-center gap-2 px-3 py-1 rounded-lg border border-border bg-secondary/50 hover:bg-secondary text-xs font-medium transition-colors"
-            title="Press F1 to switch customer"
-          >
-            <User className="w-3.5 h-3.5 text-muted-foreground" />
-            <span className="text-foreground font-semibold">{customerName}</span>
-            {customerPhone && <span className="text-muted-foreground">({customerPhone})</span>}
-            <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-mono">
-              F1
-            </span>
-          </button>
-        </div>
-
-        {/* Action Shortcuts & Links */}
-        <div className="flex items-center gap-2">
-          {/* Held Bills Badge */}
-          <button
-            onClick={() => toggleHeldBillsModal(true)}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-              heldBills.length > 0
-                ? 'border-amber-500/30 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20'
-                : 'border-border bg-secondary/30 text-muted-foreground hover:bg-secondary'
-            }`}
-            title="Recall Held Bills (F9)"
-          >
-            <PauseCircle className="w-4 h-4" />
-            <span>Held Bills ({heldBills.length})</span>
-            <span className="text-[10px] bg-card px-1.5 py-0.5 rounded font-mono">F9</span>
-          </button>
-
-          {/* Hold Current Bill */}
-          <button
-            onClick={holdCurrentBill}
-            disabled={cartItems.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary text-xs font-medium disabled:opacity-40 transition-colors"
-            title="Hold Current Bill (F8)"
-          >
-            <span>Hold</span>
-            <span className="text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">F8</span>
-          </button>
-
-          {/* Clear Cart */}
-          <button
-            onClick={clearCart}
-            disabled={cartItems.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-destructive/20 bg-destructive/10 text-destructive hover:bg-destructive/20 text-xs font-medium disabled:opacity-40 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Clear Cart</span>
-          </button>
-
-          {/* Back to High-Speed POS Sales Register */}
-          <button
-            onClick={() => setCurrentRoute('sales-pos')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-secondary text-xs font-medium text-foreground transition-colors ml-2"
-            title="Back to High-Speed POS Sales List"
+            onClick={handleExitPOS}
+            title="Back to POS Sales Register (Esc)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-secondary/40 hover:bg-secondary text-foreground text-xs font-semibold transition-colors shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>POS Sales</span>
+            <span>Back</span>
+          </button>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+              HIGH-SPEED POS
+            </span>
+            <span className="hidden lg:inline text-xs font-semibold text-muted-foreground truncate max-w-[200px]">
+              {activeCompany?.name || 'Counter Billing'}
+            </span>
+          </div>
+        </div>
+
+        {/* Inline Keyboard-Navigable Customer Selector */}
+        <div className="relative flex items-center gap-1.5 w-full max-w-sm">
+          <div className="relative flex-1">
+            <User className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={partyInputRef}
+              type="text"
+              value={isPartyDropdownOpen ? partySearchQuery : customerName}
+              onFocus={() => {
+                setIsPartyDropdownOpen(true);
+                setPartySearchQuery('');
+              }}
+              onChange={(e) => {
+                setPartySearchQuery(e.target.value);
+                if (!isPartyDropdownOpen) setIsPartyDropdownOpen(true);
+              }}
+              onKeyDown={handlePartyInputKeyDown}
+              placeholder="Search customer or Walk-in..."
+              className="w-full h-9 pl-8 pr-20 bg-secondary/40 border border-border rounded-lg text-xs font-semibold text-foreground outline-none focus:border-primary transition-colors"
+            />
+            {selectedCustomerId && (
+              <button
+                type="button"
+                onClick={() => handleSelectCustomer(null)}
+                title="Reset to Walk-in Customer"
+                className="absolute right-8 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => toggleCustomerModal(true)}
+              title="Open Customer Directory (F1)"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono bg-background border border-border px-1.5 py-0.5 rounded text-muted-foreground hover:text-foreground"
+            >
+              F1
+            </button>
+
+            {isPartyDropdownOpen && (
+              <div className="absolute left-0 right-0 top-10 z-50 bg-card border border-border rounded-xl shadow-2xl max-h-64 overflow-y-auto py-1">
+                <button
+                  ref={(el) => {
+                    partyDropdownRefs.current[0] = el;
+                  }}
+                  type="button"
+                  onMouseEnter={() => setPartyHighlightIdx(0)}
+                  onClick={() => handleSelectCustomer(null)}
+                  className={cn(
+                    'w-full px-3 py-2 text-left text-xs flex items-center justify-between transition-colors',
+                    partyHighlightIdx === 0 ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary/60 text-foreground'
+                  )}
+                >
+                  <span className="font-semibold">Walk-in Customer</span>
+                  <span className="text-[10px] opacity-80">Counter Cash</span>
+                </button>
+                {inlineFilteredParties.map((p, idx) => {
+                  const active = partyHighlightIdx === idx + 1;
+                  return (
+                    <button
+                      key={p.name_id}
+                      ref={(el) => {
+                        partyDropdownRefs.current[idx + 1] = el;
+                      }}
+                      type="button"
+                      onMouseEnter={() => setPartyHighlightIdx(idx + 1)}
+                      onClick={() => handleSelectCustomer(p)}
+                      className={cn(
+                        'w-full px-3 py-2 text-left text-xs flex items-center justify-between border-t border-border/30 transition-colors',
+                        active ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary/60 text-foreground'
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{p.full_name}</div>
+                        <div className="text-[10px] opacity-80 truncate">
+                          {p.phone_number || 'No phone'}
+                          {p.address ? ` • ${p.address}` : ''}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono font-semibold ml-2 shrink-0">
+                        ₹{Math.abs(p.amount || 0).toFixed(0)}
+                      </span>
+                    </button>
+                  );
+                })}
+                {inlineFilteredParties.length === 0 && (
+                  <div className="px-3 py-3 text-center text-xs text-muted-foreground">No matching parties</div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAwaitingNewParty(true);
+              openPartyCreateModal();
+            }}
+            title="Create New Customer Party"
+            className="h-9 px-2.5 rounded-lg border border-border bg-secondary/40 hover:bg-secondary text-foreground text-xs font-semibold flex items-center gap-1 shrink-0"
+          >
+            <UserPlus className="w-3.5 h-3.5 text-primary" />
           </button>
         </div>
-      </div>
 
-      {/* Main Grid: Left Cart + Right Summary */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left: Search Bar + Cart Table */}
-        <div className="flex-1 flex flex-col border-r border-border overflow-hidden">
-          {/* Continuous Barcode & Search Input */}
-          <div className="p-3 border-b border-border bg-card/40 relative">
-            <form onSubmit={handleBarcodeSubmit} className="relative flex items-center">
-              <div className="absolute left-3.5 text-primary flex items-center gap-1 pointer-events-none">
-                <Barcode className="w-5 h-5" />
-              </div>
+        {/* Right Header Utilities */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowQuickCatalog((v) => !v)}
+            className={cn(
+              'px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors',
+              showQuickCatalog
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+            )}
+            title="Toggle Quick Item Catalog Grid (F2)"
+          >
+            <Grid className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Catalog</span>
+            <kbd className="text-[10px] opacity-75">F2</kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={holdCurrentBill}
+            disabled={cartItems.length === 0}
+            className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 disabled:opacity-40 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            title="Hold Current Bill (F8)"
+          >
+            <Pause className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Hold</span>
+            <kbd className="text-[10px] opacity-75">F8</kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleHeldBillsModal(true)}
+            className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/40 hover:bg-secondary text-foreground text-xs font-semibold flex items-center gap-1.5 transition-colors relative"
+            title="Recall Held Bills (F9)"
+          >
+            <History className="w-3.5 h-3.5 text-primary" />
+            <span className="hidden sm:inline">Held</span>
+            {heldBills.length > 0 && (
+              <span className="bg-primary text-primary-foreground text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                {heldBills.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (cartItems.length === 0 || window.confirm('Clear current POS bill cart?')) {
+                clearCart();
+                barcodeInputRef.current?.focus();
+              }
+            }}
+            disabled={cartItems.length === 0}
+            className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/40 hover:bg-destructive/10 hover:text-destructive disabled:opacity-40 text-xs font-semibold flex items-center gap-1 transition-colors"
+            title="Clear Cart (F4)"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExitPOS}
+            title="Close POS Billing (Esc)"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Terminal Workspace */}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        {/* Left/Center: Barcode Scanner, Cart Table, & Quick-Pick Item Grid */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden p-3 sm:p-4 gap-3 bg-muted/20">
+          {/* Barcode & Item Search Input */}
+          <div className="relative z-30">
+            <div className="flex items-center bg-card border-2 border-border focus-within:border-primary rounded-xl px-3.5 py-2 shadow-sm transition-colors">
+              <Barcode className="w-5 h-5 text-primary mr-2.5 shrink-0" />
               <input
                 ref={barcodeInputRef}
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Scan barcode / enter SKU & press Enter (or search item by name) [Ctrl+B]"
-                className="w-full pl-11 pr-24 py-2.5 text-sm font-medium bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowItemDropdown(true);
+                }}
+                onFocus={() => setShowItemDropdown(true)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Scan Barcode / Type Item Name, SKU or HSN — ↑↓ to navigate, Enter to add..."
+                className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
-              <div className="absolute right-3 flex items-center gap-2">
-                <span className="text-[11px] font-mono bg-secondary px-2 py-0.5 rounded text-muted-foreground">
-                  ↵ Enter
-                </span>
-              </div>
-            </form>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    barcodeInputRef.current?.focus();
+                  }}
+                  className="p-1 text-muted-foreground hover:text-foreground mr-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <kbd className="text-[11px] bg-secondary border border-border px-2 py-0.5 rounded font-mono text-muted-foreground shrink-0">
+                Ctrl+B
+              </kbd>
+            </div>
 
-            {/* Instant Search Results Dropdown */}
-            {isSearchDropdownOpen && itemSearchResults.length > 0 && (
-              <div className="absolute left-3 right-3 top-full mt-1 bg-card border border-border rounded-xl shadow-2xl z-30 max-h-72 overflow-y-auto">
-                <div className="p-1.5 space-y-0.5">
-                  {itemSearchResults.map((item, idx) => {
-                    const isSelected = idx === selectedSearchIndex;
+            {/* Live Item Search Dropdown with Keyboard Arrow Highlight */}
+            {showItemDropdown && (searchQuery.trim().length > 0 || filteredItems.length > 0) && (
+              <div className="absolute left-0 right-0 mt-1.5 bg-card border border-border rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-border/40">
+                {filteredItems.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                    No active items match "{searchQuery}".
+                  </div>
+                ) : (
+                  filteredItems.map((item, idx) => {
+                    const isHighlighted = idx === itemHighlightIdx;
                     return (
-                      <div
+                      <button
                         key={item.item_id || item.id}
-                        onClick={() => {
-                          addItemByBarcodeOrItem(item, 1);
-                          setSearchQuery('');
-                          setIsSearchDropdownOpen(false);
-                          barcodeInputRef.current?.focus();
+                        ref={(el) => {
+                          itemDropdownRefs.current[idx] = el;
                         }}
-                        onMouseEnter={() => setSelectedSearchIndex(idx)}
-                        className={`flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer text-xs transition-colors ${
-                          isSelected
-                            ? 'bg-primary text-primary-foreground font-medium'
-                            : 'hover:bg-secondary text-foreground'
-                        }`}
+                        type="button"
+                        onMouseEnter={() => setItemHighlightIdx(idx)}
+                        onClick={() => handleSelectItemFromSearch(item)}
+                        className={cn(
+                          'w-full px-4 py-2.5 flex items-center justify-between text-left transition-colors',
+                          isHighlighted ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary/60 text-foreground'
+                        )}
                       >
-                        <div className="flex flex-col">
-                          <span className="font-semibold text-sm">{item.item_name}</span>
-                          <span
-                            className={
-                              isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                            }
-                          >
-                            Code: {item.item_code || '-'} &bull; HSN:{' '}
-                            {item.item_hsn_sac_code || '-'} &bull; Stock: {item.item_stock_quantity ?? 0}{' '}
-                            {item.base_unit_name || 'PCS'}
-                          </span>
+                        <div className="min-w-0 pr-3">
+                          <div className="font-semibold text-sm truncate">{item.item_name}</div>
+                          <div className="text-[11px] opacity-80 flex items-center gap-2 mt-0.5">
+                            {item.item_code && <span className="font-mono">SKU: {item.item_code}</span>}
+                            {item.item_hsn_sac_code && <span className="font-mono">HSN: {item.item_hsn_sac_code}</span>}
+                            <span>Stock: {item.item_stock_quantity} {item.base_unit_short_name || ''}</span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="font-bold text-sm">
+                        <div className="text-right shrink-0">
+                          <div className="font-mono font-bold text-sm">
                             ₹{(item.item_sale_unit_price || 0).toFixed(2)}
-                          </span>
-                          <span
-                            className={`block text-[10px] ${
-                              isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                            }`}
-                          >
-                            Tax: {item.tax_rate ?? 0}% (
-                            {item.item_tax_type === 2 ? 'Incl' : 'Excl'})
-                          </span>
+                          </div>
+                          {item.item_mrp > (item.item_sale_unit_price || 0) && (
+                            <div className="text-[10px] line-through opacity-75 font-mono">
+                              MRP ₹{item.item_mrp.toFixed(0)}
+                            </div>
+                          )}
                         </div>
-                      </div>
+                      </button>
                     );
-                  })}
-                </div>
+                  })
+                )}
               </div>
             )}
           </div>
 
-          {/* Cart Items Table */}
-          <div className="flex-1 overflow-y-auto">
-            {cartItems.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
-                <div className="w-16 h-16 rounded-2xl bg-secondary/60 flex items-center justify-center mb-3 text-muted-foreground/60">
-                  <ShoppingBag className="w-8 h-8" />
+          {/* Cart + Visual Catalog Split */}
+          <div className="flex-1 flex flex-col xl:flex-row gap-3 min-h-0 overflow-hidden">
+            {/* Active Cart Table */}
+            <div className="flex-1 bg-card border border-border rounded-xl flex flex-col overflow-hidden shadow-sm min-h-[240px]">
+              <div className="px-4 py-2 bg-secondary/40 border-b border-border flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                <div className="flex items-center gap-2 text-foreground">
+                  <ShoppingCart className="w-4 h-4 text-primary" />
+                  <span>Active Cart ({totals.itemCount} items, {totals.totalUnits} qty)</span>
                 </div>
-                <h3 className="font-semibold text-foreground text-sm">Cart is currently empty</h3>
-                <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                  Scan a barcode with your handheld scanner, type SKU/Item Name in the search bar,
-                  or press <kbd className="px-1.5 py-0.5 bg-muted rounded font-mono">Ctrl+B</kbd>.
-                </p>
+                <span className="text-[11px] hidden sm:inline">Press Enter in Qty/Rate to jump back to Scanner</span>
               </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-secondary/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0 border-b border-border z-10">
-                  <tr>
-                    <th className="py-2.5 px-3 w-10 text-center">#</th>
-                    <th className="py-2.5 px-3">Item Description</th>
-                    <th className="py-2.5 px-3 w-28 text-center">Qty</th>
-                    <th className="py-2.5 px-3 w-24 text-right">Price (₹)</th>
-                    <th className="py-2.5 px-3 w-20 text-center">Disc %</th>
-                    <th className="py-2.5 px-3 w-20 text-center">GST %</th>
-                    <th className="py-2.5 px-3 w-28 text-right">Total (₹)</th>
-                    <th className="py-2.5 px-2 w-10 text-center"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60 text-xs font-medium">
-                  {cartItems.map((item, index) => (
-                    <tr key={item.id} className="hover:bg-secondary/20 transition-colors">
-                      <td className="py-2.5 px-3 text-center text-muted-foreground">
-                        {index + 1}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-semibold text-foreground">{item.item_name}</div>
-                        <div className="text-[10px] text-muted-foreground font-mono">
-                          {item.item_code ? `Code: ${item.item_code} • ` : ''}
-                          {item.hsn_sac_code ? `HSN: ${item.hsn_sac_code} • ` : ''}
-                          {item.unit_name || 'PCS'}
-                        </div>
-                      </td>
-                      {/* Quantity Controller */}
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => updateItemQty(index, item.quantity - 1)}
-                            disabled={item.quantity <= 1}
-                            className="p-1 rounded bg-secondary hover:bg-secondary/80 disabled:opacity-30"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="any"
-                            value={item.quantity}
-                            onChange={(e) => updateItemQty(index, parseFloat(e.target.value) || 0)}
-                            className="w-14 text-center py-1 bg-background border border-border rounded font-bold text-xs"
-                          />
-                          <button
-                            onClick={() => updateItemQty(index, item.quantity + 1)}
-                            className="p-1 rounded bg-secondary hover:bg-secondary/80"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </td>
-                      {/* Price input */}
-                      <td className="py-2.5 px-3 text-right">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={item.priceperunit}
-                          onChange={(e) => updateItemPrice(index, parseFloat(e.target.value) || 0)}
-                          className="w-20 text-right py-1 px-1.5 bg-background border border-border rounded text-xs"
-                        />
-                      </td>
-                      {/* Discount input */}
-                      <td className="py-2.5 px-3 text-center">
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.5"
-                          value={item.discount_percent}
-                          onChange={(e) =>
-                            updateItemDiscount(index, parseFloat(e.target.value) || 0)
-                          }
-                          className="w-14 text-center py-1 bg-background border border-border rounded text-xs"
-                        />
-                      </td>
-                      {/* GST Badge */}
-                      <td className="py-2.5 px-3 text-center">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary">
-                          {item.tax_rate}% {item.lineitem_tax_type === 2 ? '(Incl)' : ''}
-                        </span>
-                      </td>
-                      {/* Total */}
-                      <td className="py-2.5 px-3 text-right font-bold text-sm text-foreground">
-                        ₹{item.lineTotal.toFixed(2)}
-                      </td>
-                      {/* Delete */}
-                      <td className="py-2.5 px-2 text-center">
-                        <button
-                          onClick={() => removeItem(index)}
-                          className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                          title="Remove item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
+
+              <div className="flex-1 overflow-y-auto overflow-x-auto">
+                {cartItems.length === 0 ? (
+                  <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-muted-foreground p-6 text-center">
+                    <div className="p-3.5 rounded-2xl bg-secondary/50 mb-3">
+                      <Barcode className="w-9 h-9 opacity-60" />
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">Ready for Counter Checkout</p>
+                    <p className="text-xs mt-1 max-w-xs">
+                      Scan a barcode, search with arrow keys above, or tap items from the Quick Catalog.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 bg-card border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground font-semibold z-10">
+                      <tr>
+                        <th className="py-2.5 pl-3 pr-2 w-8">#</th>
+                        <th className="py-2.5 px-2">Item & Unit</th>
+                        <th className="py-2.5 px-2 text-center w-32">Qty</th>
+                        <th className="py-2.5 px-2 text-right w-24">Rate (₹)</th>
+                        <th className="py-2.5 px-2 text-right w-20">Disc %</th>
+                        <th className="py-2.5 px-2 text-right w-20">Tax</th>
+                        <th className="py-2.5 px-3 text-right w-28">Total</th>
+                        <th className="py-2.5 pr-3 w-8"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50 text-xs">
+                      {cartItems.map((ci, idx) => (
+                        <tr key={ci.id} className="hover:bg-secondary/20 transition-colors">
+                          <td className="py-2 pl-3 pr-2 text-muted-foreground font-mono">{idx + 1}</td>
+                          <td className="py-2 px-2">
+                            <div className="font-semibold text-foreground leading-snug">{ci.item_name}</div>
+                            <div className="text-[10px] text-muted-foreground flex items-center gap-2 mt-0.5">
+                              {ci.item_code && <span className="font-mono">[{ci.item_code}]</span>}
+                              <span>{ci.unit_name || 'PCS'}</span>
+                              <span>GST {ci.tax_rate}%</span>
+                            </div>
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  ci.quantity > 1 ? updateItemQty(idx, ci.quantity - 1) : removeItem(idx)
+                                }
+                                className="w-6 h-6 rounded border border-border bg-secondary/40 hover:bg-secondary flex items-center justify-center text-foreground"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="any"
+                                value={ci.quantity}
+                                onChange={(e) => updateItemQty(idx, parseFloat(e.target.value) || 0.01)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') barcodeInputRef.current?.focus();
+                                }}
+                                className="w-12 h-6 text-center bg-background border border-border rounded text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateItemQty(idx, ci.quantity + 1)}
+                                className="w-6 h-6 rounded border border-border bg-secondary/40 hover:bg-secondary flex items-center justify-center text-foreground"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-2 px-2 text-right">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={ci.priceperunit}
+                              onChange={(e) => updateItemPrice(idx, parseFloat(e.target.value) || 0)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') barcodeInputRef.current?.focus();
+                              }}
+                              className="w-20 h-7 text-right px-1.5 bg-background border border-border rounded text-xs font-mono text-foreground outline-none focus:border-primary"
+                            />
+                          </td>
+                          <td className="py-2 px-2 text-right">
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="any"
+                              value={ci.discount_percent}
+                              onChange={(e) => updateItemDiscount(idx, parseFloat(e.target.value) || 0)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') barcodeInputRef.current?.focus();
+                              }}
+                              className="w-14 h-7 text-right px-1.5 bg-background border border-border rounded text-xs font-mono text-foreground outline-none focus:border-primary"
+                            />
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono text-[11px] text-muted-foreground">
+                            ₹{ci.taxAmount.toFixed(2)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-foreground">
+                            ₹{ci.lineTotal.toFixed(2)}
+                          </td>
+                          <td className="py-2 pr-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => removeItem(idx)}
+                              className="p-1 text-muted-foreground hover:text-destructive transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            {/* Visual Quick-Pick Catalog Drawer */}
+            {showQuickCatalog && (
+              <div className="xl:w-[320px] 2xl:w-[360px] h-56 xl:h-auto bg-card border border-border rounded-xl flex flex-col overflow-hidden shadow-sm shrink-0">
+                <div className="px-3 py-2 bg-secondary/40 border-b border-border flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <Layers className="w-3.5 h-3.5 text-primary" />
+                    <span>Quick Add Catalog</span>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground">{catalogItems.length} items</span>
+                </div>
+
+                {/* Category Filter Pills */}
+                <div className="px-2.5 py-2 border-b border-border/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategoryId('all')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors',
+                      selectedCategoryId === 'all'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    All
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.category_id}
+                      type="button"
+                      onClick={() => setSelectedCategoryId(cat.category_id)}
+                      className={cn(
+                        'px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors',
+                        selectedCategoryId === cat.category_id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-secondary/60 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {cat.category_name}
+                    </button>
                   ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+                </div>
 
-          {/* Quick Footer Summary Bar */}
-          <div className="h-10 border-t border-border bg-card/60 px-4 flex items-center justify-between text-xs text-muted-foreground shrink-0 font-medium">
-            <div className="flex items-center gap-4">
-              <span>
-                Total Lines: <strong className="text-foreground">{totals.itemCount}</strong>
-              </span>
-              <span>
-                Total Units: <strong className="text-foreground">{totals.totalUnits}</strong>
-              </span>
-            </div>
-            <div>
-              <span>Taxable Subtotal: </span>
-              <strong className="text-foreground font-mono">₹{totals.subtotalTaxable.toFixed(2)}</strong>
-            </div>
+                {/* 1-Tap Item Tiles */}
+                <div className="flex-1 overflow-y-auto p-2 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-2 gap-2 content-start">
+                  {catalogItems.map((it) => (
+                    <button
+                      key={it.item_id || it.id}
+                      type="button"
+                      onClick={() => {
+                        addItemByBarcodeOrItem(it, 1);
+                        barcodeInputRef.current?.focus();
+                      }}
+                      className="text-left p-2.5 rounded-lg border border-border/80 bg-background hover:border-primary hover:bg-primary/5 transition-all flex flex-col justify-between gap-1.5"
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-foreground line-clamp-2 leading-tight">
+                          {it.item_name}
+                        </div>
+                        {it.item_code && (
+                          <div className="text-[10px] font-mono text-muted-foreground truncate mt-0.5">
+                            {it.item_code}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-end justify-between gap-1 pt-1 border-t border-border/40">
+                        <div>
+                          <div className="text-xs font-mono font-bold text-primary">
+                            ₹{(it.item_sale_unit_price || 0).toFixed(0)}
+                          </div>
+                          {it.item_mrp > (it.item_sale_unit_price || 0) && (
+                            <div className="text-[9px] font-mono line-through text-muted-foreground">
+                              ₹{it.item_mrp.toFixed(0)}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={cn(
+                            'text-[10px] font-mono px-1.5 py-0.5 rounded',
+                            it.item_stock_quantity > 0
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-rose-500/10 text-rose-500'
+                          )}
+                        >
+                          {it.item_stock_quantity}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                  {catalogItems.length === 0 && (
+                    <div className="col-span-full py-8 text-center text-xs text-muted-foreground">
+                      No active items in this category.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Right: Checkout & Settlement Panel */}
-        <div className="w-96 flex flex-col bg-card/50 overflow-y-auto border-l border-border select-none">
-          {/* Grand Total Display */}
-          <div className="p-5 border-b border-border bg-gradient-to-b from-primary/10 to-transparent">
-            <span className="text-xs font-semibold text-primary uppercase tracking-wider block">
-              Total Payable
-            </span>
-            <div className="text-4xl font-extrabold text-foreground tracking-tight mt-1">
-              ₹{totals.grandTotal.toLocaleString('en-IN')}
+        {/* Right: Counter Settlement & Checkout Dock */}
+        <aside className="w-full lg:w-[370px] xl:w-[400px] border-t lg:border-t-0 lg:border-l border-border bg-card flex flex-col shrink-0">
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* Financial Totals Card */}
+            <div className="rounded-xl bg-secondary/40 border border-border p-3.5 space-y-2">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Subtotal (Taxable)</span>
+                <span className="font-mono font-semibold text-foreground">
+                  ₹{totals.subtotalTaxable.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>CGST + SGST (GST)</span>
+                <span className="font-mono text-foreground">
+                  ₹{totals.totalCgst.toFixed(2)} + ₹{totals.totalSgst.toFixed(2)}
+                </span>
+              </div>
+              {totals.billDiscount > 0 && (
+                <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400">
+                  <span>Bill Discount</span>
+                  <span className="font-mono font-semibold">-₹{totals.billDiscount.toFixed(2)}</span>
+                </div>
+              )}
+              {totals.roundOffAmount !== 0 && (
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>Round Off</span>
+                  <span className="font-mono">
+                    {totals.roundOffAmount > 0 ? '+' : ''}
+                    {totals.roundOffAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
+              <div className="pt-2.5 border-t border-border flex items-baseline justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Net Payable
+                </span>
+                <span className="text-3xl font-extrabold font-mono text-foreground tracking-tight">
+                  ₹{totals.grandTotal.toLocaleString('en-IN')}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
-              <span>Tax Breakdown: ₹{totals.totalTax.toFixed(2)}</span>
-              <span>Auto Round-Off Applied</span>
-            </div>
-          </div>
 
-          {/* Payment Method Selector */}
-          <div className="p-4 border-b border-border space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Payment Mode
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMode(1)}
-                className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  paymentModeId === 1
-                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
-                    : 'border-border bg-background hover:bg-secondary text-muted-foreground'
-                }`}
-              >
-                <Banknote className="w-5 h-5 mb-1" />
-                <span>Cash</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMode(4)}
-                className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  paymentModeId === 4
-                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
-                    : 'border-border bg-background hover:bg-secondary text-muted-foreground'
-                }`}
-              >
-                <QrCode className="w-5 h-5 mb-1" />
-                <span>UPI / QR</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMode(5)}
-                className={`flex flex-col items-center justify-center p-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  paymentModeId === 5
-                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
-                    : 'border-border bg-background hover:bg-secondary text-muted-foreground'
-                }`}
-              >
-                <CreditCard className="w-5 h-5 mb-1" />
-                <span>Card</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Tendered Cash & Change Calculation (Cash Mode) */}
-          {paymentModeId === 1 && (
-            <div className="p-4 border-b border-border space-y-3">
+            {/* Bill-level Discount Control */}
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                  Cash Tendered (F12)
+                <label className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground flex items-center gap-1">
+                  <Percent className="w-3 h-3" />
+                  Bill Discount
                 </label>
-                <span className="text-[10px] font-mono text-muted-foreground">Shortcut: F12</span>
+                <div className="inline-flex rounded-md border border-border overflow-hidden text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountMode('pct');
+                      setBillDiscount(billDiscountPercent, 0);
+                    }}
+                    className={cn(
+                      'px-2 py-0.5',
+                      discountMode === 'pct' ? 'bg-primary text-primary-foreground' : 'bg-secondary/50 text-muted-foreground'
+                    )}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountMode('amt');
+                      setBillDiscount(0, billDiscountAmount);
+                    }}
+                    className={cn(
+                      'px-2 py-0.5',
+                      discountMode === 'amt' ? 'bg-primary text-primary-foreground' : 'bg-secondary/50 text-muted-foreground'
+                    )}
+                  >
+                    ₹
+                  </button>
+                </div>
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={discountMode === 'pct' ? billDiscountPercent || '' : billDiscountAmount || ''}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value) || 0;
+                  if (discountMode === 'pct') setBillDiscount(v, 0);
+                  else setBillDiscount(0, v);
+                }}
+                placeholder={discountMode === 'pct' ? 'Discount % (e.g. 5)' : 'Flat Discount ₹'}
+                className="w-full h-9 px-3 bg-background border border-border rounded-lg text-xs font-mono text-foreground outline-none focus:border-primary"
+              />
+            </div>
+
+            {/* Payment Mode Tiles */}
+            <div className="space-y-2">
+              <label className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground">
+                Payment Mode
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 1, label: 'Cash', icon: Banknote },
+                  { id: 4, label: 'UPI / QR', icon: Smartphone },
+                  { id: 5, label: 'Card', icon: CreditCard },
+                ].map((mode) => {
+                  const Icon = mode.icon;
+                  const active = paymentModeId === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setPaymentMode(mode.id)}
+                      className={cn(
+                        'py-2.5 px-2 rounded-xl border flex flex-col items-center gap-1 text-xs font-bold transition-all',
+                        active
+                          ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground hover:bg-secondary/40'
+                      )}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{mode.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="relative">
-                <span className="absolute left-3 top-2.5 text-muted-foreground font-bold">₹</span>
+              {/* Optional Credit / Partial Payment when customer selected */}
+              {selectedCustomerId && (
+                <div className="p-2.5 rounded-xl border border-border bg-secondary/20 space-y-2">
+                  <label className="flex items-center justify-between text-xs font-semibold cursor-pointer">
+                    <span className="text-foreground">Allow Credit / Partial Payment</span>
+                    <input
+                      type="checkbox"
+                      checked={isCreditSale}
+                      onChange={(e) => setIsCreditSale(e.target.checked)}
+                      className="rounded border-border text-primary"
+                    />
+                  </label>
+                  {isCreditSale && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex-1">
+                        <span className="text-[10px] text-muted-foreground block">Paid Now (₹)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={totals.grandTotal}
+                          value={customPaidAmount ?? 0}
+                          onChange={(e) => setCustomPaidAmount(parseFloat(e.target.value) || 0)}
+                          className="w-full h-8 px-2 bg-background border border-border rounded text-xs font-mono font-bold text-foreground outline-none focus:border-primary"
+                        />
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-muted-foreground block">Balance Due</span>
+                        <span className="text-sm font-mono font-bold text-rose-500">
+                          ₹{totals.balanceDue.toFixed(0)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Cash Tendered & Change Return Calculator */}
+            {paymentModeId === 1 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground">
+                    Cash Tendered <kbd className="ml-1 text-[10px] bg-secondary px-1 rounded">F12</kbd>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setTenderedCash(totals.amountReceived)}
+                    className="text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    Exact (₹{totals.amountReceived})
+                  </button>
+                </div>
                 <input
                   ref={tenderedInputRef}
                   type="number"
                   min="0"
-                  step="1"
                   value={tenderedCash || ''}
                   onChange={(e) => setTenderedCash(parseFloat(e.target.value) || 0)}
-                  placeholder={totals.grandTotal.toString()}
-                  className="w-full pl-8 pr-3 py-2 text-base font-bold bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary"
+                  placeholder="Enter cash received..."
+                  className="w-full h-10 px-3 bg-background border border-border focus:border-primary rounded-lg text-base font-mono font-bold text-foreground outline-none"
                 />
+                <div className="flex flex-wrap gap-1.5">
+                  {denominationOptions.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setTenderedCash(tenderedCash + amt)}
+                      className="px-2 py-1 rounded-md border border-border bg-secondary/40 hover:bg-secondary text-[11px] font-mono font-semibold text-foreground"
+                    >
+                      +₹{amt}
+                    </button>
+                  ))}
+                  {tenderedCash > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTenderedCash(0)}
+                      className="px-2 py-1 rounded-md border border-border text-[11px] text-muted-foreground hover:text-foreground ml-auto"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                {tenderedCash > 0 && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      Change Return
+                    </span>
+                    <span className="text-lg font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
+                      ₹{totals.changeDue.toFixed(2)}
+                    </span>
+                  </div>
+                )}
               </div>
+            )}
 
-              {/* Quick Preset Chips */}
-              <div className="flex flex-wrap gap-1.5">
-                {cashPresets.map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setTenderedCash(amt)}
-                    className="px-2.5 py-1 text-xs font-medium rounded-lg bg-secondary hover:bg-secondary/80 border border-border transition-colors"
-                  >
-                    ₹{amt}
-                  </button>
-                ))}
-              </div>
-
-              {/* Change Due Display */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-between ${
-                  totals.changeDue > 0
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
-                    : 'border-border bg-secondary/30 text-muted-foreground'
-                }`}
-              >
-                <span className="text-xs font-semibold">Change to Return:</span>
-                <span className="text-base font-bold font-mono">₹{totals.changeDue.toFixed(2)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Checkout Error Alert */}
-          {error && (
-            <div className="p-4 m-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Final Complete POS Checkout Button */}
-          <div className="p-4 mt-auto space-y-2">
-            <button
-              type="button"
-              onClick={completePOSCheckout}
-              disabled={cartItems.length === 0 || isProcessing}
-              className="w-full py-3.5 px-4 rounded-xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:bg-primary/90 active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              <Receipt className="w-4 h-4" />
-              <span>{isProcessing ? 'Processing Bill...' : 'Complete & Print (Ctrl+Enter)'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* MODAL 1: Customer Selection & Quick Add (F1) */}
-      {isCustomerModalOpen && (
-        <div
-          onClick={() => toggleCustomerModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[85vh]"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2">
-                <User className="w-5 h-5 text-primary" />
-                <h3 className="font-bold text-base text-foreground">Select Customer</h3>
-              </div>
-              <button
-                onClick={() => toggleCustomerModal(false)}
-                className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Quick Walk-in default */}
-            <div className="pt-4 pb-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomer(null, 'Walk-in Customer', '');
-                  toggleCustomerModal(false);
-                }}
-                className="w-full py-2.5 px-3 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary font-bold text-xs flex items-center justify-between transition-colors"
-              >
-                <span>Walk-in Customer (Default)</span>
-                <Check className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Quick Manual Customer Name & Phone */}
-            <div className="py-2 border-t border-border">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase">
-                Quick One-Time Customer
-              </span>
-              <div className="grid grid-cols-2 gap-2 mt-1.5">
-                <input
-                  type="text"
-                  placeholder="Customer Name"
-                  value={quickCustName}
-                  onChange={(e) => setQuickCustName(e.target.value)}
-                  className="px-3 py-1.5 text-xs bg-background border border-border rounded-lg"
-                />
-                <input
-                  type="text"
-                  placeholder="Mobile Number"
-                  value={quickCustPhone}
-                  onChange={(e) => setQuickCustPhone(e.target.value)}
-                  className="px-3 py-1.5 text-xs bg-background border border-border rounded-lg"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={!quickCustName.trim()}
-                onClick={() => {
-                  if (quickCustName.trim()) {
-                    setCustomer(null, quickCustName.trim(), quickCustPhone.trim());
-                    setQuickCustName('');
-                    setQuickCustPhone('');
-                    toggleCustomerModal(false);
-                  }
-                }}
-                className="w-full mt-2 py-1.5 text-xs bg-secondary hover:bg-secondary/80 font-semibold rounded-lg disabled:opacity-40 transition-colors"
-              >
-                Use Entered Customer
-              </button>
-            </div>
-
-            {/* Existing Parties List */}
-            <div className="pt-2 border-t border-border flex-1 flex flex-col min-h-0">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase mb-1.5">
-                Or Select from Master Parties
-              </span>
+            {/* Bill Remarks */}
+            <div className="space-y-1">
+              <label className="text-[11px] uppercase tracking-wider font-bold text-muted-foreground">
+                Counter Note / Reference
+              </label>
               <input
                 type="text"
-                placeholder="Search party by name or phone..."
-                value={partySearch}
-                onChange={(e) => setPartySearch(e.target.value)}
-                className="px-3 py-1.5 text-xs bg-background border border-border rounded-lg mb-2"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Optional note on bill..."
+                className="w-full h-9 px-3 bg-background border border-border rounded-lg text-xs text-foreground outline-none focus:border-primary"
               />
-              <div className="flex-1 overflow-y-auto space-y-1">
-                {parties
-                  .filter(
-                    (p) =>
-                      p.full_name.toLowerCase().includes(partySearch.toLowerCase()) ||
-                      (p.phone_number && p.phone_number.includes(partySearch))
-                  )
-                  .map((p) => (
-                    <div
-                      key={p.name_id}
-                      onClick={() => {
-                        setCustomer(p.name_id ?? null, p.full_name, p.phone_number || '');
-                        toggleCustomerModal(false);
-                      }}
-                      className="p-2 rounded-lg hover:bg-secondary cursor-pointer flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <div className="font-semibold text-foreground">{p.full_name}</div>
-                        <div className="text-[10px] text-muted-foreground">{p.phone_number || 'No phone'}</div>
-                      </div>
-                      <div className="text-right">
-                        <span className={`text-[11px] font-semibold ${p.amount >= 0 ? 'text-emerald-500' : 'text-amber-500'}`}>
-                          {p.amount >= 0 ? `+₹${p.amount}` : `-₹${Math.abs(p.amount)}`}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-              </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* MODAL 2: Held Bills Queue (F9) */}
-      {isHeldBillsModalOpen && (
-        <div
-          onClick={() => toggleHeldBillsModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in duration-150"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-lg p-5 flex flex-col max-h-[80vh]"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2">
-                <PauseCircle className="w-5 h-5 text-amber-500" />
-                <h3 className="font-bold text-base text-foreground">Held Bills Queue</h3>
+          {/* Sticky Bottom Action Bar */}
+          <div className="p-4 border-t border-border bg-card space-y-2.5 shrink-0">
+            {error && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs font-medium">
+                {error}
               </div>
+            )}
+            {lastSavedToast && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{lastSavedToast}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
               <button
-                onClick={() => toggleHeldBillsModal(false)}
-                className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"
+                type="button"
+                onClick={() => triggerCheckout(false)}
+                disabled={cartItems.length === 0 || isProcessing}
+                className="py-3 px-3 rounded-xl border border-border bg-secondary hover:bg-secondary/80 disabled:opacity-40 text-foreground text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
               >
-                <X className="w-4 h-4" />
+                <Save className="w-4 h-4" />
+                <span>Save Bill</span>
+                <kbd className="hidden sm:inline text-[10px] opacity-70 font-mono">Ctrl+S</kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerCheckout(true)}
+                disabled={cartItems.length === 0 || isProcessing}
+                className="py-3 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md transition-all"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{isProcessing ? 'Saving...' : 'Complete & Print'}</span>
               </button>
             </div>
+          </div>
+        </aside>
+      </div>
 
-            <div className="flex-1 overflow-y-auto py-3 space-y-2">
-              {heldBills.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground text-xs">
-                  No bills on hold right now.
-                </div>
-              ) : (
-                heldBills.map((bill) => (
-                  <div
-                    key={bill.id}
-                    className="p-3 border border-border rounded-xl bg-secondary/30 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="font-bold text-sm text-foreground">{bill.customerName}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        Held at: {bill.heldAt} &bull; {bill.items.length} items
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-foreground mr-2">
-                        ₹{bill.grandTotal}
-                      </span>
-                      <button
-                        onClick={() => recallHeldBill(bill.id)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1"
-                      >
-                        <PlayCircle className="w-3.5 h-3.5" />
-                        <span>Recall</span>
-                      </button>
-                      <button
-                        onClick={() => deleteHeldBill(bill.id)}
-                        className="p-1 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                        title="Delete held bill"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+      {/* F1 Customer Modal */}
+      <Modal
+        isOpen={isCustomerModalOpen}
+        onClose={() => toggleCustomerModal(false)}
+        title="Select POS Customer (↑↓ + Enter)"
+        size="md"
+      >
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              autoFocus
+              value={customerSearch}
+              onChange={(e) => setCustomerSearch(e.target.value)}
+              onKeyDown={(e) => {
+                const count = modalFilteredCustomers.length + 1;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setModalCustomerIdx((prev) => (prev + 1) % count);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setModalCustomerIdx((prev) => (prev - 1 + count) % count);
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (modalCustomerIdx === 0) {
+                    setCustomer(null, 'Walk-in Customer', '');
+                  } else {
+                    const p = modalFilteredCustomers[modalCustomerIdx - 1];
+                    if (p) setCustomer(p.name_id ?? null, p.full_name, p.phone_number || '');
+                  }
+                  toggleCustomerModal(false);
+                  setCustomerSearch('');
+                  barcodeInputRef.current?.focus();
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  toggleCustomerModal(false);
+                }
+              }}
+              placeholder="Search customer by name, phone, or city..."
+              className="w-full h-10 pl-9 pr-3 bg-background border border-border rounded-lg text-sm outline-none focus:border-primary"
+            />
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y divide-border/50 border border-border rounded-xl">
+            <button
+              ref={(el) => {
+                modalPartyRowRefs.current[0] = el;
+              }}
+              type="button"
+              onMouseEnter={() => setModalCustomerIdx(0)}
+              onClick={() => {
+                setCustomer(null, 'Walk-in Customer', '');
+                toggleCustomerModal(false);
+                setCustomerSearch('');
+                barcodeInputRef.current?.focus();
+              }}
+              className={cn(
+                'w-full px-3.5 py-2.5 text-left flex items-center justify-between text-xs transition-colors',
+                modalCustomerIdx === 0 ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary/60'
               )}
-            </div>
+            >
+              <span className="font-bold">Walk-in Customer (Default Cash Counter)</span>
+              <span className="text-[10px] opacity-80">Reset</span>
+            </button>
+            {modalFilteredCustomers.map((p, idx) => {
+              const active = modalCustomerIdx === idx + 1;
+              return (
+                <button
+                  key={p.name_id}
+                  ref={(el) => {
+                    modalPartyRowRefs.current[idx + 1] = el;
+                  }}
+                  type="button"
+                  onMouseEnter={() => setModalCustomerIdx(idx + 1)}
+                  onClick={() => {
+                    setCustomer(p.name_id ?? null, p.full_name, p.phone_number || '');
+                    toggleCustomerModal(false);
+                    setCustomerSearch('');
+                    barcodeInputRef.current?.focus();
+                  }}
+                  className={cn(
+                    'w-full px-3.5 py-2.5 text-left flex items-center justify-between text-xs transition-colors',
+                    active ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary/60'
+                  )}
+                >
+                  <div>
+                    <div className="font-semibold">{p.full_name}</div>
+                    <div className="text-[11px] opacity-80">{p.phone_number || 'No phone'}</div>
+                  </div>
+                  <div className="text-right font-mono font-bold">
+                    ₹{Math.abs(p.amount || 0).toFixed(0)}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
-      )}
+      </Modal>
 
-      {/* MODAL 3: Receipt Print & Preview Modal */}
-      {isReceiptModalOpen && lastCompletedTxn && (
+      {/* F9 Held Bills Modal */}
+      <Modal
+        isOpen={isHeldBillsModalOpen}
+        onClose={() => toggleHeldBillsModal(false)}
+        title={`Held Bills Queue (${heldBills.length})`}
+        size="md"
+      >
+        <div
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (heldBills.length === 0) return;
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHeldBillIdx((prev) => (prev + 1) % heldBills.length);
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHeldBillIdx((prev) => (prev - 1 + heldBills.length) % heldBills.length);
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              const chosen = heldBills[heldBillIdx];
+              if (chosen) recallHeldBill(chosen.id);
+            }
+          }}
+          className="space-y-2.5 max-h-80 overflow-y-auto outline-none"
+        >
+          {heldBills.length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">No bills currently on hold.</div>
+          ) : (
+            heldBills.map((hb, idx) => (
+              <div
+                key={hb.id}
+                ref={(el) => {
+                  heldBillRowRefs.current[idx] = el;
+                }}
+                onMouseEnter={() => setHeldBillIdx(idx)}
+                className={cn(
+                  'p-3 rounded-xl border flex items-center justify-between transition-colors',
+                  idx === heldBillIdx
+                    ? 'border-primary bg-primary/10'
+                    : 'border-border bg-secondary/20'
+                )}
+              >
+                <div>
+                  <div className="text-xs font-bold text-foreground">{hb.customerName}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {hb.heldAt} • {hb.items.length} items •{' '}
+                    <span className="font-mono font-semibold text-foreground">₹{hb.grandTotal.toFixed(0)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => recallHeldBill(hb.id)}
+                    className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-bold"
+                  >
+                    Recall
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteHeldBill(hb.id)}
+                    className="p-1.5 text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Modal>
+
+      {/* Receipt / Print Preview Modal after Complete & Print */}
+      <Modal
+        isOpen={isReceiptModalOpen && Boolean(lastCompletedTxn)}
+        onClose={() => {
+          closeReceiptModal();
+          barcodeInputRef.current?.focus();
+        }}
+        title="POS Receipt Ready"
+        size="sm"
+      >
+        {lastCompletedTxn && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-white text-slate-900 border border-slate-200 font-mono text-xs space-y-2 shadow-inner">
+              <div className="text-center border-b border-dashed border-slate-300 pb-2">
+                <div className="font-bold text-sm uppercase">{activeCompany?.name || 'Tax Invoice'}</div>
+                <div>{lastCompletedTxn.txn_ref_number_char}</div>
+                <div className="text-[10px] text-slate-500">{lastCompletedTxn.txn_date}</div>
+              </div>
+              <div className="text-[11px] flex justify-between">
+                <span>Party: {lastCompletedTxn.customer_name || 'Walk-in'}</span>
+                <span>{lastCompletedTxn.payment_type_name || 'Cash'}</span>
+              </div>
+              <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1">
+                {(lastCompletedTxn.line_items || []).map((li, i) => (
+                  <div key={i} className="flex justify-between">
+                    <span className="truncate pr-2">
+                      {li.item_name} x{li.quantity}
+                    </span>
+                    <span className="font-bold shrink-0">₹{(li.total_amount || 0).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between font-bold text-sm pt-1">
+                <span>GRAND TOTAL</span>
+                <span>₹{(lastCompletedTxn.txn_total_amount || 0).toFixed(2)}</span>
+              </div>
+              <div className="text-center text-[10px] text-slate-500 pt-1">Thank you for your business!</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleThermalPrint}
+                className="py-2.5 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Receipt</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFullPrintModal(true)}
+                className="py-2.5 px-3 rounded-xl border border-border bg-secondary text-foreground text-xs font-bold"
+              >
+                A4 / Thermal Preview
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                closeReceiptModal();
+                barcodeInputRef.current?.focus();
+              }}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+            >
+              Next Customer (Esc)
+            </button>
+          </div>
+        )}
+      </Modal>
+
+      {/* Full A4 / Thermal Preview Modal */}
+      {showFullPrintModal && lastCompletedTxn && (
         <InvoicePrintPreviewModal
-          isOpen={isReceiptModalOpen}
+          isOpen={showFullPrintModal}
+          onClose={() => setShowFullPrintModal(false)}
           transaction={lastCompletedTxn}
-          onClose={closeReceiptModal}
         />
       )}
     </div>

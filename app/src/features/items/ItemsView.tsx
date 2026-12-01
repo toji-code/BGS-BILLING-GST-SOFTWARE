@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Package,
   Plus,
@@ -78,6 +78,29 @@ export const ItemsView: React.FC = () => {
   const [itemHistory, setItemHistory] = useState<ItemTxnRecord[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | 'SALES' | 'PURCHASES'>('ALL');
+  const itemRowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const handleItemSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (items.length === 0) return;
+    const selectedId = selectedItem?.item_id || selectedItem?.id;
+    const currentIdx = items.findIndex((it) => (it.item_id || it.id) === selectedId);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+      selectItem(items[nextIdx]);
+      itemRowRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prevIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+      selectItem(items[prevIdx]);
+      itemRowRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = currentIdx >= 0 ? items[currentIdx] : items[0];
+      if (target) selectItem(target);
+    }
+  };
 
   const {
     items,
@@ -264,6 +287,7 @@ export const ItemsView: React.FC = () => {
                 placeholder="Search item, SKU, HSN, MRP..."
                 value={filter.search || ''}
                 onChange={(e) => setFilter({ search: e.target.value })}
+                onKeyDown={handleItemSearchKeyDown}
                 className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-secondary border border-border focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -340,7 +364,7 @@ export const ItemsView: React.FC = () => {
                 </Button>
               </div>
             ) : (
-              items.map((item) => {
+              items.map((item, iIdx) => {
                 const itemId = item.item_id || item.id || 0;
                 const isSelected = (selectedItem?.item_id || selectedItem?.id) === itemId;
                 const isLow =
@@ -351,6 +375,9 @@ export const ItemsView: React.FC = () => {
                 return (
                   <div
                     key={itemId}
+                    ref={(el) => {
+                      itemRowRefs.current[iIdx] = el;
+                    }}
                     onClick={() => selectItem(item)}
                     className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-2 ${
                       isSelected ? 'bg-primary/10 border-l-4 border-primary' : 'hover:bg-secondary/40'

@@ -23,6 +23,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 import { toLocalYMD } from '../../utils/date';
 
 type ExpenseSortCol = 'date' | 'ref' | 'category' | 'vendor' | 'account' | 'notes' | 'amount';
@@ -95,6 +96,25 @@ export const ExpensesView: React.FC = () => {
     loadAccounts();
   }, []);
 
+  useEffect(() => {
+    const consumePending = () => {
+      if ((window as any).__bgsPendingShortcutAction === 'new-expense') {
+        (window as any).__bgsPendingShortcutAction = null;
+        handleOpenNewExpense();
+      }
+    };
+    consumePending();
+    const onAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ action?: string }>).detail;
+      if (detail?.action === 'new-expense') {
+        (window as any).__bgsPendingShortcutAction = null;
+        handleOpenNewExpense();
+      }
+    };
+    window.addEventListener('bgs:shortcut-action', onAction);
+    return () => window.removeEventListener('bgs:shortcut-action', onAction);
+  }, [categories]);
+
   // Filtered Expenses (timezone-safe YYYY-MM-DD bounds)
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
@@ -132,6 +152,16 @@ export const ExpensesView: React.FC = () => {
     account: (e) => (e.payment_mode === 'CASH' ? 'Cash in Hand' : e.bank_account_name || 'Bank Account'),
     notes: (e) => e.notes || '',
     amount: (e) => e.amount || 0,
+  });
+
+  const {
+    highlightedIndex: kbRowIdx,
+    setHighlightedIndex: setKbRowIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleSearchKeyDown,
+  } = useKeyboardListNav({
+    items: sortedExpenses,
+    onSelect: (exp) => handleOpenEditExpense(exp),
   });
 
   const handleExportXLS = () => {
@@ -377,6 +407,7 @@ export const ExpensesView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onSearchKeyDown={handleSearchKeyDown}
         searchPlaceholder="Search vendor, Reference ID, notes..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
@@ -465,12 +496,16 @@ export const ExpensesView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                sortedExpenses.map((exp) => (
+                sortedExpenses.map((exp, rowIdx) => (
                   <tr
                     key={exp.txn_id}
+                    ref={setKbRowRef(rowIdx)}
+                    onMouseEnter={() => setKbRowIdx(rowIdx)}
                     onClick={() => handleOpenEditExpense(exp)}
                     title="Click to open editable expense entry"
-                    className="hover:bg-primary/5 cursor-pointer transition-colors"
+                    className={`hover:bg-primary/5 cursor-pointer transition-colors ${
+                      kbRowIdx === rowIdx ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : ''
+                    }`}
                   >
                     <td className="py-3.5 px-4 font-mono text-muted-foreground">{exp.txn_date}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-foreground">

@@ -34,8 +34,12 @@ export interface HeldBill {
   id: string;
   heldAt: string;
   customerName: string;
+  customerPhone?: string;
   customerId: number | null;
   items: POSCartItem[];
+  billDiscountPercent?: number;
+  billDiscountAmount?: number;
+  notes?: string;
   grandTotal: number;
 }
 
@@ -46,6 +50,11 @@ interface POSState {
   customerPhone: string;
   paymentModeId: number; // 1=Cash, 4=UPI, 5=Credit Card
   tenderedCash: number;
+  billDiscountPercent: number;
+  billDiscountAmount: number;
+  notes: string;
+  isCreditSale: boolean;
+  customPaidAmount: number | null;
   heldBills: HeldBill[];
   isHeldBillsModalOpen: boolean;
   isCustomerModalOpen: boolean;
@@ -66,19 +75,29 @@ interface POSState {
   setCustomer: (id: number | null, name: string, phone?: string) => void;
   setPaymentMode: (modeId: number) => void;
   setTenderedCash: (amount: number) => void;
+  setBillDiscount: (percent: number, amount?: number) => void;
+  setNotes: (notes: string) => void;
+  setIsCreditSale: (val: boolean) => void;
+  setCustomPaidAmount: (val: number | null) => void;
   holdCurrentBill: () => boolean;
   recallHeldBill: (heldBillId: string) => void;
   deleteHeldBill: (heldBillId: string) => void;
   toggleHeldBillsModal: (open?: boolean) => void;
   toggleCustomerModal: (open?: boolean) => void;
   closeReceiptModal: () => void;
-  completePOSCheckout: () => Promise<SalesTransaction | null>;
+  completePOSCheckout: (options?: { openReceipt?: boolean }) => Promise<SalesTransaction | null>;
 
   // Derived calculations
   getTotals: () => {
     subtotalTaxable: number;
     totalTax: number;
+    totalCgst: number;
+    totalSgst: number;
+    billDiscount: number;
+    roundOffAmount: number;
     grandTotal: number;
+    amountReceived: number;
+    balanceDue: number;
     changeDue: number;
     itemCount: number;
     totalUnits: number;
@@ -92,6 +111,11 @@ export const usePOSStore = create<POSState>((set, get) => ({
   customerPhone: '',
   paymentModeId: 1, // Cash
   tenderedCash: 0,
+  billDiscountPercent: 0,
+  billDiscountAmount: 0,
+  notes: '',
+  isCreditSale: false,
+  customPaidAmount: null,
   heldBills: [],
   isHeldBillsModalOpen: false,
   isCustomerModalOpen: false,
@@ -268,16 +292,23 @@ export const usePOSStore = create<POSState>((set, get) => ({
       customerName: 'Walk-in Customer',
       customerPhone: '',
       tenderedCash: 0,
+      billDiscountPercent: 0,
+      billDiscountAmount: 0,
+      notes: '',
+      isCreditSale: false,
+      customPaidAmount: null,
       error: null,
     });
   },
 
   setCustomer: (id, name, phone = '') => {
-    set({
+    set((state) => ({
       selectedCustomerId: id,
       customerName: name || 'Walk-in Customer',
       customerPhone: phone || '',
-    });
+      isCreditSale: id ? state.isCreditSale : false,
+      customPaidAmount: id ? state.customPaidAmount : null,
+    }));
   },
 
   setPaymentMode: (modeId) => {
@@ -288,8 +319,39 @@ export const usePOSStore = create<POSState>((set, get) => ({
     set({ tenderedCash: Math.max(0, amount) });
   },
 
+  setBillDiscount: (percent, amount) => {
+    set({
+      billDiscountPercent: Math.min(100, Math.max(0, percent || 0)),
+      billDiscountAmount: amount !== undefined ? Math.max(0, amount) : 0,
+    });
+  },
+
+  setNotes: (notes) => {
+    set({ notes });
+  },
+
+  setIsCreditSale: (val) => {
+    set((state) => ({
+      isCreditSale: val && state.selectedCustomerId !== null,
+      customPaidAmount: val && state.selectedCustomerId !== null ? 0 : null,
+    }));
+  },
+
+  setCustomPaidAmount: (val) => {
+    set({ customPaidAmount: val === null ? null : Math.max(0, val) });
+  },
+
   holdCurrentBill: () => {
-    const { cartItems, customerName, selectedCustomerId, getTotals } = get();
+    const {
+      cartItems,
+      customerName,
+      customerPhone,
+      selectedCustomerId,
+      billDiscountPercent,
+      billDiscountAmount,
+      notes,
+      getTotals,
+    } = get();
     if (cartItems.length === 0) return false;
 
     const totals = getTotals();
@@ -297,8 +359,12 @@ export const usePOSStore = create<POSState>((set, get) => ({
       id: `hold-${Date.now()}`,
       heldAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       customerName,
+      customerPhone,
       customerId: selectedCustomerId,
       items: [...cartItems],
+      billDiscountPercent,
+      billDiscountAmount,
+      notes,
       grandTotal: totals.grandTotal,
     };
 
@@ -309,6 +375,11 @@ export const usePOSStore = create<POSState>((set, get) => ({
       customerName: 'Walk-in Customer',
       customerPhone: '',
       tenderedCash: 0,
+      billDiscountPercent: 0,
+      billDiscountAmount: 0,
+      notes: '',
+      isCreditSale: false,
+      customPaidAmount: null,
     }));
     return true;
   },
@@ -322,6 +393,10 @@ export const usePOSStore = create<POSState>((set, get) => ({
       cartItems: found.items,
       selectedCustomerId: found.customerId,
       customerName: found.customerName,
+      customerPhone: found.customerPhone || '',
+      billDiscountPercent: found.billDiscountPercent || 0,
+      billDiscountAmount: found.billDiscountAmount || 0,
+      notes: found.notes || '',
       heldBills: heldBills.filter((b) => b.id !== heldBillId),
       isHeldBillsModalOpen: false,
     });
@@ -350,34 +425,72 @@ export const usePOSStore = create<POSState>((set, get) => ({
   },
 
   getTotals: () => {
-    const { cartItems, tenderedCash } = get();
-    let subtotalTaxable = 0;
-    let totalTax = 0;
-    let grandTotal = 0;
-    let totalUnits = 0;
+    const {
+      cartItems,
+      tenderedCash,
+      billDiscountPercent,
+      billDiscountAmount,
+      isCreditSale,
+      customPaidAmount,
+      selectedCustomerId,
+    } = get();
 
+    let totalUnits = 0;
     for (const item of cartItems) {
-      subtotalTaxable = round2(subtotalTaxable + item.taxableAmount);
-      totalTax = round2(totalTax + item.taxAmount);
-      grandTotal = round2(grandTotal + item.lineTotal);
       totalUnits += item.quantity;
     }
 
-    const roundedFinal = Math.round(grandTotal);
-    const changeDue = Math.max(0, round2(tenderedCash - roundedFinal));
+    const calc = calculateInvoice({
+      lineItems: cartItems.map((item) => ({
+        quantity: item.quantity,
+        pricePerUnit: item.priceperunit,
+        discountPercent: item.discount_percent,
+        taxRatePercent: item.tax_rate,
+        taxType: item.lineitem_tax_type,
+        cessPercent: item.cess_percent,
+        cessPerUnit: item.cess_per_unit,
+      })),
+      billDiscountPercent,
+      billDiscountAmount,
+      autoRoundOff: true,
+    });
+
+    const grandTotal = calc.finalTotal;
+    const effectiveReceived =
+      isCreditSale && selectedCustomerId
+        ? Math.min(grandTotal, Math.max(0, customPaidAmount ?? 0))
+        : grandTotal;
+    const balanceDue = Math.max(0, round2(grandTotal - effectiveReceived));
+    const changeDue = Math.max(0, round2(tenderedCash - effectiveReceived));
 
     return {
-      subtotalTaxable,
-      totalTax,
-      grandTotal: roundedFinal,
+      subtotalTaxable: calc.subtotalTaxable,
+      totalTax: calc.totalTax,
+      totalCgst: calc.totalCgst,
+      totalSgst: calc.totalSgst,
+      billDiscount: calc.billDiscountAmount,
+      roundOffAmount: calc.roundOffAmount,
+      grandTotal,
+      amountReceived: effectiveReceived,
+      balanceDue,
       changeDue,
       itemCount: cartItems.length,
       totalUnits,
     };
   },
 
-  completePOSCheckout: async () => {
-    const { cartItems, selectedCustomerId, customerName, customerPhone, paymentModeId, getTotals } = get();
+  completePOSCheckout: async (options) => {
+    const {
+      cartItems,
+      selectedCustomerId,
+      customerName,
+      customerPhone,
+      paymentModeId,
+      billDiscountPercent,
+      billDiscountAmount,
+      notes,
+      getTotals,
+    } = get();
     if (cartItems.length === 0) return null;
 
     set({ isProcessing: true, error: null });
@@ -392,7 +505,10 @@ export const usePOSStore = create<POSState>((set, get) => ({
       txn_date: new Date().toISOString().split('T')[0],
       txn_due_date: new Date().toISOString().split('T')[0],
       txn_payment_type_id: paymentModeId,
-      amount_received: totals.grandTotal, // Full paid in POS checkout
+      amount_received: totals.amountReceived,
+      bill_discount_percent: billDiscountPercent,
+      bill_discount_amount: billDiscountAmount,
+      txn_notes: notes.trim(),
       auto_round_off: true,
       line_items: cartItems.map((ci) => ({
         item_id: ci.item_id,
@@ -419,12 +535,17 @@ export const usePOSStore = create<POSState>((set, get) => ({
         }
         set({
           lastCompletedTxn: res.transaction,
-          isReceiptModalOpen: true,
+          isReceiptModalOpen: options?.openReceipt !== false,
           cartItems: [],
           selectedCustomerId: null,
           customerName: 'Walk-in Customer',
           customerPhone: '',
           tenderedCash: 0,
+          billDiscountPercent: 0,
+          billDiscountAmount: 0,
+          notes: '',
+          isCreditSale: false,
+          customPaidAmount: null,
           isProcessing: false,
         });
         return res.transaction;

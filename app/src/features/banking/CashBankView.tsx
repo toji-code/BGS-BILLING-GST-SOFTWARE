@@ -229,6 +229,27 @@ export const CashBankView: React.FC = () => {
     loadFixedAssets();
   }, []);
 
+  useEffect(() => {
+    const consumePending = () => {
+      if ((window as any).__bgsPendingShortcutAction === 'new-bank-account') {
+        (window as any).__bgsPendingShortcutAction = null;
+        setActiveTab('accounts');
+        openAddAccount();
+      }
+    };
+    consumePending();
+    const onAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ action?: string }>).detail;
+      if (detail?.action === 'new-bank-account') {
+        (window as any).__bgsPendingShortcutAction = null;
+        setActiveTab('accounts');
+        openAddAccount();
+      }
+    };
+    window.addEventListener('bgs:shortcut-action', onAction);
+    return () => window.removeEventListener('bgs:shortcut-action', onAction);
+  }, []);
+
   const openAddAccount = (account?: BankAccount) => {
     if (account) {
       setEditingAccount(account);

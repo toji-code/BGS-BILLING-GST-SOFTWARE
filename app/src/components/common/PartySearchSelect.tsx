@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Search, User, Plus, X, ChevronDown, Check } from 'lucide-react';
 import { Party } from '../../types/party';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 interface PartySearchSelectProps {
   parties: Party[];
@@ -77,6 +78,19 @@ export const PartySearchSelect: React.FC<PartySearchSelectProps> = ({
     setIsOpen(false);
   };
 
+  const {
+    highlightedIndex: kbIdx,
+    setHighlightedIndex: setKbIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleInputKeyDown,
+  } = useKeyboardListNav({
+    items: filteredParties,
+    isOpen,
+    initialIndex: 0,
+    onSelect: (party) => handleSelect(party),
+    onEscape: () => setIsOpen(false),
+  });
+
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     onSelectParty(null);
@@ -110,6 +124,12 @@ export const PartySearchSelect: React.FC<PartySearchSelectProps> = ({
             if (!isOpen) setIsOpen(true);
           }}
           onFocus={() => setIsOpen(true)}
+          onKeyDown={(e) => {
+            if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              setIsOpen(true);
+            }
+            handleInputKeyDown(e);
+          }}
           placeholder={placeholder}
           className="w-full py-2 text-sm text-slate-800 placeholder-slate-400 bg-transparent outline-none font-medium"
         />
@@ -155,18 +175,25 @@ export const PartySearchSelect: React.FC<PartySearchSelectProps> = ({
                 )}
               </div>
             ) : (
-              filteredParties.map((party) => {
+              filteredParties.map((party, pIdx) => {
                 const partyId = party.name_id || (party as any).id;
                 const isSelected = selectedPartyId === partyId;
+                const isKbActive = kbIdx === pIdx;
                 const bal = party.amount || 0;
 
                 return (
                   <button
                     key={partyId}
+                    ref={setKbRowRef(pIdx)}
                     type="button"
+                    onMouseEnter={() => setKbIdx(pIdx)}
                     onClick={() => handleSelect(party)}
-                    className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                      isSelected ? 'bg-primary/5 text-primary' : 'text-slate-800'
+                    className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between transition-colors ${
+                      isKbActive
+                        ? 'bg-primary/15 text-primary'
+                        : isSelected
+                        ? 'bg-primary/5 text-primary hover:bg-slate-50'
+                        : 'text-slate-800 hover:bg-slate-50'
                     }`}
                   >
                     <div className="min-w-0 pr-3">

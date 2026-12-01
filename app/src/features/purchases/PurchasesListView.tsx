@@ -48,6 +48,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 type PurchaseSortCol = 'ref' | 'date' | 'supplier' | 'supplierInv' | 'warehouse' | 'total' | 'balance' | 'status';
 
@@ -197,6 +198,18 @@ export const PurchasesListView: React.FC = () => {
     total: (t) => t.txn_total_amount || 0,
     balance: (t) => t.txn_balance_amount || 0,
     status: (t) => t.txn_status || 0,
+  });
+
+  const {
+    highlightedIndex: kbRowIdx,
+    setHighlightedIndex: setKbRowIdx,
+    setRowRef: setKbRowRef,
+    handleKeyDown: handleSearchKeyDown,
+  } = useKeyboardListNav({
+    items: sortedAndFilteredTxns,
+    onSelect: (txn) => {
+      if (txn.txn_status !== TXN_STATUS_CANCELLED) openEditEditor(txn);
+    },
   });
 
   // Dynamic KPI Cards Synced to Active Filter (Point 8 & 9)
@@ -357,6 +370,7 @@ export const PurchasesListView: React.FC = () => {
       <TransactionFilterBar
         searchQuery={filter.search || ''}
         onSearchChange={(val) => setFilter({ search: val })}
+        onSearchKeyDown={handleSearchKeyDown}
         searchPlaceholder="Search supplier, Reference ID..."
         activePreset={dateFilter}
         onPresetChange={(preset, s, e) => {
@@ -458,16 +472,18 @@ export const PurchasesListView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                sortedAndFilteredTxns.map((txn) => (
+                sortedAndFilteredTxns.map((txn, rowIdx) => (
                   <tr
                     key={txn.txn_id}
+                    ref={setKbRowRef(rowIdx)}
+                    onMouseEnter={() => setKbRowIdx(rowIdx)}
                     onClick={() => {
                       if (txn.txn_status !== TXN_STATUS_CANCELLED) openEditEditor(txn);
                     }}
                     title={txn.txn_status === TXN_STATUS_CANCELLED ? 'Cancelled bill' : 'Click to open editable purchase bill'}
                     className={`hover:bg-primary/5 transition-colors ${
                       txn.txn_status !== TXN_STATUS_CANCELLED ? 'cursor-pointer' : ''
-                    }`}
+                    } ${kbRowIdx === rowIdx ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : ''}`}
                   >
                     <td className="py-3 px-4 font-mono font-bold text-foreground">
                       {txn.txn_ref_number_char}

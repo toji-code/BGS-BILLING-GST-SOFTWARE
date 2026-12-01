@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { usePartyStore } from '../../store/party.store';
 import { useUIStore } from '../../store/ui.store';
 import { Party } from '../../types/party';
@@ -104,6 +104,30 @@ export const PartiesView: React.FC = () => {
     return () => window.removeEventListener('bgs:data-changed', handleRefresh);
   }, [selectedParty, loadParties]);
 
+  const partyRowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const handlePartySearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (filteredAndSortedParties.length === 0) return;
+    const currentIdx = filteredAndSortedParties.findIndex((p) => p.name_id === selectedParty?.name_id);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % filteredAndSortedParties.length;
+      selectParty(filteredAndSortedParties[nextIdx]);
+      partyRowRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prevIdx =
+        currentIdx <= 0 ? filteredAndSortedParties.length - 1 : currentIdx - 1;
+      selectParty(filteredAndSortedParties[prevIdx]);
+      partyRowRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = currentIdx >= 0 ? filteredAndSortedParties[currentIdx] : filteredAndSortedParties[0];
+      if (target) selectParty(target);
+    }
+  };
+
   const handleOpenLedgerTransaction = (tx: PartyStatementItem) => {
     if (!tx.txn_id) return;
     openEditableTransaction(tx.txn_id, tx.txn_type || 1);
@@ -177,6 +201,7 @@ export const PartiesView: React.FC = () => {
                 placeholder="Search name, phone, address, place, GSTIN..."
                 value={filter.search || ''}
                 onChange={(e) => setFilter({ search: e.target.value })}
+                onKeyDown={handlePartySearchKeyDown}
                 className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-secondary border border-border focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -252,7 +277,7 @@ export const PartiesView: React.FC = () => {
                 )}
               </div>
             ) : (
-              filteredAndSortedParties.map((party) => {
+              filteredAndSortedParties.map((party, pIdx) => {
                 const isSelected = selectedParty?.name_id === party.name_id;
                 const isReceivable = party.amount > 0;
                 const isPayable = party.amount < 0;
@@ -260,6 +285,9 @@ export const PartiesView: React.FC = () => {
                 return (
                   <div
                     key={party.name_id}
+                    ref={(el) => {
+                      partyRowRefs.current[pIdx] = el;
+                    }}
                     onClick={() => selectParty(party)}
                     className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-3 ${isSelected
                       ? 'bg-primary/10 border-l-4 border-primary'

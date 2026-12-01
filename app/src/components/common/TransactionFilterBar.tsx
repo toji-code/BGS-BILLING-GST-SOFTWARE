@@ -66,6 +66,7 @@ export function getPresetDateRange(preset: Exclude<StandardDatePreset, 'custom'>
 interface TransactionFilterBarProps {
   searchQuery: string;
   onSearchChange: (val: string) => void;
+  onSearchKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   searchPlaceholder?: string;
 
   activePreset: StandardDatePreset;
@@ -90,6 +91,7 @@ interface TransactionFilterBarProps {
 export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
   searchQuery,
   onSearchChange,
+  onSearchKeyDown,
   searchPlaceholder = 'Search Reference ID, party...',
   activePreset,
   onPresetChange,
@@ -117,6 +119,7 @@ export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={onSearchKeyDown}
               placeholder={searchPlaceholder}
               className="w-full bg-secondary/30 border border-border rounded-xl pl-8 pr-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
