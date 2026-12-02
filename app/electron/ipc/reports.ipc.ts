@@ -8,8 +8,18 @@ export function registerReportsIPC(db?: SQLiteConnection): void {
   const gstRepo = new GstComplianceRepository(db);
 
   // -------------------------------------------------------------
-  // FINANCIAL STATEMENTS & INVENTORY/PARTY ANALYTICS
+  // UNIFIED PHASE 21 REPORTS SUITE & FINANCIAL ANALYTICS
   // -------------------------------------------------------------
+
+  ipcMain.handle('reports:runReport', async (_event, payload: { reportId: any; params?: any }) => {
+    try {
+      const data = reportsRepo.runReport(payload.reportId, payload.params || {});
+      return { success: true, data };
+    } catch (err: any) {
+      console.error('[IPC] reports:runReport error:', err);
+      return { success: false, error: err.message };
+    }
+  });
 
   ipcMain.handle('reports:getProfitAndLoss', async (_event, filter?: { startDate?: string; endDate?: string }) => {
     try {

@@ -6,6 +6,262 @@ export interface DateRangeFilter {
 }
 
 // -------------------------------------------------------------
+// PHASE 21: UNIFIED 9-CATEGORY REPORT TAXONOMY & QUERY ENGINE
+// -------------------------------------------------------------
+
+export type ReportCategory =
+  | 'TRANSACTION'
+  | 'PARTY'
+  | 'GST'
+  | 'INVENTORY'
+  | 'BUSINESS_STATUS'
+  | 'TAX_DEDUCTION'
+  | 'EXPENSE'
+  | 'ORDER_CHALLAN'
+  | 'LOAN_ASSET_AUDIT';
+
+export type ReportType =
+  // 1. Transaction Reports
+  | 'sale_register'
+  | 'purchase_register'
+  | 'day_book'
+  | 'all_transactions'
+  | 'pnl'
+  | 'bill_wise_profit'
+  | 'receivables_aging'
+  | 'payables_aging'
+  | 'cash_flow'
+  | 'trial_balance'
+  | 'balance_sheet'
+  // 2. Party Reports
+  | 'party_statement'
+  | 'party_wise_pnl'
+  | 'all_parties_ledger'
+  | 'party_report_by_item'
+  | 'sale_purchase_by_party'
+  | 'sale_purchase_by_party_group'
+  // 3. GST & Statutory Reports
+  | 'gstr1'
+  | 'gstr2'
+  | 'gstr3b'
+  | 'gstr9'
+  | 'hsn_summary'
+  | 'sac_report'
+  | 'eway_bill'
+  // 4. Item & Multi-Warehouse Stock Reports
+  | 'stock_summary'
+  | 'warehouse_stock'
+  | 'item_report_by_party'
+  | 'item_wise_pnl'
+  | 'item_category_pnl'
+  | 'low_stock'
+  | 'stock_detail_movement'
+  | 'stock_ledger'
+  | 'sale_purchase_by_category'
+  | 'stock_summary_by_category'
+  | 'item_discount_report'
+  | 'batch_expiry_report'
+  // 5. Business Status & Banking
+  | 'bank_statement'
+  | 'cash_in_hand_statement'
+  | 'discount_report'
+  | 'cheques_pdc_register'
+  // 6. Taxes (GST, TDS & TCS)
+  | 'gst_tax_summary'
+  | 'gst_rate_report'
+  | 'tds_payable'
+  | 'tds_receivable'
+  | 'tcs_form_27eq'
+  // 7. Expense Reports
+  | 'expense_register'
+  | 'expense_category'
+  | 'expense_item_report'
+  // 8. Order & Challan Reports
+  | 'sale_orders_summary'
+  | 'sale_order_items'
+  | 'purchase_orders_summary'
+  | 'delivery_challans_summary'
+  // 9. Loan, Asset & Audit Reports
+  | 'loan_accounts'
+  | 'fixed_assets'
+  | 'recycle_bin'
+  | 'audit_log';
+
+export interface ReportFilterParams {
+  startDate?: string;
+  endDate?: string;
+  isAllTime?: boolean;
+  partyId?: number;
+  itemId?: number;
+  bankAccountId?: number;
+  categoryId?: number;
+  storeId?: number;
+  txnId?: number;
+  voucherType?: string;
+  paymentMode?: string;
+  status?: string;
+}
+
+export interface ReportKpiItem {
+  label: string;
+  value: string;
+  tone?: 'neutral' | 'emerald' | 'rose' | 'blue' | 'amber';
+}
+
+export interface ReportColumnDef {
+  key: string;
+  label: string;
+  align?: 'left' | 'right' | 'center';
+  format?: 'currency' | 'number' | 'percent' | 'date' | 'badge' | 'text';
+  sortable?: boolean;
+  sumInTotal?: boolean;
+}
+
+export interface ReportQueryResult {
+  reportId: ReportType;
+  title: string;
+  subtitle: string;
+  dateRange: { startDate: string; endDate: string; isAllTime?: boolean };
+  kpis: ReportKpiItem[];
+  columns: ReportColumnDef[];
+  rows: Record<string, any>[];
+  totalsRow?: Record<string, any>;
+  meta?: Record<string, any>;
+}
+
+export interface ReportCatalogItem {
+  id: ReportType;
+  label: string;
+  category: ReportCategory;
+  keywords?: string;
+  needsPartySelector?: boolean;
+  needsItemSelector?: boolean;
+  needsBankSelector?: boolean;
+  needsVoucherFilter?: boolean;
+  needsStatusFilter?: boolean;
+  customView?: 'pnl' | 'balance_sheet' | 'cash_flow' | 'gstr1' | 'gstr2' | 'gstr3b' | 'eway_bill';
+}
+
+export interface ReportCatalogGroup {
+  category: ReportCategory;
+  title: string;
+  items: ReportCatalogItem[];
+}
+
+export const REPORT_CATALOG: ReportCatalogGroup[] = [
+  {
+    category: 'TRANSACTION',
+    title: '1. Transaction Reports',
+    items: [
+      { id: 'sale_register', label: 'Sale Register', category: 'TRANSACTION', keywords: 'sales invoices pos billing', needsStatusFilter: true },
+      { id: 'purchase_register', label: 'Purchase Register', category: 'TRANSACTION', keywords: 'purchases bills vendor itc', needsStatusFilter: true },
+      { id: 'day_book', label: 'Day Book', category: 'TRANSACTION', keywords: 'daily book vouchers ledger', needsVoucherFilter: true },
+      { id: 'all_transactions', label: 'All Transactions', category: 'TRANSACTION', keywords: 'master register filter overdue', needsVoucherFilter: true, needsStatusFilter: true },
+      { id: 'pnl', label: 'Profit & Loss Statement', category: 'TRANSACTION', keywords: 'p&l trading gross net profit cogs', customView: 'pnl' },
+      { id: 'bill_wise_profit', label: 'Bill-Wise Profit', category: 'TRANSACTION', keywords: 'invoice margin profitability cogs' },
+      { id: 'receivables_aging', label: 'Sale Aging (Receivables)', category: 'TRANSACTION', keywords: 'debtors overdue buckets' },
+      { id: 'payables_aging', label: 'Purchase Aging (Payables)', category: 'TRANSACTION', keywords: 'creditors suppliers due buckets' },
+      { id: 'cash_flow', label: 'Cash Flow Statement', category: 'TRANSACTION', keywords: 'operating investing financing cash inflow outflow', customView: 'cash_flow' },
+      { id: 'trial_balance', label: 'Trial Balance', category: 'TRANSACTION', keywords: 'general ledger equilibrium debit credit' },
+      { id: 'balance_sheet', label: 'Balance Sheet', category: 'TRANSACTION', keywords: 'assets liabilities equity capital', customView: 'balance_sheet' },
+    ],
+  },
+  {
+    category: 'PARTY',
+    title: '2. Party Reports',
+    items: [
+      { id: 'party_statement', label: 'Party Statement (Ledger)', category: 'PARTY', keywords: 'customer supplier ledger running balance', needsPartySelector: true },
+      { id: 'party_wise_pnl', label: 'Party-Wise Profit & Loss', category: 'PARTY', keywords: 'customer profit margin' },
+      { id: 'all_parties_ledger', label: 'All Parties Summary', category: 'PARTY', keywords: 'customers suppliers receivable payable' },
+      { id: 'party_report_by_item', label: 'Party Report by Item', category: 'PARTY', keywords: 'matrix party item qty rate' },
+      { id: 'sale_purchase_by_party', label: 'Sale / Purchase by Party', category: 'PARTY', keywords: 'party turnover net flow' },
+      { id: 'sale_purchase_by_party_group', label: 'Sale / Purchase by Party Group', category: 'PARTY', keywords: 'retail wholesale vip group' },
+    ],
+  },
+  {
+    category: 'GST',
+    title: '3. GST & Statutory Reports',
+    items: [
+      { id: 'gstr1', label: 'GSTR-1 (Outward Supplies)', category: 'GST', keywords: 'b2b b2cl b2cs cdnr json', customView: 'gstr1' },
+      { id: 'gstr2', label: 'GSTR-2 (Inward Supplies & ITC)', category: 'GST', keywords: 'inward purchase itc input credit', customView: 'gstr2' },
+      { id: 'gstr3b', label: 'GSTR-3B (Monthly Summary)', category: 'GST', keywords: 'monthly return table 3.1 4 6.1', customView: 'gstr3b' },
+      { id: 'gstr9', label: 'GSTR-9 (Annual GST Return)', category: 'GST', keywords: 'annual gst consolidated return' },
+      { id: 'hsn_summary', label: 'Sale Summary by HSN', category: 'GST', keywords: 'hsn uqc taxable cgst sgst igst' },
+      { id: 'sac_report', label: 'SAC Report (Services)', category: 'GST', keywords: 'services sac 99' },
+      { id: 'eway_bill', label: 'E-Way Bill & E-Invoice Register', category: 'GST', keywords: 'irn eway nic json transport', customView: 'eway_bill' },
+    ],
+  },
+  {
+    category: 'INVENTORY',
+    title: '4. Item & Multi-Warehouse Stock',
+    items: [
+      { id: 'stock_summary', label: 'Stock Summary', category: 'INVENTORY', keywords: 'opening inward outward closing valuation' },
+      { id: 'warehouse_stock', label: 'Godown / Warehouse-Wise Stock', category: 'INVENTORY', keywords: 'stores godown rack bin location' },
+      { id: 'item_report_by_party', label: 'Item Report by Party', category: 'INVENTORY', keywords: 'item customer supplier sales purchase' },
+      { id: 'item_wise_pnl', label: 'Item-Wise Profit & Loss', category: 'INVENTORY', keywords: 'item margin profitability' },
+      { id: 'item_category_pnl', label: 'Item Category-Wise Profit & Loss', category: 'INVENTORY', keywords: 'category profit margin' },
+      { id: 'low_stock', label: 'Low Stock Summary', category: 'INVENTORY', keywords: 'reorder minimum threshold alert' },
+      { id: 'stock_detail_movement', label: 'Stock Detail (Movement Summary)', category: 'INVENTORY', keywords: 'movement adjustment transfer manufacturing' },
+      { id: 'stock_ledger', label: 'Item Detail (Stock Card Ledger)', category: 'INVENTORY', keywords: 'item stock card movement history', needsItemSelector: true },
+      { id: 'sale_purchase_by_category', label: 'Sale / Purchase by Item Category', category: 'INVENTORY', keywords: 'category turnover' },
+      { id: 'stock_summary_by_category', label: 'Stock Summary by Item Category', category: 'INVENTORY', keywords: 'category closing stock valuation' },
+      { id: 'item_discount_report', label: 'Item-Wise Discount Report', category: 'INVENTORY', keywords: 'discount percent amount per item' },
+      { id: 'batch_expiry_report', label: 'Batch & Expiry Report', category: 'INVENTORY', keywords: 'batch expiry mfg shelf life' },
+    ],
+  },
+  {
+    category: 'BUSINESS_STATUS',
+    title: '5. Business Status & Banking',
+    items: [
+      { id: 'bank_statement', label: 'Bank Statement', category: 'BUSINESS_STATUS', keywords: 'bank account deposits withdrawals', needsBankSelector: true },
+      { id: 'cash_in_hand_statement', label: 'Cash-in-Hand Statement', category: 'BUSINESS_STATUS', keywords: 'cash drawer inflows outflows' },
+      { id: 'discount_report', label: 'Discount Report', category: 'BUSINESS_STATUS', keywords: 'bill item discount granted' },
+      { id: 'cheques_pdc_register', label: 'Cheques & PDC Register', category: 'BUSINESS_STATUS', keywords: 'cheque inward outward cleared bounced' },
+    ],
+  },
+  {
+    category: 'TAX_DEDUCTION',
+    title: '6. Taxes (GST, TDS & TCS)',
+    items: [
+      { id: 'gst_tax_summary', label: 'GST Tax Summary', category: 'TAX_DEDUCTION', keywords: 'output input itc net payable' },
+      { id: 'gst_rate_report', label: 'GST Rate Report', category: 'TAX_DEDUCTION', keywords: '0% 5% 12% 18% 28% slab' },
+      { id: 'tds_payable', label: 'TDS Payable', category: 'TAX_DEDUCTION', keywords: 'tds deducted payable 2040' },
+      { id: 'tds_receivable', label: 'TDS Receivable', category: 'TAX_DEDUCTION', keywords: 'tds receivable 1080' },
+      { id: 'tcs_form_27eq', label: 'TCS Receivable & Form 27EQ', category: 'TAX_DEDUCTION', keywords: 'tcs 27eq quarterly collection' },
+    ],
+  },
+  {
+    category: 'EXPENSE',
+    title: '7. Expense Reports',
+    items: [
+      { id: 'expense_register', label: 'Expense Register', category: 'EXPENSE', keywords: 'expenses vendor gst voucher' },
+      { id: 'expense_category', label: 'Expense Category Summary', category: 'EXPENSE', keywords: 'rent salary electricity category share' },
+      { id: 'expense_item_report', label: 'Expense Item Report', category: 'EXPENSE', keywords: 'expense line item breakdown' },
+    ],
+  },
+  {
+    category: 'ORDER_CHALLAN',
+    title: '8. Order & Challan Reports',
+    items: [
+      { id: 'sale_orders_summary', label: 'Sale Orders Summary', category: 'ORDER_CHALLAN', keywords: 'sale order pending converted', needsStatusFilter: true },
+      { id: 'sale_order_items', label: 'Sale Order Items', category: 'ORDER_CHALLAN', keywords: 'ordered delivered pending items' },
+      { id: 'purchase_orders_summary', label: 'Purchase Orders Summary', category: 'ORDER_CHALLAN', keywords: 'po supplier pending', needsStatusFilter: true },
+      { id: 'delivery_challans_summary', label: 'Delivery Challans Summary', category: 'ORDER_CHALLAN', keywords: 'dc dispatch challan invoiced', needsStatusFilter: true },
+    ],
+  },
+  {
+    category: 'LOAN_ASSET_AUDIT',
+    title: '9. Loan, Asset & Audit Reports',
+    items: [
+      { id: 'loan_accounts', label: 'Loan Accounts Summary', category: 'LOAN_ASSET_AUDIT', keywords: 'term loan emi principal interest' },
+      { id: 'fixed_assets', label: 'Fixed Assets & Depreciation', category: 'LOAN_ASSET_AUDIT', keywords: 'asset depreciation book value slm wdv' },
+      { id: 'recycle_bin', label: 'Recycle Bin (Cancelled Vouchers)', category: 'LOAN_ASSET_AUDIT', keywords: 'cancelled deleted invoices vouchers' },
+      { id: 'audit_log', label: 'CA Audit Trail / Activity Log', category: 'LOAN_ASSET_AUDIT', keywords: 'audit log trail edit delete mca' },
+    ],
+  },
+];
+
+// -------------------------------------------------------------
 // 1. FINANCIAL STATEMENTS
 // -------------------------------------------------------------
 

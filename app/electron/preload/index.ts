@@ -184,6 +184,7 @@ contextBridge.exposeInMainWorld('api', {
   listAccountingAuditLogs: (filter?: any) => ipcRenderer.invoke('ledger:list-audit-logs', filter),
 
   // Reports & Analytics APIs
+  runReport: (reportId: string, params?: any) => ipcRenderer.invoke('reports:runReport', { reportId, params }),
   getProfitAndLoss: (filter?: any) => ipcRenderer.invoke('reports:getProfitAndLoss', filter),
   getBalanceSheet: (asOfDate?: string) => ipcRenderer.invoke('reports:getBalanceSheet', asOfDate),
   getCashFlowStatement: (filter?: any) => ipcRenderer.invoke('reports:getCashFlowStatement', filter),

@@ -290,6 +290,7 @@ export interface ElectronAPI {
   listAccountingAuditLogs: (filter?: { search?: string; action?: string; startDate?: string; endDate?: string }) => Promise<{ success: boolean; logs?: AccountingAuditLogItem[]; error?: string }>;
 
   // Reports & Analytics APIs
+  runReport: (reportId: string, params?: any) => Promise<{ success: boolean; data?: any; error?: string }>;
   getProfitAndLoss: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: ProfitAndLossReport; error?: string }>;
   getBalanceSheet: (asOfDate?: string) => Promise<{ success: boolean; data?: BalanceSheetReport; error?: string }>;
   getCashFlowStatement: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: CashFlowStatement; error?: string }>;

@@ -63,9 +63,9 @@ export class GstComplianceRepository {
           COALESCE(n.name_gstin_number, '') as gstin
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_type = 1 AND t.txn_status != 4
-          AND t.txn_date >= ? AND t.txn_date <= ?
-        ORDER BY t.txn_date ASC, t.txn_id ASC
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) ASC, t.txn_id ASC
       `)
       .all(firm.state, sDate, eDate) as any[];
 
@@ -203,8 +203,8 @@ export class GstComplianceRepository {
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         WHERE t.txn_type = 21 AND t.txn_status != 4
-          AND t.txn_date >= ? AND t.txn_date <= ?
-        ORDER BY t.txn_date ASC
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) ASC
       `)
       .all(firm.state, sDate, eDate) as any[];
 
@@ -249,8 +249,8 @@ export class GstComplianceRepository {
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         JOIN kb_items i ON l.item_id = i.item_id
         LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-        WHERE t.txn_type = 1 AND t.txn_status != 4
-          AND t.txn_date >= ? AND t.txn_date <= ?
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(i.item_hsn_sac_code, '9999'), i.item_name, u.unit_short_name
         ORDER BY hsn_code ASC
       `)
@@ -317,8 +317,8 @@ export class GstComplianceRepository {
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         WHERE t.txn_type = 2 AND t.txn_status != 4
-          AND t.txn_date >= ? AND t.txn_date <= ?
-        ORDER BY t.txn_date ASC, t.txn_id ASC
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) ASC, t.txn_id ASC
       `)
       .all(firm.state, sDate, eDate) as any[];
 

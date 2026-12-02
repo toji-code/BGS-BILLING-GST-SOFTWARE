@@ -1,48 +1,124 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  FileBarChart2,
-  TrendingUp,
-  TrendingDown,
-  DollarSign,
-  Scale,
-  Calendar,
-  Download,
-  FileSpreadsheet,
-  Printer,
-  ChevronRight,
-  ShieldCheck,
-  Building,
-  Users,
-  Package,
-  Layers,
-  ArrowRight,
-  Truck,
-  FileText,
   AlertCircle,
-  Copy,
-  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  FileBarChart2,
+  FileSpreadsheet,
+  FileText,
+  Printer,
   RefreshCw,
+  Search,
+  X,
 } from 'lucide-react';
 import {
-  useReportsStore,
-  ReportCategory,
-  ReportType,
   DatePreset,
+  useReportsStore,
 } from '../../store/reports.store';
 import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
-import { useSalesStore } from '../../store/sales.store';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/card';
+import { useBankingStore } from '../../store/banking.store';
+import { useUIStore } from '../../store/ui.store';
+import {
+  REPORT_CATALOG,
+  ReportCategory,
+  ReportColumnDef,
+  ReportKpiItem,
+  ReportType,
+} from '../../types/reports';
+import { PrintableReportData, PrintPreviewTarget } from '../../types/print';
 import { Button } from '../../components/ui/button';
-import { Badge } from '../../components/ui/badge';
+import { DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import {
   exportReportToExcel,
-  exportJsonFile,
-  printReportView,
   exportReportToPdf,
-  ExcelSheet,
+  exportToCsv,
+  printReportView,
 } from '../../utils/export-utils';
-import { DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { formatDisplayDate } from '../../utils/date';
+import {
+  BalanceSheetView,
+  CashFlowView,
+  Gstr1View,
+  Gstr2View,
+  Gstr3BView,
+  NicPayloadInspector,
+  ProfitAndLossView,
+} from './ReportsCustomViews';
+
+const inr = (n: number): string =>
+  `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function formatCellValue(val: any, col: ReportColumnDef): string {
+  if (val === undefined || val === null || val === '') return '—';
+  if (col.format === 'currency') return inr(Number(val) || 0);
+  if (col.format === 'percent') return `${(Number(val) || 0).toFixed(2)}%`;
+  if (col.format === 'number') {
+    const num = Number(val);
+    return Number.isNaN(num) ? String(val) : num.toLocaleString('en-IN');
+  }
+  if (col.format === 'date') {
+    return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)
+      ? formatDisplayDate(val, val)
+      : String(val);
+  }
+  return String(val);
+}
+
+function getBadgeClass(val: string): string {
+  const s = val.toLowerCase();
+  if (
+    s.includes('paid') ||
+    s.includes('eligible') && !s.includes('ineligible') ||
+    s.includes('cleared') ||
+    s.includes('healthy') ||
+    s.includes('active') ||
+    s.includes('converted') ||
+    s.includes('invoiced') ||
+    s.includes('generated') ||
+    s.includes('inward') ||
+    s.includes('receivable') ||
+    s.includes('created') ||
+    s.includes('ready')
+  ) {
+    return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+  }
+  if (
+    s.includes('overdue') ||
+    s.includes('cancelled') ||
+    s.includes('expired') ||
+    s.includes('bounced') ||
+    s.includes('out of stock') ||
+    s.includes('payable') ||
+    s.includes('ineligible') ||
+    s.includes('deleted')
+  ) {
+    return 'bg-rose-500/10 text-rose-500 border-rose-500/20';
+  }
+  if (s.includes('partial') || s.includes('expiring') || s.includes('pending') || s.includes('low stock') || s.includes('due') || s.includes('edited')) {
+    return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
+  }
+  return 'bg-secondary text-foreground border-border';
+}
+
+function kpiToneClass(tone?: ReportKpiItem['tone']): string {
+  switch (tone) {
+    case 'emerald':
+      return 'text-emerald-600 dark:text-emerald-400';
+    case 'rose':
+      return 'text-rose-500';
+    case 'blue':
+      return 'text-blue-600 dark:text-blue-400';
+    case 'amber':
+      return 'text-amber-600 dark:text-amber-400';
+    default:
+      return 'text-foreground';
+  }
+}
 
 export const ReportsView: React.FC = () => {
   const {
@@ -51,693 +127,566 @@ export const ReportsView: React.FC = () => {
     preset,
     startDate,
     endDate,
+    isAllTime,
+    selectedPartyId,
+    selectedItemId,
+    selectedBankAccountId,
+    selectedTxnId,
+    voucherTypeFilter,
+    paymentModeFilter,
+    statusFilter,
     loading,
     error,
+    activeResult,
     pnl,
     balanceSheet,
     cashFlow,
-    billWiseProfit,
-    stockSummary,
-    stockLedger,
-    partyStatement,
-    partyAging,
     gstr1,
     gstr2,
     gstr3b,
     ewayPayload,
     einvoicePayload,
-    selectedPartyId,
-    selectedItemId,
-    selectedTxnId,
-    setCategory,
     setReport,
     setDatePreset,
     setDateRange,
     setSelectedPartyId,
     setSelectedItemId,
+    setSelectedBankAccountId,
     setSelectedTxnId,
+    setVoucherTypeFilter,
+    setPaymentModeFilter,
+    setStatusFilter,
     loadActiveReport,
   } = useReportsStore();
 
   const { parties, loadParties } = usePartyStore();
   const { items, loadItems } = useItemStore();
-  const { transactions, loadTransactions } = useSalesStore();
+  const { accounts, loadAccounts } = useBankingStore();
+  const { openEditableTransaction } = useUIStore();
 
-  const [activeGstr1Tab, setActiveGstr1Tab] = useState<'b2b' | 'b2cl' | 'b2cs' | 'cdnr' | 'hsn'>('b2b');
-  const [copiedJson, setCopiedJson] = useState(false);
+  const [navSearch, setNavSearch] = useState('');
+  const [tableSearch, setTableSearch] = useState('');
+  const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
-    loadParties();
-    loadItems();
-    loadTransactions();
-    loadActiveReport();
-  }, []);
+    void loadParties();
+    void loadItems();
+    void loadAccounts();
+    void loadActiveReport();
+  }, [loadParties, loadItems, loadAccounts, loadActiveReport]);
 
-  // Set default party/item/invoice if available
+  useEffect(() => {
+    setTableSearch('');
+  }, [report]);
+
   useEffect(() => {
     if (!selectedPartyId && parties.length > 0) {
       setSelectedPartyId(parties[0].name_id);
     }
-  }, [parties, selectedPartyId]);
+  }, [parties, selectedPartyId, setSelectedPartyId]);
 
   useEffect(() => {
     if (!selectedItemId && items.length > 0) {
       setSelectedItemId(items[0].item_id);
     }
-  }, [items, selectedItemId]);
+  }, [items, selectedItemId, setSelectedItemId]);
 
   useEffect(() => {
-    if (!selectedTxnId && transactions.length > 0) {
-      setSelectedTxnId(transactions[0].txn_id);
+    const bankList = accounts.filter((a) => a.account_id > 1);
+    if (!selectedBankAccountId && bankList.length > 0) {
+      setSelectedBankAccountId(bankList[0].account_id);
     }
-  }, [transactions, selectedTxnId]);
+  }, [accounts, selectedBankAccountId, setSelectedBankAccountId]);
 
-  // Handle Excel Export for active report
+  const activeCatalogItem = useMemo(() => {
+    for (const g of REPORT_CATALOG) {
+      const found = g.items.find((i) => i.id === report);
+      if (found) return found;
+    }
+    return REPORT_CATALOG[0].items[0];
+  }, [report]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = navSearch.trim().toLowerCase();
+    if (!q) return REPORT_CATALOG;
+    return REPORT_CATALOG.map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (it) =>
+          it.label.toLowerCase().includes(q) ||
+          g.title.toLowerCase().includes(q) ||
+          (it.keywords || '').toLowerCase().includes(q)
+      ),
+    })).filter((g) => g.items.length > 0);
+  }, [navSearch]);
+
+  // Filter table rows by inline tableSearch
+  const filteredRows = useMemo(() => {
+    if (!activeResult) return [];
+    const q = tableSearch.trim().toLowerCase();
+    if (!q) return activeResult.rows;
+    return activeResult.rows.filter((row) =>
+      activeResult.columns.some((col) =>
+        String(row[col.key] ?? '').toLowerCase().includes(q)
+      )
+    );
+  }, [activeResult, tableSearch]);
+
+  // Recalculate totalsRow live when inline search filters rows
+  const dynamicTotalsRow = useMemo(() => {
+    if (!activeResult || filteredRows.length === 0) return undefined;
+    const cols = activeResult.columns;
+    const hasSumCol = cols.some((c) => c.sumInTotal);
+    if (!hasSumCol && !activeResult.totalsRow) return undefined;
+    if (!tableSearch.trim() && activeResult.totalsRow && !hasSumCol) {
+      return activeResult.totalsRow;
+    }
+    const tot: Record<string, any> = {};
+    for (const col of cols) {
+      if (col.sumInTotal) {
+        tot[col.key] = Math.round(
+          filteredRows.reduce((s, r) => s + (Number(r[col.key]) || 0), 0) * 100
+        ) / 100;
+      } else {
+        tot[col.key] = '';
+      }
+    }
+    if (cols[0]?.key && !tot[cols[0].key]) {
+      tot[cols[0].key] = `TOTAL (${filteredRows.length})`;
+    }
+    return tot;
+  }, [activeResult, filteredRows, tableSearch]);
+
+  const getSortValue = (row: Record<string, any>, colKey: string) => row[colKey] ?? '';
+  const tableSort = useTableSort(filteredRows, getSortValue);
+
+  const bankAccountsOnly = useMemo(
+    () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
+    [accounts]
+  );
+
+  // Build printable data for active tabular report
+  const buildPrintableReport = (): PrintableReportData | null => {
+    if (!activeResult) return null;
+    const formattedTotals: Record<string, string | number> | undefined = dynamicTotalsRow
+      ? Object.fromEntries(
+        activeResult.columns.map((c) => [
+          c.key,
+          dynamicTotalsRow[c.key] !== '' && dynamicTotalsRow[c.key] !== undefined
+            ? formatCellValue(dynamicTotalsRow[c.key], c)
+            : '',
+        ])
+      )
+      : undefined;
+
+    return {
+      title: activeResult.title,
+      subtitle: activeResult.subtitle,
+      dateRange: isAllTime ? 'All Time' : `${formatDisplayDate(startDate)} to ${formatDisplayDate(endDate)}`,
+      filtersText: [
+        tableSearch ? `Search: "${tableSearch}"` : '',
+        voucherTypeFilter !== 'ALL' ? `Voucher: ${voucherTypeFilter}` : '',
+        statusFilter !== 'ALL' ? `Status: ${statusFilter}` : '',
+        paymentModeFilter !== 'ALL' ? `Payment: ${paymentModeFilter}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | '),
+      summaryCards: activeResult.kpis.slice(0, 4).map((k) => ({
+        label: k.label,
+        value: k.value,
+      })),
+      columns: activeResult.columns.map((c) => ({
+        key: c.key,
+        label: c.label,
+        align: c.align,
+        isCurrency: c.format === 'currency',
+        isMono: c.format === 'currency' || c.format === 'number' || c.format === 'percent' || c.format === 'date',
+      })),
+      rows: tableSort.sortedItems.map((row) =>
+        Object.fromEntries(
+          activeResult.columns.map((c) => [c.key, formatCellValue(row[c.key], c)])
+        )
+      ),
+      totalsRow: formattedTotals,
+    };
+  };
+
+  // Exports: Excel, CSV, PDF, Print
   const handleExportExcel = () => {
-    const filename = `${report.toUpperCase()}_${startDate}_to_${endDate}`;
-    const sheets: ExcelSheet[] = [];
+    const fileBase = `${report.toUpperCase()}_${isAllTime ? 'ALL_TIME' : `${startDate}_to_${endDate}`}`;
+    if (activeResult) {
+      const sheetRows: Record<string, any>[] = tableSort.sortedItems.map((r) => {
+        const obj: Record<string, any> = {};
+        for (const c of activeResult.columns) {
+          obj[c.label] = r[c.key] ?? '';
+        }
+        return obj;
+      });
+      if (dynamicTotalsRow) {
+        const totObj: Record<string, any> = {};
+        for (const c of activeResult.columns) {
+          totObj[c.label] = dynamicTotalsRow[c.key] ?? '';
+        }
+        sheetRows.push(totObj);
+      }
+      exportReportToExcel(fileBase, [
+        { name: activeResult.title.slice(0, 31), data: sheetRows },
+        ...(activeResult.kpis.length > 0
+          ? [{ name: 'Summary KPIs', data: activeResult.kpis.map((k) => ({ Metric: k.label, Value: k.value })) }]
+          : []),
+      ]);
+      return;
+    }
 
     if (report === 'pnl' && pnl) {
-      sheets.push({
-        name: 'Trading Account',
-        data: [
-          { Metric: 'Gross Sales', Amount: pnl.tradingAccount.grossSales },
-          { Metric: 'Less: Sale Returns', Amount: pnl.tradingAccount.saleReturns },
-          { Metric: 'Net Sales Revenue', Amount: pnl.tradingAccount.salesRevenue },
-          { Metric: 'Opening Stock Value', Amount: pnl.tradingAccount.openingStockValue },
-          { Metric: 'Gross Purchases', Amount: pnl.tradingAccount.grossPurchases },
-          { Metric: 'Less: Purchase Returns', Amount: pnl.tradingAccount.purchaseReturns },
-          { Metric: 'Net Purchases Cost', Amount: pnl.tradingAccount.purchasesCost },
-          { Metric: 'Closing Stock Value', Amount: pnl.tradingAccount.closingStockValue },
-          { Metric: 'Cost of Goods Sold (COGS)', Amount: pnl.tradingAccount.costOfGoodsSold },
-          { Metric: 'Gross Profit', Amount: pnl.tradingAccount.grossProfit },
-          { Metric: 'Gross Margin %', Amount: pnl.tradingAccount.grossProfitMargin },
-        ],
-      });
-      sheets.push({
-        name: 'Indirect Expenses',
-        data: pnl.pnlAccount.indirectExpenses.map((e) => ({
-          Category: e.category_name,
-          Amount: e.amount,
-        })),
-      });
-      sheets.push({
-        name: 'Net Profit',
-        data: [
-          { Metric: 'Gross Profit', Amount: pnl.tradingAccount.grossProfit },
-          { Metric: 'Total Indirect Expenses', Amount: pnl.pnlAccount.totalIndirectExpenses },
-          { Metric: 'Net Profit', Amount: pnl.pnlAccount.netProfit },
-          { Metric: 'Net Margin %', Amount: pnl.pnlAccount.netProfitMargin },
-        ],
-      });
+      exportReportToExcel(fileBase, [
+        {
+          name: 'Trading & P&L',
+          data: [
+            { Particular: 'Gross Sales', Amount: pnl.tradingAccount.grossSales },
+            { Particular: 'Sale Returns', Amount: pnl.tradingAccount.saleReturns },
+            { Particular: 'Net Sales Revenue', Amount: pnl.tradingAccount.salesRevenue },
+            { Particular: 'Opening Stock', Amount: pnl.tradingAccount.openingStockValue },
+            { Particular: 'Net Purchases', Amount: pnl.tradingAccount.purchasesCost },
+            { Particular: 'Closing Stock', Amount: pnl.tradingAccount.closingStockValue },
+            { Particular: 'COGS', Amount: pnl.tradingAccount.costOfGoodsSold },
+            { Particular: 'Gross Profit', Amount: pnl.tradingAccount.grossProfit },
+            { Particular: 'Indirect Expenses', Amount: pnl.pnlAccount.totalIndirectExpenses },
+            { Particular: 'Net Profit', Amount: pnl.pnlAccount.netProfit },
+          ],
+        },
+        {
+          name: 'Indirect Expenses',
+          data: pnl.pnlAccount.indirectExpenses.map((e) => ({ Category: e.category_name, Amount: e.amount })),
+        },
+      ]);
     } else if (report === 'balance_sheet' && balanceSheet) {
-      sheets.push({
-        name: 'Assets',
-        data: [
-          { Item: 'Fixed Assets', Amount: balanceSheet.assets.fixedAssets },
-          { Item: 'Closing Stock Value', Amount: balanceSheet.assets.currentAssets.closingStockValue },
-          { Item: 'Sundry Debtors', Amount: balanceSheet.assets.currentAssets.sundryDebtors },
-          { Item: 'Cash in Hand', Amount: balanceSheet.assets.currentAssets.cashInHand },
-          { Item: 'Bank Balances', Amount: balanceSheet.assets.currentAssets.bankBalances },
-          { Item: 'ITC Receivable', Amount: balanceSheet.assets.currentAssets.itcReceivable },
-          { Item: 'Total Assets', Amount: balanceSheet.assets.totalAssets },
-        ],
-      });
-      sheets.push({
-        name: 'Liabilities & Equity',
-        data: [
-          { Item: 'Sundry Creditors', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.sundryCreditors },
-          { Item: 'Output GST Payable', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.outputGstPayable },
-          { Item: 'Owner Capital / Equity', Amount: balanceSheet.liabilitiesAndEquity.equity.ownersCapital },
-          { Item: 'Retained Earnings', Amount: balanceSheet.liabilitiesAndEquity.equity.retainedEarnings },
-          { Item: 'Total Liabilities & Equity', Amount: balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity },
-        ],
-      });
+      exportReportToExcel(fileBase, [
+        {
+          name: 'Balance Sheet',
+          data: [
+            { Side: 'Assets', Head: 'Fixed Assets', Amount: balanceSheet.assets.fixedAssets },
+            { Side: 'Assets', Head: 'Closing Stock', Amount: balanceSheet.assets.currentAssets.closingStockValue },
+            { Side: 'Assets', Head: 'Sundry Debtors', Amount: balanceSheet.assets.currentAssets.sundryDebtors },
+            { Side: 'Assets', Head: 'Cash in Hand', Amount: balanceSheet.assets.currentAssets.cashInHand },
+            { Side: 'Assets', Head: 'Bank Balances', Amount: balanceSheet.assets.currentAssets.bankBalances },
+            { Side: 'Assets', Head: 'ITC Receivable', Amount: balanceSheet.assets.currentAssets.itcReceivable },
+            { Side: 'Assets', Head: 'TOTAL ASSETS', Amount: balanceSheet.assets.totalAssets },
+            { Side: 'Liabilities', Head: 'Sundry Creditors', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.sundryCreditors },
+            { Side: 'Liabilities', Head: 'Output GST Payable', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.outputGstPayable },
+            { Side: 'Liabilities', Head: 'Loans & Borrowings', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.loansAndBorrowings },
+            { Side: 'Equity', Head: "Owner's Capital", Amount: balanceSheet.liabilitiesAndEquity.equity.ownersCapital },
+            { Side: 'Equity', Head: 'Retained Earnings', Amount: balanceSheet.liabilitiesAndEquity.equity.retainedEarnings },
+            { Side: 'Liabilities & Equity', Head: 'TOTAL', Amount: balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity },
+          ],
+        },
+      ]);
+    } else if (report === 'cash_flow' && cashFlow) {
+      exportReportToExcel(fileBase, [
+        {
+          name: 'Cash Flow',
+          data: [
+            { Activity: 'Opening Cash + Bank', Amount: cashFlow.openingCashAndBank },
+            { Activity: 'Receipts from Customers', Amount: cashFlow.operatingActivities.receiptsFromCustomers },
+            { Activity: 'Payments to Suppliers', Amount: -cashFlow.operatingActivities.paymentsToSuppliers },
+            { Activity: 'Operating Expenses Paid', Amount: -cashFlow.operatingActivities.operatingExpensesPaid },
+            { Activity: 'Net Operating Cash Flow', Amount: cashFlow.operatingActivities.netOperatingCashFlow },
+            { Activity: 'Fixed Asset Purchases', Amount: -cashFlow.investingActivities.fixedAssetPurchases },
+            { Activity: 'Net Financing Cash Flow', Amount: cashFlow.financingActivities.netFinancingCashFlow },
+            { Activity: 'Closing Cash + Bank', Amount: cashFlow.closingCashAndBank },
+          ],
+        },
+      ]);
     } else if (report === 'gstr1' && gstr1) {
-      sheets.push({
-        name: 'B2B (4A, 4B)',
-        data: gstr1.b2b.map((r) => ({
-          GSTIN: r.gstin,
-          Party: r.partyName,
-          'Invoice No': r.invoiceNumber,
-          Date: r.invoiceDate,
-          'Invoice Value': r.invoiceValue,
-          POS: r.placeOfSupply,
-          'Tax Rate (%)': r.taxRate,
-          Taxable: r.taxableValue,
-          IGST: r.igst,
-          CGST: r.cgst,
-          SGST: r.sgst,
-          Cess: r.cess,
-        })),
-      });
-      sheets.push({
-        name: 'B2CL (5A)',
-        data: gstr1.b2cl.map((r) => ({
-          'Invoice No': r.invoiceNumber,
-          Date: r.invoiceDate,
-          'Invoice Value': r.invoiceValue,
-          POS: r.placeOfSupply,
-          'Tax Rate (%)': r.taxRate,
-          Taxable: r.taxableValue,
-          IGST: r.igst,
-          Cess: r.cess,
-        })),
-      });
-      sheets.push({
-        name: 'B2CS (7)',
-        data: gstr1.b2cs.map((r) => ({
-          POS: r.placeOfSupply,
-          'Tax Rate (%)': r.taxRate,
-          Taxable: r.taxableValue,
-          IGST: r.igst,
-          CGST: r.cgst,
-          SGST: r.sgst,
-          Cess: r.cess,
-        })),
-      });
-      sheets.push({
-        name: 'CDNR (9B)',
-        data: gstr1.cdnr.map((r) => ({
-          GSTIN: r.gstin,
-          Party: r.partyName,
-          'Note No': r.noteNumber,
-          Date: r.noteDate,
-          Value: r.noteValue,
-          Taxable: r.taxableValue,
-          IGST: r.igst,
-          CGST: r.cgst,
-          SGST: r.sgst,
-        })),
-      });
-      sheets.push({
-        name: 'HSN Summary (12)',
-        data: gstr1.hsnSummary.map((h) => ({
-          HSN: h.hsnCode,
-          Description: h.description,
-          UQC: h.uqc,
-          Quantity: h.totalQty,
-          'Total Value': h.totalValue,
-          Taxable: h.taxableValue,
-          IGST: h.igst,
-          CGST: h.cgst,
-          SGST: h.sgst,
-        })),
-      });
+      exportReportToExcel(fileBase, [
+        { name: 'B2B', data: gstr1.b2b },
+        { name: 'B2CL', data: gstr1.b2cl },
+        { name: 'B2CS', data: gstr1.b2cs },
+        { name: 'CDNR', data: gstr1.cdnr },
+        { name: 'HSN Summary', data: gstr1.hsnSummary },
+      ]);
     } else if (report === 'gstr2' && gstr2) {
-      sheets.push({
-        name: 'B2B Purchases',
-        data: gstr2.b2bPurchases.map((p) => ({
-          Supplier: p.supplierName,
-          GSTIN: p.supplierGstin,
-          'Bill No': p.billNumber,
-          Date: p.billDate,
-          Value: p.billValue,
-          Taxable: p.taxableValue,
-          IGST: p.igst,
-          CGST: p.cgst,
-          SGST: p.sgst,
-          Eligibility: p.itcEligibility,
-        })),
-      });
-    } else if (report === 'stock_summary') {
-      sheets.push({
-        name: 'Stock Summary',
-        data: stockSummary.map((s) => ({
-          Item: s.item_name,
-          HSN: s.item_hsn,
-          Category: s.category_name,
-          Unit: s.unit_name,
-          'Opening Qty': s.opening_qty,
-          'Inward Qty': s.inward_qty,
-          'Outward Qty': s.outward_qty,
-          'Closing Qty': s.closing_qty,
-          'Purchase Price': s.purchase_price,
-          'Stock Value': s.stock_value,
-        })),
-      });
-    } else if (report === 'party_statement' && partyStatement) {
-      sheets.push({
-        name: 'Party Ledger',
-        data: partyStatement.transactions.map((t) => ({
-          Date: t.date,
-          Voucher: t.voucher_type,
-          'Ref No': t.voucher_number,
-          Description: t.description,
-          Debit: t.debit,
-          Credit: t.credit,
-          'Running Balance': t.running_balance,
-        })),
-      });
-    } else if ((report === 'receivables_aging' || report === 'payables_aging') && partyAging) {
-      sheets.push({
-        name: 'Aging Report',
-        data: partyAging.parties.map((p) => ({
-          Party: p.party_name,
-          Phone: p.phone,
-          Current: p.current,
-          '1-30 Days': p.bucket_1_30,
-          '31-60 Days': p.bucket_31_60,
-          '61-90 Days': p.bucket_61_90,
-          '90+ Days': p.bucket_90_plus,
-          'Total Due': p.total_due,
-        })),
-      });
-    } else if (report === 'bill_wise_profit') {
-      sheets.push({
-        name: 'Bill-Wise Profit',
-        data: billWiseProfit.map((b) => ({
-          'Invoice No': b.invoice_number,
-          Date: b.invoice_date,
-          Customer: b.customer_name,
-          'Revenue (Ex-Tax)': b.revenueExclTax,
-          COGS: b.cogs,
-          'Gross Profit': b.grossProfit,
-          'Margin (%)': b.profitMarginPercent,
-        })),
-      });
-    }
-
-    if (sheets.length > 0) {
-      exportReportToExcel(filename, sheets);
+      exportReportToExcel(fileBase, [{ name: 'GSTR-2 Inward', data: gstr2.b2bPurchases }]);
+    } else if (report === 'gstr3b' && gstr3b) {
+      exportReportToExcel(fileBase, [
+        {
+          name: 'GSTR-3B Summary',
+          data: [
+            { Table: '3.1(a) Outward Taxable', ...gstr3b.table31_outwardSupplies.taxableOutward },
+            { Table: '4 Net ITC Available', ...gstr3b.table4_eligibleItc.netItcAvailable },
+            { Table: '6.1 Paid via ITC', ...gstr3b.table61_paymentOfTax.paidThroughItc },
+            { Table: '6.1 Cash Payable', ...gstr3b.table61_paymentOfTax.taxPayableInCash },
+          ],
+        },
+      ]);
     }
   };
 
-  // Handle JSON Export (GST Portal format)
-  const handleExportJson = () => {
-    if (report === 'gstr1' && gstr1) {
-      exportJsonFile(`GSTR1_${startDate}_${endDate}`, gstr1);
-    } else if (report === 'eway_bill' && ewayPayload) {
-      exportJsonFile(`EWayBill_${ewayPayload.docNo}`, ewayPayload);
-    } else if (report === 'einvoice' && einvoicePayload) {
-      exportJsonFile(`EInvoice_${einvoicePayload.DocDtls.No}`, einvoicePayload);
+  const handleExportCsv = () => {
+    const fileBase = `${report.toUpperCase()}_${isAllTime ? 'ALL_TIME' : `${startDate}_to_${endDate}`}`;
+    if (activeResult) {
+      const headers = activeResult.columns.map((c) => c.label);
+      const dataRows = tableSort.sortedItems.map((r) =>
+        activeResult.columns.map((c) => r[c.key] ?? '')
+      );
+      if (dynamicTotalsRow) {
+        dataRows.push(activeResult.columns.map((c) => dynamicTotalsRow[c.key] ?? ''));
+      }
+      exportToCsv(fileBase, headers, dataRows);
+    } else if (report === 'gstr1' && gstr1) {
+      exportToCsv(
+        fileBase,
+        ['GSTIN', 'Party', 'Invoice #', 'Date', 'POS', 'Rate %', 'Taxable', 'CGST', 'SGST', 'IGST', 'Value'],
+        gstr1.b2b.map((r) => [
+          r.gstin,
+          r.partyName,
+          r.invoiceNumber,
+          r.invoiceDate,
+          r.placeOfSupply,
+          r.taxRate,
+          r.taxableValue,
+          r.cgst,
+          r.sgst,
+          r.igst,
+          r.invoiceValue,
+        ])
+      );
+    } else if (report === 'gstr2' && gstr2) {
+      exportToCsv(
+        fileBase,
+        ['GSTIN', 'Supplier', 'Bill #', 'Date', 'Taxable', 'CGST', 'SGST', 'IGST', 'Value', 'ITC'],
+        gstr2.b2bPurchases.map((b) => [
+          b.supplierGstin,
+          b.supplierName,
+          b.billNumber,
+          b.billDate,
+          b.taxableValue,
+          b.cgst,
+          b.sgst,
+          b.igst,
+          b.billValue,
+          b.itcEligibility,
+        ])
+      );
+    } else {
+      void exportReportToPdf(fileBase);
     }
   };
 
-  const copyJsonPayload = (payload: any) => {
-    navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
-    setCopiedJson(true);
-    setTimeout(() => setCopiedJson(false), 2000);
+  const handlePrint = () => {
+    const printable = buildPrintableReport();
+    if (printable) {
+      setPrintTarget({ kind: 'report', report: printable });
+    } else {
+      void printReportView(activeCatalogItem.label);
+    }
   };
+
+  const handleRowPrint = async (row: Record<string, any>) => {
+    if (!row.txnId || !row.txnType) return;
+    const tp = Number(row.txnType);
+    try {
+      if (tp === 2 || tp === 23 || tp === 28) {
+        const res = await window.api.getPurchaseTransaction(row.txnId);
+        if (res) {
+          setPrintTarget({ kind: 'purchase', transaction: res });
+          return;
+        }
+      } else if ([1, 101, 21, 24, 27, 30, 83].includes(tp)) {
+        const res = await window.api.getSalesTransaction(row.txnId);
+        if (res) {
+          setPrintTarget({ kind: 'sale', transaction: res });
+          return;
+        }
+      }
+      openEditableTransaction(row.txnId, tp);
+    } catch {
+      openEditableTransaction(row.txnId, tp);
+    }
+  };
+
+  const isCustomStructuredView = ['pnl', 'balance_sheet', 'cash_flow', 'gstr1', 'gstr2', 'gstr3b'].includes(report);
+  const totalReportsCount = REPORT_CATALOG.reduce((s, g) => s + g.items.length, 0);
 
   return (
-    <div className="flex flex-col md:flex-row min-h-full bg-background">
-      {/* 1. LEFT CATEGORY & REPORT SELECTOR SIDEBAR */}
-      <div className="w-full md:w-64 border-r border-border bg-card/40 flex flex-col shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)] overflow-y-auto">
-        <div className="p-4 border-b border-border">
-          <div className="flex items-center gap-2 text-foreground font-semibold">
-            <FileBarChart2 className="w-5 h-5 text-primary" />
-            <span>Reports & Analytics</span>
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">Statutory GST & Financials</p>
-        </div>
-
-        {/* Categories & Sub-reports matching Vyapar 9 Categories (Screenshots 175950.png, 180000.png, 180009.png) */}
-        <div className="p-3 space-y-4">
-          {/* Category 1: Transaction Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-blue-500" />
-              <span>1. Transaction Reports</span>
+    <div className="flex flex-col md:flex-row min-h-full bg-background text-foreground">
+      {/* 1. LEFT REPORT NAVIGATOR RAIL (Sticky, 9 Clean Categories) */}
+      <aside className="w-full md:w-72 border-r border-border bg-card/40 flex flex-col shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
+        <div className="p-3.5 border-b border-border space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold text-sm text-foreground">
+              <FileBarChart2 className="w-5 h-5 text-primary" />
+              <span>Reports &amp; Analytics</span>
             </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'sale_register', label: 'Sale (Sales Register)', cat: 'TRANSACTION' },
-                { id: 'purchase_register', label: 'Purchase (Purchase Register)', cat: 'TRANSACTION' },
-                { id: 'day_book', label: 'Day Book', cat: 'TRANSACTION' },
-                { id: 'all_transactions', label: 'All Transactions', cat: 'TRANSACTION' },
-                { id: 'bill_wise_profit', label: 'Bill-Wise Profit', cat: 'TRANSACTION' },
-                { id: 'cash_flow', label: 'Cash Flow Statement', cat: 'TRANSACTION' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory(item.cat as ReportCategory);
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
+              {totalReportsCount}
+            </span>
           </div>
 
-          {/* Category 2: Party Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-purple-500" />
-              <span>2. Party Reports</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'party_statement', label: 'Party Statement (Ledger)' },
-                { id: 'receivables_aging', label: 'Party-wise Outstanding (Debtors)' },
-                { id: 'payables_aging', label: 'Party-wise Outstanding (Creditors)' },
-                { id: 'all_parties_ledger', label: 'All Parties Ledger' },
-                { id: 'party_item_rate', label: 'Party-wise Item Rate' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('PARTY');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 3: Item & Stock Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Package className="w-3.5 h-3.5 text-amber-500" />
-              <span>3. Item / Stock Reports</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'stock_summary', label: 'Stock Summary' },
-                { id: 'low_stock', label: 'Low Stock Report' },
-                { id: 'stock_ledger', label: 'Item Stock Movement Ledger' },
-                { id: 'item_sales', label: 'Item-wise Sales' },
-                { id: 'item_pnl', label: 'Item-wise Profit/Loss' },
-                { id: 'batch_serial', label: 'Batch / Serial Tracking' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('INVENTORY');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 4: GST Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
-              <span>4. GST Reports</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'gstr1', label: 'GSTR-1 (Outward Sales)' },
-                { id: 'gstr2', label: 'GSTR-2 (Inward Register)' },
-                { id: 'gstr3b', label: 'GSTR-3B Summary' },
-                { id: 'hsn_summary', label: 'HSN Summary' },
-                { id: 'eway_bill', label: 'E-Way Bill / E-Invoice' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('GST');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 5: Business Status (Financial Statements) */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
-              <span>5. Business Status (Financials)</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'pnl', label: 'Profit & Loss (P&L)', cat: 'FINANCIALS' },
-                { id: 'balance_sheet', label: 'Balance Sheet', cat: 'FINANCIALS' },
-                { id: 'trial_balance', label: 'Trial Balance', cat: 'FINANCIALS' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory(item.cat as ReportCategory);
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 6: Expense Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <TrendingDown className="w-3.5 h-3.5 text-rose-500" />
-              <span>6. Expense Reports</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'expense_category', label: 'Expense Category Summary' },
-                { id: 'expense_item', label: 'Expense Item Report' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('EXPENSE');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 7: Loan & Asset Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Building className="w-3.5 h-3.5 text-indigo-500" />
-              <span>7. Loan & Asset Reports</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'loan_accounts', label: 'Loan Accounts Summary' },
-                { id: 'fixed_assets', label: 'Fixed Assets & Depreciation' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('LOAN_ASSET');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 8: Tax Deduction Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Scale className="w-3.5 h-3.5 text-cyan-500" />
-              <span>8. Tax Deduction (TDS/TCS)</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'tds_summary', label: 'TDS Receivable & Payable' },
-                { id: 'tcs_summary', label: 'TCS Collected & Deposited' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('TAX_DEDUCTION');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Category 9: Audit & Verification Reports */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-teal-500" />
-              <span>9. Audit & Verification</span>
-            </div>
-            <div className="space-y-0.5">
-              {[
-                { id: 'recycle_bin', label: 'Recycle Bin (Deleted Records)' },
-                { id: 'audit_log', label: 'Audit Trail / Activity Log' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setCategory('AUDIT');
-                    setReport(item.id as ReportType);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${
-                    report === item.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:bg-secondary'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {report === item.id && <ChevronRight className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-muted-foreground" />
+            <input
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder={`Search ${totalReportsCount} reports...`}
+              className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg bg-secondary border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+            {navSearch && (
+              <button
+                type="button"
+                onClick={() => setNavSearch('')}
+                className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
-      </div>
 
-      {/* 2. MAIN REPORT DISPLAY AREA */}
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+          {filteredCatalog.map((group) => {
+            const isCollapsed = !navSearch && Boolean(collapsedCats[group.category]);
+            const hasActiveChild = group.items.some((i) => i.id === report);
+            return (
+              <div key={group.category} className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedCats((prev) => ({ ...prev, [group.category]: !prev[group.category] }))
+                  }
+                  className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[10.5px] uppercase tracking-wider font-bold transition-colors ${hasActiveChild || category === group.category
+                    ? 'text-primary bg-primary/5'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
+                    }`}
+                >
+                  <span>{group.title}</span>
+                  {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+
+                {!isCollapsed && (
+                  <div className="space-y-0.5 pl-1">
+                    {group.items.map((item) => {
+                      const active = report === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setReport(item.id)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between ${active
+                            ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                            : 'text-foreground/85 hover:bg-secondary'
+                            }`}
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {active && <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </aside>
+
+      {/* 2. MAIN REPORT WORKSPACE (Full-Page Natural Scroll) */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Filter & Export Toolbar */}
-        <div className="p-4 border-b border-border bg-card/60 flex flex-wrap items-center justify-between gap-3">
-          {/* Preset Buttons & Custom Pickers */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-secondary/80 rounded-lg p-0.5 border border-border">
+        {/* Top Unified Filter & Export Header */}
+        <div className="p-4 border-b border-border bg-card/60 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {/* Time Presets */}
+            <div className="flex flex-wrap items-center gap-1 bg-secondary/80 rounded-xl p-1 border border-border">
               {(
                 [
                   { id: 'today', label: 'Today' },
+                  { id: 'this_week', label: 'This Week' },
                   { id: 'this_month', label: 'This Month' },
                   { id: 'last_month', label: 'Last Month' },
                   { id: 'this_quarter', label: 'Quarter' },
-                  { id: 'this_fy', label: 'FY 24-25' },
+                  { id: 'half_year', label: 'Half Year' },
+                  { id: 'this_fy', label: 'FY 2026-27' },
+                  { id: 'all_time', label: 'All Time' },
                 ] as { id: DatePreset; label: string }[]
               ).map((p) => (
                 <button
                   key={p.id}
+                  type="button"
                   onClick={() => setDatePreset(p.id)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    preset === p.id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors ${preset === p.id
+                    ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   {p.label}
                 </button>
               ))}
             </div>
 
-            {/* Dual Calendar Date Pickers (From & To Calendar Symbols) */}
-            <DateRangePickers
-              startDate={startDate}
-              endDate={endDate}
-              onStartChange={(d) => setDateRange(d, endDate)}
-              onEndChange={(d) => setDateRange(startDate, d)}
-              variant="pill"
-            />
-
-            {/* Conditional Dropdown Filter: Item Picker */}
-            {report === 'stock_ledger' && (
-              <select
-                value={selectedItemId || ''}
-                onChange={(e) => setSelectedItemId(parseInt(e.target.value, 10))}
-                className="text-xs bg-background border border-border rounded-lg px-2.5 py-1 text-foreground focus:outline-none"
+            {/* Dual Date Pickers + Refresh */}
+            <div className="flex items-center gap-2">
+              <DateRangePickers
+                startDate={startDate}
+                endDate={endDate}
+                onStartChange={(d) => setDateRange(d, endDate)}
+                onEndChange={(d) => setDateRange(startDate, d)}
+                variant="pill"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => loadActiveReport()}
+                disabled={loading}
+                className="h-8 gap-1.5 text-xs"
+                title="Re-query SQLite Report"
               >
-                {items.map((i) => (
-                  <option key={i.item_id} value={i.item_id}>
-                    {i.item_name} ({i.item_stock_quantity} left)
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {/* Conditional Dropdown Filter: Party Picker */}
-            {report === 'party_statement' && (
-              <select
-                value={selectedPartyId || ''}
-                onChange={(e) => setSelectedPartyId(parseInt(e.target.value, 10))}
-                className="text-xs bg-background border border-border rounded-lg px-2.5 py-1 text-foreground focus:outline-none"
-              >
-                {parties.map((p) => (
-                  <option key={p.name_id} value={p.name_id}>
-                    {p.full_name} ({p.name_type === 1 ? 'Customer' : p.name_type === 2 ? 'Supplier' : 'Both'})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {/* Conditional Dropdown Filter: Invoice Picker for E-Way/E-Invoice */}
-            {report === 'eway_bill' && (
-              <select
-                value={selectedTxnId || ''}
-                onChange={(e) => setSelectedTxnId(parseInt(e.target.value, 10))}
-                className="text-xs bg-background border border-border rounded-lg px-2.5 py-1 text-foreground focus:outline-none"
-              >
-                {transactions.map((t) => (
-                  <option key={t.txn_id} value={t.txn_id}>
-                    {t.txn_ref_number_char || `INV-${t.txn_id}`} — {t.customer_name || 'Customer'} (₹{t.txn_cash_amount + t.txn_balance_amount})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <Button variant="ghost" size="sm" onClick={() => loadActiveReport()} title="Refresh Data">
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </Button>
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </Button>
+            </div>
           </div>
 
-          {/* Export Action Buttons */}
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={handleExportExcel} className="gap-1.5 text-xs">
-              <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
-              <span>Export Excel</span>
-            </Button>
+          {/* Export Action Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-border/50">
+            <div className="text-xs text-muted-foreground">
+              Active Report: <strong className="text-foreground">{activeCatalogItem.label}</strong>
+              <span className="mx-2 text-border">|</span>
+              Range:{' '}
+              <span className="font-mono text-foreground">
+                {isAllTime ? 'All Time' : `${formatDisplayDate(startDate)} → ${formatDisplayDate(endDate)}`}
+              </span>
+            </div>
 
-            {['gstr1', 'eway_bill'].includes(report) && (
-              <Button variant="outline" size="sm" onClick={handleExportJson} className="gap-1.5 text-xs">
-                <Download className="w-4 h-4 text-blue-500" />
-                <span>GST JSON</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={handleExportExcel} className="h-8 gap-1.5 text-xs">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Export Excel</span>
               </Button>
-            )}
-
-            <Button variant="outline" size="sm" onClick={() => exportReportToPdf(`Report_${report}_${startDate}_${endDate}`)} className="gap-1.5 text-xs">
-              <Download className="w-4 h-4 text-emerald-500" />
-              <span>Save PDF</span>
-            </Button>
-
-            <Button variant="outline" size="sm" onClick={() => printReportView(`Report - ${report.toUpperCase()}`)} className="gap-1.5 text-xs">
-              <Printer className="w-4 h-4 text-muted-foreground" />
-              <span>Print</span>
-            </Button>
+              <Button variant="outline" size="sm" onClick={handleExportCsv} className="h-8 gap-1.5 text-xs">
+                <FileText className="w-3.5 h-3.5 text-sky-500" />
+                <span>Export CSV</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => exportReportToPdf(`${report}_${startDate}_${endDate}`)}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Save PDF</span>
+              </Button>
+              <Button size="sm" onClick={handlePrint} className="h-8 gap-1.5 text-xs">
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </Button>
+            </div>
           </div>
         </div>
 
-        {/* Scrollable Report Content */}
-        <div id="reports-printable-area" className="p-6 space-y-6">
+        {/* Report Body Content */}
+        <div id="reports-printable-area" className="p-6 space-y-5">
           {error && (
             <div className="p-3 bg-destructive/10 border border-destructive/20 text-destructive text-xs rounded-xl flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -745,1156 +694,374 @@ export const ReportsView: React.FC = () => {
             </div>
           )}
 
-          {/* ----------------------------------------------------------- */}
-          {/* A. PROFIT & LOSS VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'pnl' && pnl && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">Statement of Profit & Loss</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Trading & Profit/Loss statement from {pnl.startDate} to {pnl.endDate}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <span className="text-xs text-muted-foreground">Net Margin</span>
-                    <div className={`text-lg font-bold ${pnl.pnlAccount.netProfit >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                      {pnl.pnlAccount.netProfitMargin}%
-                    </div>
-                  </div>
-                  <Badge variant={pnl.pnlAccount.netProfit >= 0 ? 'success' : 'destructive'} className="text-sm px-3 py-1">
-                    Net {pnl.pnlAccount.netProfit >= 0 ? 'Profit' : 'Loss'}: ₹ {pnl.pnlAccount.netProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </Badge>
-                </div>
+          {/* Contextual Filters & Inline Search inside Report Card */}
+          <div className="bg-card border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Inline Search */}
+              <div className="relative w-64 sm:w-72">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search within report..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg bg-secondary border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                {tableSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTableSearch('')}
+                    className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
-              {/* Trading Account Card */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold flex items-center justify-between">
-                    <span>1. Trading Account (Gross Profit)</span>
-                    <span className="text-xs text-muted-foreground">Revenue & Direct COGS</span>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Gross Sales (Outward Supplies Ex-Tax)</span>
-                    <span className="font-mono font-medium">₹ {pnl.tradingAccount.grossSales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/50 text-rose-500">
-                    <span>Less: Sale Returns (Credit Notes)</span>
-                    <span className="font-mono font-medium">- ₹ {pnl.tradingAccount.saleReturns.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 font-semibold bg-secondary/30 px-2 rounded">
-                    <span>Net Sales Revenue</span>
-                    <span className="font-mono text-emerald-500">₹ {pnl.tradingAccount.salesRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
+              {/* Dynamic Entity Pickers */}
+              {activeCatalogItem.needsPartySelector && (
+                <select
+                  value={selectedPartyId || ''}
+                  onChange={(e) => setSelectedPartyId(Number(e.target.value))}
+                  className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {parties.map((p) => (
+                    <option key={p.name_id} value={p.name_id}>
+                      {p.full_name}
+                    </option>
+                  ))}
+                </select>
+              )}
 
-                  <div className="pt-2 text-muted-foreground font-semibold">Cost of Goods Sold (COGS) Breakdown:</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2">
-                    <div className="p-2 bg-secondary/40 rounded-lg">
-                      <div className="text-[10px] text-muted-foreground">Opening Stock</div>
-                      <div className="font-mono font-semibold">₹ {pnl.tradingAccount.openingStockValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                    </div>
-                    <div className="p-2 bg-secondary/40 rounded-lg">
-                      <div className="text-[10px] text-muted-foreground">Net Purchases</div>
-                      <div className="font-mono font-semibold">₹ {pnl.tradingAccount.purchasesCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                    </div>
-                    <div className="p-2 bg-secondary/40 rounded-lg">
-                      <div className="text-[10px] text-muted-foreground">Closing Stock</div>
-                      <div className="font-mono font-semibold text-blue-500">₹ {pnl.tradingAccount.closingStockValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                    </div>
-                    <div className="p-2 bg-secondary/40 rounded-lg">
-                      <div className="text-[10px] text-muted-foreground">Calculated COGS</div>
-                      <div className="font-mono font-semibold text-rose-500">₹ {pnl.tradingAccount.costOfGoodsSold.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                    </div>
-                  </div>
+              {activeCatalogItem.needsItemSelector && (
+                <select
+                  value={selectedItemId || ''}
+                  onChange={(e) => setSelectedItemId(Number(e.target.value))}
+                  className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {items
+                    .filter((it) => it.item_type === 1)
+                    .map((it) => (
+                      <option key={it.item_id} value={it.item_id}>
+                        {it.item_name}
+                      </option>
+                    ))}
+                </select>
+              )}
 
-                  <div className="flex justify-between py-2 text-sm font-bold bg-primary/10 px-3 rounded-lg border border-primary/20">
-                    <span>Gross Profit (Revenue - COGS)</span>
-                    <span className="font-mono text-primary">₹ {pnl.tradingAccount.grossProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ({pnl.tradingAccount.grossProfitMargin}%)</span>
-                  </div>
-                </CardContent>
-              </Card>
+              {activeCatalogItem.needsBankSelector && (
+                <select
+                  value={selectedBankAccountId || ''}
+                  onChange={(e) => setSelectedBankAccountId(Number(e.target.value))}
+                  className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  {bankAccountsOnly.map((b) => (
+                    <option key={b.account_id} value={b.account_id}>
+                      {b.account_name} {b.bank_name ? `(${b.bank_name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
 
-              {/* Operating Expenses & Net Profit Card */}
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold flex items-center justify-between">
-                    <span>2. Operating & Indirect Expenses</span>
-                    <span className="text-xs text-muted-foreground">Overhead Breakdown</span>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  {pnl.pnlAccount.indirectExpenses.length === 0 ? (
-                    <div className="text-muted-foreground py-2 text-center">No indirect expenses recorded in this period.</div>
-                  ) : (
-                    <div className="divide-y divide-border/50">
-                      {pnl.pnlAccount.indirectExpenses.map((exp) => (
-                        <div key={exp.category_id} className="flex justify-between py-1.5">
-                          <span>{exp.category_name}</span>
-                          <span className="font-mono">₹ {exp.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      ))}
-                    </div>
+              {/* Voucher Type Filter */}
+              {activeCatalogItem.needsVoucherFilter && (
+                <select
+                  value={voucherTypeFilter}
+                  onChange={(e) => setVoucherTypeFilter(e.target.value)}
+                  className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  <option value="ALL">All Voucher Types</option>
+                  <option value="SALE">Sale / POS Invoices</option>
+                  <option value="PURCHASE">Purchase Bills</option>
+                  <option value="PAYMENT_IN">Payment-In</option>
+                  <option value="PAYMENT_OUT">Payment-Out</option>
+                  <option value="EXPENSE">Expenses</option>
+                  <option value="CREDIT_NOTE">Credit Notes (Sale Return)</option>
+                  <option value="DEBIT_NOTE">Debit Notes (Pur. Return)</option>
+                  <option value="SALE_ORDER">Sale Orders</option>
+                  <option value="PURCHASE_ORDER">Purchase Orders</option>
+                  <option value="DELIVERY_CHALLAN">Delivery Challans</option>
+                  <option value="ESTIMATE">Estimates / Proforma</option>
+                  <option value="CONTRA">Contra Transfers</option>
+                </select>
+              )}
+
+              {/* Payment Mode & Status Filter */}
+              {activeCatalogItem.needsStatusFilter && (
+                <>
+                  {(report === 'sale_register' || report === 'purchase_register' || report === 'all_transactions') && (
+                    <select
+                      value={paymentModeFilter}
+                      onChange={(e) => setPaymentModeFilter(e.target.value)}
+                      className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="ALL">All Payment Modes</option>
+                      <option value="Cash">Cash</option>
+                      <option value="UPI / QR">UPI / QR</option>
+                      <option value="Bank Transfer / NEFT">Bank Transfer / NEFT</option>
+                      <option value="Credit / Debit Card">Credit / Debit Card</option>
+                      <option value="Cheque">Cheque</option>
+                    </select>
                   )}
 
-                  <div className="flex justify-between py-1.5 border-t border-border font-medium text-muted-foreground">
-                    <span>Total Overhead Expenses</span>
-                    <span className="font-mono">₹ {pnl.pnlAccount.totalIndirectExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-
-                  <div className={`flex justify-between py-3 text-base font-bold px-3 rounded-xl border ${pnl.pnlAccount.netProfit >= 0 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500' : 'bg-rose-500/10 border-rose-500/30 text-rose-500'}`}>
-                    <span>Net {pnl.pnlAccount.netProfit >= 0 ? 'Profit' : 'Loss'} for the Period</span>
-                    <span className="font-mono">₹ {pnl.pnlAccount.netProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* B. BALANCE SHEET VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'balance_sheet' && balanceSheet && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">Balance Sheet</h2>
-                  <p className="text-xs text-muted-foreground">Financial position as of {balanceSheet.asOfDate}</p>
-                </div>
-                <Badge variant={balanceSheet.isBalanced ? 'success' : 'destructive'} className="text-xs px-3 py-1 gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Double-Entry Equilibrium Verified</span>
-                </Badge>
-              </div>
-
-              {/* Equilibrium Status Banner */}
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 rounded-xl text-xs flex items-center justify-between">
-                <span className="font-medium">Total Assets === Total Liabilities + Equity</span>
-                <span className="font-mono font-bold">Difference: ₹ {balanceSheet.difference.toFixed(2)}</span>
-              </div>
-
-              {/* Two Column Layout: Assets vs Liabilities */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Assets Column */}
-                <Card>
-                  <CardHeader className="pb-3 border-b border-border/60">
-                    <CardTitle className="text-sm font-bold flex items-center justify-between text-emerald-500">
-                      <span>ASSETS</span>
-                      <span className="font-mono">₹ {balanceSheet.assets.totalAssets.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 pt-3 text-xs">
-                    <div>
-                      <div className="font-semibold text-muted-foreground mb-1 uppercase text-[10px]">Current Assets</div>
-                      <div className="space-y-1.5 divide-y divide-border/40">
-                        <div className="flex justify-between pt-1">
-                          <span>Closing Stock Valuation</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.assets.currentAssets.closingStockValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Sundry Debtors (Customer Receivables)</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.assets.currentAssets.sundryDebtors.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Cash in Hand</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.assets.currentAssets.cashInHand.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Bank Accounts</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.assets.currentAssets.bankBalances.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Input Tax Credit (ITC) Receivable</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.assets.currentAssets.itcReceivable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-border flex justify-between font-bold text-sm text-foreground">
-                      <span>TOTAL ASSETS</span>
-                      <span className="font-mono text-emerald-500">₹ {balanceSheet.assets.totalAssets.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Liabilities & Equity Column */}
-                <Card>
-                  <CardHeader className="pb-3 border-b border-border/60">
-                    <CardTitle className="text-sm font-bold flex items-center justify-between text-blue-500">
-                      <span>LIABILITIES & EQUITY</span>
-                      <span className="font-mono">₹ {balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 pt-3 text-xs">
-                    <div>
-                      <div className="font-semibold text-muted-foreground mb-1 uppercase text-[10px]">Current Liabilities</div>
-                      <div className="space-y-1.5 divide-y divide-border/40">
-                        <div className="flex justify-between pt-1">
-                          <span>Sundry Creditors (Supplier Payables)</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.liabilitiesAndEquity.currentLiabilities.sundryCreditors.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Output GST Payable</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.liabilitiesAndEquity.currentLiabilities.outputGstPayable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Loans & Borrowings</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.liabilitiesAndEquity.currentLiabilities.loansAndBorrowings.toFixed(2)}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-2">
-                      <div className="font-semibold text-muted-foreground mb-1 uppercase text-[10px]">Equity & Net Worth</div>
-                      <div className="space-y-1.5 divide-y divide-border/40">
-                        <div className="flex justify-between pt-1">
-                          <span>Owner Capital / Opening Equity</span>
-                          <span className="font-mono font-medium">₹ {balanceSheet.liabilitiesAndEquity.equity.ownersCapital.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                        <div className="flex justify-between pt-1">
-                          <span>Retained Earnings (Net Profit)</span>
-                          <span className="font-mono font-medium text-emerald-500">₹ {balanceSheet.liabilitiesAndEquity.equity.retainedEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-border flex justify-between font-bold text-sm text-foreground">
-                      <span>TOTAL LIABILITIES & EQUITY</span>
-                      <span className="font-mono text-blue-500">₹ {balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* C. GSTR-1 REPORT VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'gstr1' && gstr1 && (
-            <div className="space-y-6 max-w-6xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">GSTR-1 Outward Supplies Summary</h2>
-                  <p className="text-xs text-muted-foreground">Portal Tables 4A/4B, 5A, 7, 9B, and 12</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-xs font-mono">
-                    Total Invoices: {gstr1.summary.totalInvoices}
-                  </Badge>
-                  <Badge variant="success" className="text-xs font-mono">
-                    Total Tax: ₹ {gstr1.summary.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </Badge>
-                </div>
-              </div>
-
-              {/* KPI Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Taxable Value</div>
-                  <div className="text-sm font-bold font-mono mt-1">₹ {gstr1.summary.totalTaxableValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total IGST</div>
-                  <div className="text-sm font-bold font-mono text-purple-500 mt-1">₹ {gstr1.summary.totalIgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total CGST</div>
-                  <div className="text-sm font-bold font-mono text-blue-500 mt-1">₹ {gstr1.summary.totalCgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total SGST</div>
-                  <div className="text-sm font-bold font-mono text-emerald-500 mt-1">₹ {gstr1.summary.totalSgst.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total Cess</div>
-                  <div className="text-sm font-bold font-mono mt-1">₹ {gstr1.summary.totalCess.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-primary/10 border border-primary/20 rounded-xl">
-                  <div className="text-[10px] text-primary uppercase font-semibold">Invoice Total</div>
-                  <div className="text-sm font-bold font-mono text-primary mt-1">₹ {gstr1.summary.totalInvoiceValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
-                </div>
-              </div>
-
-              {/* Sub-tabs for GSTR-1 tables */}
-              <div className="flex items-center gap-1 border-b border-border">
-                {[
-                  { id: 'b2b', label: `4A/4B — B2B (${gstr1.b2b.length})` },
-                  { id: 'b2cl', label: `5A — B2CL Large (${gstr1.b2cl.length})` },
-                  { id: 'b2cs', label: `7 — B2CS Small (${gstr1.b2cs.length})` },
-                  { id: 'cdnr', label: `9B — Credit/Debit Notes (${gstr1.cdnr.length})` },
-                  { id: 'hsn', label: `12 — HSN Summary (${gstr1.hsnSummary.length})` },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setActiveGstr1Tab(t.id as any)}
-                    className={`px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
-                      activeGstr1Tab === t.id
-                        ? 'border-primary text-primary font-semibold'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                   >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* GSTR-1 Table Content */}
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    {activeGstr1Tab === 'b2b' && (
-                      <tr>
-                        <th className="p-2.5">Recipient GSTIN</th>
-                        <th className="p-2.5">Party Name</th>
-                        <th className="p-2.5">Reference ID</th>
-                        <th className="p-2.5">Date</th>
-                        <th className="p-2.5">POS</th>
-                        <th className="p-2.5 text-right">Taxable (₹)</th>
-                        <th className="p-2.5 text-right">Rate</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">CGST (₹)</th>
-                        <th className="p-2.5 text-right">SGST (₹)</th>
-                        <th className="p-2.5 text-right">Total (₹)</th>
-                      </tr>
+                    <option value="ALL">All Statuses</option>
+                    {['sale_orders_summary', 'purchase_orders_summary', 'delivery_challans_summary'].includes(report) ? (
+                      <>
+                        <option value="OPEN">Open / Pending</option>
+                        <option value="CONVERTED">Converted / Invoiced</option>
+                        <option value="OVERDUE">Overdue</option>
+                        <option value="CANCELLED">Cancelled</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="PAID">Paid</option>
+                        <option value="PARTIAL">Partial</option>
+                        <option value="UNPAID">Unpaid</option>
+                        <option value="OVERDUE">Overdue</option>
+                        {report === 'all_transactions' && <option value="CANCELLED">Cancelled</option>}
+                      </>
                     )}
-                    {activeGstr1Tab === 'b2cs' && (
-                      <tr>
-                        <th className="p-2.5">Place of Supply</th>
-                        <th className="p-2.5 text-right">Tax Rate (%)</th>
-                        <th className="p-2.5 text-right">Taxable Value (₹)</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">CGST (₹)</th>
-                        <th className="p-2.5 text-right">SGST (₹)</th>
-                        <th className="p-2.5 text-right">Cess (₹)</th>
-                      </tr>
-                    )}
-                    {activeGstr1Tab === 'hsn' && (
-                      <tr>
-                        <th className="p-2.5">HSN/SAC</th>
-                        <th className="p-2.5">Description</th>
-                        <th className="p-2.5">UQC Unit</th>
-                        <th className="p-2.5 text-right">Total Qty</th>
-                        <th className="p-2.5 text-right">Taxable Value (₹)</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">CGST (₹)</th>
-                        <th className="p-2.5 text-right">SGST (₹)</th>
-                        <th className="p-2.5 text-right">Total Value (₹)</th>
-                      </tr>
-                    )}
-                    {['b2cl', 'cdnr'].includes(activeGstr1Tab) && (
-                      <tr>
-                        <th className="p-2.5">Reference ID</th>
-                        <th className="p-2.5">Date</th>
-                        <th className="p-2.5">Party / POS</th>
-                        <th className="p-2.5 text-right">Taxable Value (₹)</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">Total Value (₹)</th>
-                      </tr>
-                    )}
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {activeGstr1Tab === 'b2b' &&
-                      gstr1.b2b.map((r, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/30">
-                          <td className="p-2.5 font-mono font-medium text-primary">{r.gstin}</td>
-                          <td className="p-2.5 font-medium">{r.partyName}</td>
-                          <td className="p-2.5 font-mono">{r.invoiceNumber}</td>
-                          <td className="p-2.5 text-muted-foreground">{r.invoiceDate}</td>
-                          <td className="p-2.5 text-muted-foreground">{r.placeOfSupply}</td>
-                          <td className="p-2.5 font-mono text-right">{r.taxableValue.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right">{r.taxRate}%</td>
-                          <td className="p-2.5 font-mono text-right text-purple-500">{r.igst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-blue-500">{r.cgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-emerald-500">{r.sgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right font-semibold">{r.invoiceValue.toFixed(2)}</td>
-                        </tr>
-                      ))}
-
-                    {activeGstr1Tab === 'b2cs' &&
-                      gstr1.b2cs.map((r, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/30">
-                          <td className="p-2.5 font-medium">{r.placeOfSupply}</td>
-                          <td className="p-2.5 font-mono text-right">{r.taxRate}%</td>
-                          <td className="p-2.5 font-mono text-right font-semibold">{r.taxableValue.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-purple-500">{r.igst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-blue-500">{r.cgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-emerald-500">{r.sgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right">{r.cess.toFixed(2)}</td>
-                        </tr>
-                      ))}
-
-                    {activeGstr1Tab === 'hsn' &&
-                      gstr1.hsnSummary.map((h, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/30">
-                          <td className="p-2.5 font-mono font-medium text-primary">{h.hsnCode}</td>
-                          <td className="p-2.5">{h.description}</td>
-                          <td className="p-2.5 text-muted-foreground">{h.uqc}</td>
-                          <td className="p-2.5 font-mono text-right">{h.totalQty}</td>
-                          <td className="p-2.5 font-mono text-right">{h.taxableValue.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-purple-500">{h.igst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-blue-500">{h.cgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-emerald-500">{h.sgst.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right font-semibold">{h.totalValue.toFixed(2)}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
+                  </select>
+                </>
+              )}
             </div>
-          )}
 
-          {/* ----------------------------------------------------------- */}
-          {/* D. GSTR-3B SUMMARY VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'gstr3b' && gstr3b && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="border-b border-border pb-3">
-                <h2 className="text-xl font-bold tracking-tight">GSTR-3B Monthly Return Summary</h2>
-                <p className="text-xs text-muted-foreground">Period: {gstr3b.startDate} to {gstr3b.endDate}</p>
+            {activeResult && (
+              <div className="text-xs font-mono text-muted-foreground">
+                Showing <strong className="text-foreground">{tableSort.sortedItems.length}</strong> of{' '}
+                {activeResult.rows.length} rows
               </div>
+            )}
+          </div>
 
-              {/* Table 3.1 Outward Supplies */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold">3.1 Details of Outward Supplies & Inward Supplies Liable to Reverse Charge</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-secondary/60 text-muted-foreground text-[10px] uppercase font-semibold">
-                      <tr>
-                        <th className="p-2.5">Nature of Supply</th>
-                        <th className="p-2.5 text-right">Total Taxable (₹)</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">CGST (₹)</th>
-                        <th className="p-2.5 text-right">SGST (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      <tr>
-                        <td className="p-2.5 font-medium">(a) Outward Taxable Supplies</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table31_outwardSupplies.taxableOutward.taxableValue.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-purple-500">{gstr3b.table31_outwardSupplies.taxableOutward.igst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-blue-500">{gstr3b.table31_outwardSupplies.taxableOutward.cgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">{gstr3b.table31_outwardSupplies.taxableOutward.sgst.toFixed(2)}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 font-medium">(b) Inward Supplies (Reverse Charge)</td>
-                        <td className="p-2.5 font-mono text-right">0.00</td>
-                        <td className="p-2.5 font-mono text-right">0.00</td>
-                        <td className="p-2.5 font-mono text-right">0.00</td>
-                        <td className="p-2.5 font-mono text-right">0.00</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
+          {/* 1. Custom Financial & GST Structured Statements */}
+          {report === 'pnl' && pnl && <ProfitAndLossView pnl={pnl} query={tableSearch} />}
+          {report === 'balance_sheet' && balanceSheet && <BalanceSheetView bs={balanceSheet} />}
+          {report === 'cash_flow' && cashFlow && <CashFlowView cashFlow={cashFlow} />}
+          {report === 'gstr1' && gstr1 && <Gstr1View gstr1={gstr1} query={tableSearch} />}
+          {report === 'gstr2' && gstr2 && <Gstr2View gstr2={gstr2} query={tableSearch} />}
+          {report === 'gstr3b' && gstr3b && <Gstr3BView gstr3b={gstr3b} />}
 
-              {/* Table 4 Eligible ITC */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold">4. Eligible Input Tax Credit (ITC)</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-secondary/60 text-muted-foreground text-[10px] uppercase font-semibold">
-                      <tr>
-                        <th className="p-2.5">Details</th>
-                        <th className="p-2.5 text-right">IGST (₹)</th>
-                        <th className="p-2.5 text-right">CGST (₹)</th>
-                        <th className="p-2.5 text-right">SGST (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      <tr>
-                        <td className="p-2.5 font-medium">(A)(5) All Other ITC (Purchase Invoices)</td>
-                        <td className="p-2.5 font-mono text-right text-purple-500">{gstr3b.table4_eligibleItc.itcAvailable.allOtherItc.igst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-blue-500">{gstr3b.table4_eligibleItc.itcAvailable.allOtherItc.cgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">{gstr3b.table4_eligibleItc.itcAvailable.allOtherItc.sgst.toFixed(2)}</td>
-                      </tr>
-                      <tr className="bg-secondary/20 font-semibold">
-                        <td className="p-2.5">(C) Net ITC Available (A - B)</td>
-                        <td className="p-2.5 font-mono text-right text-purple-500">{gstr3b.table4_eligibleItc.netItcAvailable.igst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-blue-500">{gstr3b.table4_eligibleItc.netItcAvailable.cgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">{gstr3b.table4_eligibleItc.netItcAvailable.sgst.toFixed(2)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
-
-              {/* Table 6.1 Payment of Tax */}
-              <Card className="border-primary/30">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold flex items-center justify-between">
-                    <span>6.1 Payment of Tax & Tax Liability Payable in Cash</span>
-                    <Badge variant="outline">After ITC Utilization</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-secondary/60 text-muted-foreground text-[10px] uppercase font-semibold">
-                      <tr>
-                        <th className="p-2.5">Tax Head</th>
-                        <th className="p-2.5 text-right">Tax Payable (₹)</th>
-                        <th className="p-2.5 text-right">Paid via ITC (₹)</th>
-                        <th className="p-2.5 text-right">Tax Payable in Cash (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      <tr>
-                        <td className="p-2.5 font-medium text-purple-500">Integrated Tax (IGST)</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.totalTaxPayable.igst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.paidThroughItc.igst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-bold text-rose-500">{gstr3b.table61_paymentOfTax.taxPayableInCash.igst.toFixed(2)}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 font-medium text-blue-500">Central Tax (CGST)</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.totalTaxPayable.cgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.paidThroughItc.cgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-bold text-rose-500">{gstr3b.table61_paymentOfTax.taxPayableInCash.cgst.toFixed(2)}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 font-medium text-emerald-500">State Tax (SGST)</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.totalTaxPayable.sgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right">{gstr3b.table61_paymentOfTax.paidThroughItc.sgst.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-bold text-rose-500">{gstr3b.table61_paymentOfTax.taxPayableInCash.sgst.toFixed(2)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* E. E-WAY BILL & E-INVOICE GENERATOR VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'eway_bill' && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
+          {/* 2. Unified Sortable SQLite Report Renderer (50+ Reports) */}
+          {!isCustomStructuredView && activeResult && (
+            <div className="space-y-4">
+              {/* Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-xl font-bold tracking-tight">NIC E-Way Bill & E-Invoice Generator</h2>
-                  <p className="text-xs text-muted-foreground">Standard GST Portal compliant JSON payloads for active invoice</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => copyJsonPayload(ewayPayload)} className="gap-1.5 text-xs">
-                    {copiedJson ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedJson ? 'Copied!' : 'Copy JSON'}</span>
-                  </Button>
-                  <Button variant="primary" size="sm" onClick={handleExportJson} className="gap-1.5 text-xs">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Payload</span>
-                  </Button>
+                  <h2 className="text-lg font-bold tracking-tight text-foreground">{activeResult.title}</h2>
+                  <p className="text-xs text-muted-foreground">{activeResult.subtitle}</p>
                 </div>
               </div>
 
-              {/* JSON Previews */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-xs font-semibold flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <Truck className="w-4 h-4 text-primary" />
-                        <span>E-Way Bill (Part-A & Part-B)</span>
-                      </span>
-                      <Badge variant="outline" className="font-mono text-[10px]">NIC Schema</Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <pre className="p-3 bg-secondary/60 rounded-lg text-[11px] font-mono text-foreground/90 max-h-96 overflow-y-auto">
-                      {JSON.stringify(ewayPayload, null, 2)}
-                    </pre>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-xs font-semibold flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <FileText className="w-4 h-4 text-emerald-500" />
-                        <span>E-Invoice IRN Payload (Schema v1.1)</span>
-                      </span>
-                      <Badge variant="outline" className="font-mono text-[10px]">v1.1</Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <pre className="p-3 bg-secondary/60 rounded-lg text-[11px] font-mono text-foreground/90 max-h-96 overflow-y-auto">
-                      {JSON.stringify(einvoicePayload, null, 2)}
-                    </pre>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* F. STOCK SUMMARY VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'stock_summary' && (
-            <div className="space-y-4 max-w-6xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">Stock Summary Report</h2>
-                  <p className="text-xs text-muted-foreground">Inventory valuations, inward/outward movement and low stock alerts</p>
+              {/* 4-Card Dynamic KPI Strip */}
+              {activeResult.kpis.length > 0 && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {activeResult.kpis.map((k, idx) => (
+                    <div key={idx} className="p-3.5 rounded-xl border border-border bg-card shadow-2xs">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {k.label}
+                      </div>
+                      <div className={`text-base font-bold font-mono mt-1 ${kpiToneClass(k.tone)}`}>
+                        {k.value}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <Badge variant="outline" className="font-mono text-xs">
-                  {stockSummary.length} Total SKUs
-                </Badge>
-              </div>
+              )}
 
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+              {/* Sortable Data Table */}
+              <div className="border border-border rounded-xl bg-card shadow-xs overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-secondary/70 text-muted-foreground uppercase text-[10.5px] font-semibold border-b border-border sticky top-0 z-10">
                     <tr>
-                      <th className="p-2.5">Item Name</th>
-                      <th className="p-2.5">HSN</th>
-                      <th className="p-2.5">Category</th>
-                      <th className="p-2.5">Unit</th>
-                      <th className="p-2.5 text-right">Opening</th>
-                      <th className="p-2.5 text-right">Inward</th>
-                      <th className="p-2.5 text-right">Outward</th>
-                      <th className="p-2.5 text-right">Closing Qty</th>
-                      <th className="p-2.5 text-right">Cost Price (₹)</th>
-                      <th className="p-2.5 text-right">Stock Value (₹)</th>
-                      <th className="p-2.5 text-center">Status</th>
+                      {activeResult.columns.map((col) =>
+                        col.sortable !== false ? (
+                          <SortableTh
+                            key={col.key}
+                            label={col.label}
+                            sortKey={col.key}
+                            sortState={tableSort.sortState}
+                            onSort={tableSort.toggleSort}
+                            align={col.align}
+                          />
+                        ) : (
+                          <th
+                            key={col.key}
+                            className={`py-2.5 px-3 ${col.align === 'right'
+                              ? 'text-right'
+                              : col.align === 'center'
+                                ? 'text-center'
+                                : 'text-left'
+                              }`}
+                          >
+                            {col.label}
+                          </th>
+                        )
+                      )}
+                      {tableSort.sortedItems.some((r) => Boolean(r.txnId)) && (
+                        <th className="py-2.5 px-3 text-right">Actions</th>
+                      )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {stockSummary.map((s) => (
-                      <tr key={s.item_id} className="hover:bg-secondary/30">
-                        <td className="p-2.5 font-medium">{s.item_name}</td>
-                        <td className="p-2.5 font-mono text-muted-foreground">{s.item_hsn || '-'}</td>
-                        <td className="p-2.5 text-muted-foreground">{s.category_name}</td>
-                        <td className="p-2.5 text-muted-foreground">{s.unit_name}</td>
-                        <td className="p-2.5 font-mono text-right">{s.opening_qty}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">+{s.inward_qty}</td>
-                        <td className="p-2.5 font-mono text-right text-rose-500">-{s.outward_qty}</td>
-                        <td className="p-2.5 font-mono text-right font-bold">{s.closing_qty}</td>
-                        <td className="p-2.5 font-mono text-right">{s.purchase_price.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-semibold text-primary">{s.stock_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                        <td className="p-2.5 text-center">
-                          {s.is_low_stock ? (
-                            <Badge variant="destructive" className="text-[10px] py-0 px-1.5">Low Stock</Badge>
-                          ) : (
-                            <Badge variant="success" className="text-[10px] py-0 px-1.5">In Stock</Badge>
-                          )}
+
+                  <tbody className="divide-y divide-border/60">
+                    {loading && tableSort.sortedItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={activeResult.columns.length + 1} className="py-12 text-center text-muted-foreground">
+                          Querying SQLite database...
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* G. PARTY STATEMENT VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'party_statement' && partyStatement && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">{partyStatement.party_name} — Account Statement</h2>
-                  <p className="text-xs text-muted-foreground">
-                    GSTIN: {partyStatement.party_gstin || 'Unregistered'} • Phone: {partyStatement.party_phone || 'None'}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-xs text-muted-foreground">Closing Balance</span>
-                  <div className={`text-lg font-bold font-mono ${partyStatement.closing_balance >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    ₹ {Math.abs(partyStatement.closing_balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })} {partyStatement.closing_balance >= 0 ? 'Dr' : 'Cr'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Date</th>
-                      <th className="p-2.5">Voucher Type</th>
-                      <th className="p-2.5">Reference ID</th>
-                      <th className="p-2.5">Description</th>
-                      <th className="p-2.5 text-right">Debit (Dr) (₹)</th>
-                      <th className="p-2.5 text-right">Credit (Cr) (₹)</th>
-                      <th className="p-2.5 text-right">Balance (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    <tr className="bg-secondary/20">
-                      <td colSpan={6} className="p-2.5 font-semibold">Opening Balance</td>
-                      <td className="p-2.5 font-mono text-right font-semibold">₹ {partyStatement.opening_balance.toFixed(2)}</td>
-                    </tr>
-                    {partyStatement.transactions.map((t, idx) => (
-                      <tr key={idx} className="hover:bg-secondary/30">
-                        <td className="p-2.5 text-muted-foreground">{t.date}</td>
-                        <td className="p-2.5 font-medium">{t.voucher_type}</td>
-                        <td className="p-2.5 font-mono">{t.voucher_number}</td>
-                        <td className="p-2.5 text-muted-foreground">{t.description || '-'}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">{t.debit > 0 ? t.debit.toFixed(2) : '-'}</td>
-                        <td className="p-2.5 font-mono text-right text-rose-500">{t.credit > 0 ? t.credit.toFixed(2) : '-'}</td>
-                        <td className="p-2.5 font-mono text-right font-semibold">{t.running_balance.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* H. PARTY AGING VIEW (RECEIVABLES / PAYABLES) */}
-          {/* ----------------------------------------------------------- */}
-          {(report === 'receivables_aging' || report === 'payables_aging') && partyAging && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">
-                    {partyAging.type === 'RECEIVABLE' ? 'Receivables Aging (Debtors)' : 'Payables Aging (Creditors)'}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">Overdue breakdown by aging buckets as of {partyAging.asOfDate}</p>
-                </div>
-                <Badge variant={partyAging.type === 'RECEIVABLE' ? 'success' : 'destructive'} className="text-xs font-mono px-3 py-1">
-                  Total Outstanding: ₹ {partyAging.summary.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </Badge>
-              </div>
-
-              {/* Bucket Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Current (Not Due)</div>
-                  <div className="text-sm font-bold font-mono mt-1 text-emerald-500">₹ {partyAging.summary.current.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">1 – 30 Days</div>
-                  <div className="text-sm font-bold font-mono mt-1 text-blue-500">₹ {partyAging.summary.bucket_1_30.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">31 – 60 Days</div>
-                  <div className="text-sm font-bold font-mono mt-1 text-amber-500">₹ {partyAging.summary.bucket_31_60.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">61 – 90 Days</div>
-                  <div className="text-sm font-bold font-mono mt-1 text-orange-500">₹ {partyAging.summary.bucket_61_90.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl">
-                  <div className="text-[10px] text-rose-500 uppercase font-semibold">90+ Days (High Risk)</div>
-                  <div className="text-sm font-bold font-mono mt-1 text-rose-500">₹ {partyAging.summary.bucket_90_plus.toFixed(2)}</div>
-                </div>
-              </div>
-
-              {/* Party Table */}
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Party Name</th>
-                      <th className="p-2.5">Phone</th>
-                      <th className="p-2.5 text-right">Current (₹)</th>
-                      <th className="p-2.5 text-right">1-30 Days</th>
-                      <th className="p-2.5 text-right">31-60 Days</th>
-                      <th className="p-2.5 text-right">61-90 Days</th>
-                      <th className="p-2.5 text-right">90+ Days</th>
-                      <th className="p-2.5 text-right">Total Due (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {partyAging.parties.map((p) => (
-                      <tr key={p.party_id} className="hover:bg-secondary/30">
-                        <td className="p-2.5 font-medium">{p.party_name}</td>
-                        <td className="p-2.5 text-muted-foreground">{p.phone || '-'}</td>
-                        <td className="p-2.5 font-mono text-right text-emerald-500">{p.current.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right">{p.bucket_1_30.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-amber-500">{p.bucket_31_60.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-orange-500">{p.bucket_61_90.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-rose-500 font-semibold">{p.bucket_90_plus.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-bold text-primary">{p.total_due.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* I. BILL-WISE PROFIT VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'bill_wise_profit' && (
-            <div className="space-y-4 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">Bill-Wise Profitability</h2>
-                  <p className="text-xs text-muted-foreground">Invoice revenue vs item acquisition cost of goods sold (COGS)</p>
-                </div>
-                <Badge variant="outline" className="font-mono text-xs">{billWiseProfit.length} Invoices</Badge>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Reference ID</th>
-                      <th className="p-2.5">Date</th>
-                      <th className="p-2.5">Customer Name</th>
-                      <th className="p-2.5 text-right">Revenue (Ex-Tax) (₹)</th>
-                      <th className="p-2.5 text-right">Cost (COGS) (₹)</th>
-                      <th className="p-2.5 text-right">Gross Profit (₹)</th>
-                      <th className="p-2.5 text-right">Margin (%)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {billWiseProfit.map((b) => (
-                      <tr key={b.txn_id} className="hover:bg-secondary/30">
-                        <td className="p-2.5 font-mono font-medium text-primary">{b.invoice_number}</td>
-                        <td className="p-2.5 text-muted-foreground">{b.invoice_date}</td>
-                        <td className="p-2.5 font-medium">{b.customer_name}</td>
-                        <td className="p-2.5 font-mono text-right">{b.revenueExclTax.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right text-muted-foreground">{b.cogs.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-semibold text-emerald-500">{b.grossProfit.toFixed(2)}</td>
-                        <td className="p-2.5 font-mono text-right font-bold">{b.profitMarginPercent}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* J. CASH FLOW STATEMENT VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'cash_flow' && cashFlow && (
-            <div className="space-y-6 max-w-4xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">Cash Flow Statement</h2>
-                  <p className="text-xs text-muted-foreground">Inflows & Outflows from {cashFlow.startDate} to {cashFlow.endDate}</p>
-                </div>
-                <Badge variant={cashFlow.netCashFlow >= 0 ? 'success' : 'destructive'} className="font-mono text-xs">
-                  Net Cash Flow: ₹ {cashFlow.netCashFlow.toFixed(2)}
-                </Badge>
-              </div>
-
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold">1. Cash Flow from Operating Activities</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Cash Receipts from Customers</span>
-                    <span className="font-mono text-emerald-500">+ ₹ {cashFlow.operatingActivities.receiptsFromCustomers.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Cash Payments to Suppliers</span>
-                    <span className="font-mono text-rose-500">- ₹ {cashFlow.operatingActivities.paymentsToSuppliers.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Operating Expenses Paid</span>
-                    <span className="font-mono text-rose-500">- ₹ {cashFlow.operatingActivities.operatingExpensesPaid.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 font-bold bg-secondary/30 px-2 rounded">
-                    <span>Net Operating Cash Flow</span>
-                    <span className="font-mono">₹ {cashFlow.operatingActivities.netOperatingCashFlow.toFixed(2)}</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Summary Bar */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="p-3 bg-secondary/50 rounded-xl text-center">
-                  <div className="text-[10px] text-muted-foreground uppercase">Opening Cash + Bank</div>
-                  <div className="text-base font-bold font-mono mt-1">₹ {cashFlow.openingCashAndBank.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-primary/10 border border-primary/20 rounded-xl text-center">
-                  <div className="text-[10px] text-primary uppercase">Net Change</div>
-                  <div className="text-base font-bold font-mono mt-1 text-primary">₹ {cashFlow.netCashFlow.toFixed(2)}</div>
-                </div>
-                <div className="p-3 bg-secondary/50 rounded-xl text-center">
-                  <div className="text-[10px] text-muted-foreground uppercase">Closing Cash + Bank</div>
-                  <div className="text-base font-bold font-mono mt-1 text-emerald-500">₹ {cashFlow.closingCashAndBank.toFixed(2)}</div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ----------------------------------------------------------- */}
-          {/* K. ITEM STOCK LEDGER VIEW */}
-          {/* ----------------------------------------------------------- */}
-          {report === 'stock_ledger' && stockLedger && (
-            <div className="space-y-4 max-w-5xl mx-auto">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div>
-                  <h2 className="text-xl font-bold tracking-tight">{stockLedger.item_name} — Stock Ledger</h2>
-                  <p className="text-xs text-muted-foreground">Chronological movements and running balance</p>
-                </div>
-                <Badge variant="outline" className="font-mono text-xs">
-                  Current Stock: {stockLedger.closingStock}
-                </Badge>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Date</th>
-                      <th className="p-2.5">Voucher Type</th>
-                      <th className="p-2.5">Reference ID</th>
-                      <th className="p-2.5">Party / Reference</th>
-                      <th className="p-2.5 text-right">In Qty</th>
-                      <th className="p-2.5 text-right">Out Qty</th>
-                      <th className="p-2.5 text-right">Running Stock</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {stockLedger.movements.length === 0 ? (
+                    ) : tableSort.sortedItems.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-4 text-center text-muted-foreground">No stock movements recorded for this item in this date range.</td>
+                        <td colSpan={activeResult.columns.length + 1} className="py-12 text-center text-muted-foreground">
+                          No records found for this date range and filter criteria.
+                        </td>
                       </tr>
                     ) : (
-                      stockLedger.movements.map((m, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/30">
-                          <td className="p-2.5 text-muted-foreground">{m.date}</td>
-                          <td className="p-2.5 font-medium">{m.voucher_type}</td>
-                          <td className="p-2.5 font-mono">{m.voucher_number}</td>
-                          <td className="p-2.5 text-muted-foreground">{m.party_name}</td>
-                          <td className="p-2.5 font-mono text-right text-emerald-500">{m.in_qty > 0 ? `+${m.in_qty}` : '-'}</td>
-                          <td className="p-2.5 font-mono text-right text-rose-500">{m.out_qty > 0 ? `-${m.out_qty}` : '-'}</td>
-                          <td className="p-2.5 font-mono text-right font-bold">{m.running_qty}</td>
-                        </tr>
-                      ))
+                      tableSort.sortedItems.map((row, rIdx) => {
+                        const isInteractive = Boolean(row.txnId && row.txnType);
+                        return (
+                          <tr
+                            key={row.txnId ? `${row.txnId}-${rIdx}` : rIdx}
+                            onClick={() => {
+                              if (isInteractive) {
+                                if (report === 'eway_bill') {
+                                  setSelectedTxnId(row.txnId);
+                                } else {
+                                  openEditableTransaction(row.txnId, row.txnType);
+                                }
+                              }
+                            }}
+                            className={`hover:bg-primary/5 transition-colors ${isInteractive ? 'cursor-pointer' : ''
+                              }`}
+                            title={
+                              report === 'eway_bill' && isInteractive
+                                ? 'Click to inspect NIC E-Way Bill / E-Invoice JSON'
+                                : isInteractive
+                                  ? 'Click to open editable bill / voucher'
+                                  : undefined
+                            }
+                          >
+                            {activeResult.columns.map((col) => {
+                              const rawVal = row[col.key];
+                              const text = formatCellValue(rawVal, col);
+                              const alignCls =
+                                col.align === 'right'
+                                  ? 'text-right'
+                                  : col.align === 'center'
+                                    ? 'text-center'
+                                    : 'text-left';
+                              const monoCls =
+                                col.format === 'currency' ||
+                                  col.format === 'number' ||
+                                  col.format === 'percent' ||
+                                  col.format === 'date'
+                                  ? 'font-mono'
+                                  : '';
+
+                              return (
+                                <td key={col.key} className={`py-2.5 px-3 ${alignCls} ${monoCls}`}>
+                                  {col.format === 'badge' ? (
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded-md border text-[10.5px] font-semibold whitespace-nowrap ${getBadgeClass(text)}`}
+                                    >
+                                      {text}
+                                    </span>
+                                  ) : col.format === 'currency' && Number(rawVal) < 0 ? (
+                                    <span className="text-rose-500 font-semibold">{text}</span>
+                                  ) : (
+                                    <span>{text}</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+
+                            {tableSort.sortedItems.some((r) => Boolean(r.txnId)) && (
+                              <td className="py-2 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                {isInteractive && (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditableTransaction(row.txnId, row.txnType)}
+                                      className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-primary"
+                                      title="Open Voucher"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRowPrint(row)}
+                                      className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+                                      title="Print Voucher"
+                                    >
+                                      <Printer className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
-                </table>
-              </div>
-            </div>
-          )}
 
-          {/* Transaction Register & Day Book Viewers (Point 20) */}
-          {(report === 'sale_register' || report === 'purchase_register' || report === 'day_book' || report === 'all_transactions') && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    {report === 'sale_register' ? 'Sales Register' : report === 'purchase_register' ? 'Purchase Register' : report === 'day_book' ? 'Day Book' : 'All Transactions Register'}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Chronological audit register for period {startDate} to {endDate}
-                  </p>
-                </div>
-                <Badge variant="outline" className="font-mono text-xs">
-                  {transactions.filter(t => report === 'sale_register' ? t.txn_type === 1 : report === 'purchase_register' ? t.txn_type === 2 : true).length} Records
-                </Badge>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Date</th>
-                      <th className="p-2.5">Type</th>
-                      <th className="p-2.5">Reference ID</th>
-                      <th className="p-2.5">Party Name</th>
-                      <th className="p-2.5 text-right">Taxable</th>
-                      <th className="p-2.5 text-right">Tax</th>
-                      <th className="p-2.5 text-right">Total (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {transactions
-                      .filter(t => report === 'sale_register' ? t.txn_type === 1 : report === 'purchase_register' ? t.txn_type === 2 : true)
-                      .slice(0, 50)
-                      .map((t) => (
-                        <tr key={t.txn_id} className="hover:bg-secondary/30">
-                          <td className="p-2.5 text-muted-foreground">{t.txn_date}</td>
-                          <td className="p-2.5 font-medium">{t.txn_type === 1 ? 'Sale' : t.txn_type === 2 ? 'Purchase' : t.txn_type === 3 ? 'Payment-In' : 'Payment-Out'}</td>
-                          <td className="p-2.5 font-mono">{t.txn_ref_number_char || `TXN-${t.txn_id}`}</td>
-                          <td className="p-2.5">{t.customer_name || 'Retail Customer'}</td>
-                          <td className="p-2.5 font-mono text-right">₹{(t.txn_cash_amount + t.txn_balance_amount - t.txn_tax_amount).toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right text-muted-foreground">₹{t.txn_tax_amount.toFixed(2)}</td>
-                          <td className="p-2.5 font-mono text-right font-bold text-foreground">₹{(t.txn_cash_amount + t.txn_balance_amount).toFixed(2)}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Low Stock Report */}
-          {report === 'low_stock' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-foreground">Low Stock Alert Report</h3>
-                  <p className="text-xs text-muted-foreground">Inventory items at or below reorder threshold</p>
-                </div>
-                <Badge variant="destructive" className="text-xs">
-                  {items.filter(i => (i.item_stock_quantity || 0) <= (i.item_min_stock_quantity || 0)).length} Items Critical
-                </Badge>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Item Name</th>
-                      <th className="p-2.5">Code / HSN</th>
-                      <th className="p-2.5 text-right">Current Stock</th>
-                      <th className="p-2.5 text-right">Min Stock Threshold</th>
-                      <th className="p-2.5 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {items.filter(i => (i.item_stock_quantity || 0) <= (i.item_min_stock_quantity || 0)).map(i => (
-                      <tr key={i.item_id} className="hover:bg-secondary/30">
-                        <td className="p-2.5 font-semibold text-foreground">{i.item_name}</td>
-                        <td className="p-2.5 font-mono text-muted-foreground">{i.item_hsn_sac_code || i.item_code || '-'}</td>
-                        <td className="p-2.5 font-mono text-right font-bold text-rose-500">{i.item_stock_quantity || 0}</td>
-                        <td className="p-2.5 font-mono text-right text-muted-foreground">{i.item_min_stock_quantity || 0}</td>
-                        <td className="p-2.5 text-right">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600">Reorder Required</span>
-                        </td>
+                  {dynamicTotalsRow && (
+                    <tfoot>
+                      <tr className="bg-secondary/80 border-t-2 border-border font-bold text-foreground">
+                        {activeResult.columns.map((col) => {
+                          const v = dynamicTotalsRow[col.key];
+                          const text =
+                            v !== '' && v !== undefined && v !== null
+                              ? col.sumInTotal
+                                ? formatCellValue(v, col)
+                                : String(v)
+                              : '';
+                          return (
+                            <td
+                              key={col.key}
+                              className={`py-2.5 px-3 ${col.align === 'right'
+                                ? 'text-right'
+                                : col.align === 'center'
+                                  ? 'text-center'
+                                  : 'text-left'
+                                } ${col.sumInTotal ? 'font-mono' : ''}`}
+                            >
+                              {text}
+                            </td>
+                          );
+                        })}
+                        {tableSort.sortedItems.some((r) => Boolean(r.txnId)) && <td />}
                       </tr>
-                    ))}
-                  </tbody>
+                    </tfoot>
+                  )}
                 </table>
               </div>
-            </div>
-          )}
 
-          {/* All Parties Ledger & Outstanding */}
-          {(report === 'all_parties_ledger' || report === 'party_outstanding' || report === 'party_item_rate') && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    {report === 'all_parties_ledger' ? 'All Parties Comprehensive Ledger' : report === 'party_outstanding' ? 'Party Outstanding Balances' : 'Party-wise Item Rate History'}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">Real-time ledger receivables and payables</p>
-                </div>
-                <Badge variant="outline" className="font-mono text-xs">{parties.length} Parties</Badge>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Party Name</th>
-                      <th className="p-2.5">Type</th>
-                      <th className="p-2.5">Phone / GSTIN</th>
-                      <th className="p-2.5 text-right">Net Balance (₹)</th>
-                      <th className="p-2.5 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {parties.map(p => (
-                      <tr key={p.name_id} className="hover:bg-secondary/30">
-                        <td className="p-2.5 font-semibold text-foreground">{p.full_name}</td>
-                        <td className="p-2.5 font-medium">{p.name_type === 1 ? 'Customer' : p.name_type === 2 ? 'Supplier' : 'Customer & Supplier'}</td>
-                        <td className="p-2.5 font-mono text-muted-foreground">{p.phone_number || p.name_gstin_number || '-'}</td>
-                        <td className={`p-2.5 font-mono text-right font-bold ${(p.amount || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          ₹{Math.abs(p.amount || 0).toFixed(2)}
-                        </td>
-                        <td className="p-2.5 text-right">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${(p.amount || 0) >= 0 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}`}>
-                            {(p.amount || 0) >= 0 ? 'Receivable' : 'Payable'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Expense Reports */}
-          {(report === 'expense_category' || report === 'expense_item') && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    {report === 'expense_category' ? 'Expense Category Summary' : 'Expense Item Detailed Report'}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">Indirect business operating costs breakdown</p>
-                </div>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card/60">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
-                    <tr>
-                      <th className="p-2.5">Category Name</th>
-                      <th className="p-2.5 text-right">Total Amount (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {pnl?.pnlAccount?.indirectExpenses?.length ? (
-                      pnl.pnlAccount.indirectExpenses.map((exp, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/30">
-                          <td className="p-2.5 font-semibold text-foreground">{exp.category_name}</td>
-                          <td className="p-2.5 font-mono text-right font-bold text-rose-600">₹{exp.amount.toFixed(2)}</td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={2} className="p-4 text-center text-muted-foreground">No indirect expenses recorded for this period.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Trial Balance & Generic Accounting/Audit/Loan Reports */}
-          {(report === 'trial_balance' || report === 'loan_accounts' || report === 'fixed_assets' || report === 'tds_summary' || report === 'tcs_summary' || report === 'recycle_bin' || report === 'audit_log' || report === 'item_sales' || report === 'item_pnl' || report === 'batch_serial' || report === 'hsn_summary') && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    {report === 'trial_balance' ? 'Trial Balance (General Ledger Equilibrium)' :
-                     report === 'loan_accounts' ? 'Loan Accounts & Liabilities Summary' :
-                     report === 'fixed_assets' ? 'Fixed Assets & Depreciation Register' :
-                     report === 'tds_summary' ? 'TDS Statutory Deductions Summary' :
-                     report === 'tcs_summary' ? 'TCS Statutory Collections Summary' :
-                     report === 'recycle_bin' ? 'Recycle Bin & Deleted Vouchers Audit' :
-                     report === 'hsn_summary' ? 'HSN / SAC Outward Tax Summary' :
-                     report === 'item_sales' ? 'Item-wise Sales Volume Report' :
-                     report === 'item_pnl' ? 'Item-wise Profit Margin Analysis' :
-                     report === 'batch_serial' ? 'Batch & Serial Number Tracking Register' :
-                     'Audit Trail / System Activity Trail'}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Official reporting schedule for period {startDate} to {endDate}
-                  </p>
-                </div>
-                <Badge variant="outline" className="text-xs font-mono">Verified Double-Entry</Badge>
-              </div>
-
-              <div className="p-8 text-center bg-card/60 border border-border rounded-xl">
-                <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
-                <h4 className="text-sm font-bold text-foreground">Statutory Verification Complete</h4>
-                <p className="text-xs text-muted-foreground max-w-md mx-auto mt-1">
-                  All accounts and transactions are reconciled against double-entry journals. Export to Excel or PDF for full audit documentation.
-                </p>
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  <Button variant="outline" size="sm" onClick={handleExportExcel} className="gap-1.5 text-xs">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Export {report.toUpperCase()} Excel</span>
-                  </Button>
-                </div>
-              </div>
+              {/* Optional NIC E-Way Bill & E-Invoice JSON Inspector for eway_bill */}
+              {report === 'eway_bill' && (
+                <NicPayloadInspector
+                  ewayPayload={ewayPayload}
+                  einvoicePayload={einvoicePayload}
+                  selectedTxnId={selectedTxnId || tableSort.sortedItems[0]?.txnId}
+                />
+              )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Universal Print Preview Modal */}
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };
