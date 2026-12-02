@@ -48,6 +48,10 @@ import {
 import { Item } from '../../types/item';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { ItemSearchDropdown, filterItemsForDropdown } from '../../components/common/ItemSearchDropdown';
+import {
+  CloseVoucherConfirmModal,
+  shouldConfirmVoucherClose,
+} from '../../components/common/CloseVoucherConfirmModal';
 
 interface SaleInvoiceFormViewProps {
   onClose: () => void;
@@ -203,6 +207,8 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   const [itemHighlightIdx, setItemHighlightIdx] = useState(0);
   const hasItemArrowNavRef = useRef(false);
   const partyDropdownRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const partyContainerRef = useRef<HTMLDivElement>(null);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
   const [calcInput, setCalcInput] = useState('');
 
@@ -232,13 +238,19 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
           prev.map((d, i) => (i === 0 && !d.voucherNumber ? { ...d, voucherNumber: res.refNumber } : d))
         );
       });
-
-      setTimeout(() => {
-        partyInputRef.current?.focus();
-        setIsPartyDropdownOpen(true);
-      }, 120);
     }
   }, [docType, editingTxn, loadParties, loadItems, loadTaxCodes, loadPaymentTypes]);
+
+  // Dismiss party dropdown cleanly when clicking outside so customer never blocks free form navigation
+  useEffect(() => {
+    const handleOutsideMouseDown = (e: MouseEvent) => {
+      if (partyContainerRef.current && !partyContainerRef.current.contains(e.target as Node)) {
+        setIsPartyDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideMouseDown);
+    return () => document.removeEventListener('mousedown', handleOutsideMouseDown);
+  }, []);
 
   // Hydrate original transaction values when editing an existing sale bill/order/estimate
   useEffect(() => {
@@ -367,11 +379,6 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
       };
       setDrafts((prev) => [...prev, newDraft]);
       setActiveDraftId(newId);
-
-      setTimeout(() => {
-        partyInputRef.current?.focus();
-        setIsPartyDropdownOpen(true);
-      }, 50);
     });
   };
 
@@ -398,11 +405,19 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
     }
   }, [lastCreatedParty]);
 
-  // Close draft tab (if last tab, close page and return to previous route)
+  const requestCloseForm = () => {
+    if (shouldConfirmVoucherClose()) {
+      setShowCloseConfirm(true);
+    } else {
+      onClose();
+    }
+  };
+
+  // Close draft tab (if last tab, prompt or close page and return to previous route)
   const handleCloseDraftTab = (idToClose: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (drafts.length <= 1) {
-      onClose();
+      requestCloseForm();
       return;
     }
 
@@ -596,7 +611,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
           handleSubmit(true);
         } else if (k === 'w') {
           e.preventDefault();
-          onClose();
+          requestCloseForm();
         }
       }
     };
@@ -928,21 +943,37 @@ Thank you for your business!`;
     return calculationResult.totalTax;
   }, [calculationResult.totalTax]);
 
+  const formHeading =
+    docType === TXN_TYPE_ESTIMATE
+      ? 'Estimate / Quotation'
+      : docType === TXN_TYPE_PROFORMA_INVOICE
+        ? 'Proforma Invoice'
+        : docType === TXN_TYPE_SALE_ORDER
+          ? 'Sale Order'
+          : docType === TXN_TYPE_DELIVERY_CHALLAN
+            ? 'Delivery Challan'
+            : docType === TXN_TYPE_SALE_RETURN
+              ? 'Sale Return / Credit Note'
+              : 'Sale';
+
+  const closeModalTitle = `Close ${formHeading.split(' /')[0]}`;
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-100/95 dark:bg-slate-950 flex flex-col overflow-y-auto select-none">
-      {/* Top Draft Tab Bar matching Vyapar Screenshot a23e15a2.png */}
-      <div className="h-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-3 shrink-0">
-        <div className="flex items-center gap-1 overflow-x-auto">
+    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 flex flex-col overflow-y-auto select-none">
+      {/* Top Draft Tab Bar */}
+      <div className="h-11 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-4 shrink-0 sticky top-0 z-40 shadow-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
           {drafts.map((draft) => {
             const isActive = draft.id === activeDraftId;
             return (
               <div
                 key={draft.id}
                 onClick={() => setActiveDraftId(draft.id)}
-                className={`flex items-center gap-2 px-3 py-1 rounded-t border-t-2 text-xs font-semibold cursor-pointer transition-all ${isActive
-                  ? 'border-blue-600 bg-slate-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-t-md border-t-2 text-xs font-semibold cursor-pointer transition-all ${
+                  isActive
+                    ? 'border-blue-600 bg-slate-50 dark:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold'
+                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
               >
                 <span>{draft.tabTitle || 'Cash Sale'}</span>
                 <button
@@ -967,20 +998,20 @@ Thank you for your business!`;
         </div>
 
         {/* Right tools: Calculator, Close */}
-        <div className="flex items-center gap-3 text-slate-500">
+        <div className="flex items-center gap-2 text-slate-500">
           <button
             type="button"
             onClick={() => setShowCalculator((prev) => !prev)}
-            title="Calculator"
-            className="p-1 hover:text-slate-800 dark:hover:text-white transition-colors"
+            title="Quick Calculator"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition-colors"
           >
             <Calculator className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={onClose}
-            title="Close Form"
-            className="p-1 hover:text-rose-500 transition-colors"
+            onClick={requestCloseForm}
+            title="Close Form (Ctrl+W)"
+            className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -988,66 +1019,97 @@ Thank you for your business!`;
       </div>
 
       {/* Main Workspace Canvas */}
-      <div className="flex-1 max-w-[1500px] w-full mx-auto p-4 space-y-3 pb-16">
+      <div className="flex-1 max-w-[1520px] w-full mx-auto px-5 py-4 space-y-4 pb-20">
         {formError && (
-          <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg flex items-center gap-2">
+          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{formError}</span>
           </div>
         )}
 
         {/* Header Row: Title & Credit/Cash Toggle */}
-        <div className="flex items-center gap-6">
-          <h1 className="text-xl font-bold text-slate-800 dark:text-white tracking-tight">Sale</h1>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-5">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">{formHeading}</h1>
 
-          {/* Credit / Cash Toggle Switch */}
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className={!activeDraft.isCashSale ? 'text-blue-600 font-bold' : 'text-slate-500'}>
-              Credit
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const nextCash = !activeDraft.isCashSale;
-                updateActiveDraft((prev) => ({
-                  ...prev,
-                  isCashSale: nextCash,
-                  isMarkedAsPaid: nextCash,
-                  customerName: nextCash && !prev.selectedPartyId ? 'Cash Sale' : prev.customerName,
-                }));
-              }}
-              className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 ease-in-out relative ${activeDraft.isCashSale ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+            {/* Segmented Credit / Cash Toggle */}
+            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs font-semibold shadow-2xs">
+              <button
+                type="button"
+                onClick={() =>
+                  updateActiveDraft((prev) => ({
+                    ...prev,
+                    isCashSale: false,
+                    isMarkedAsPaid: false,
+                  }))
+                }
+                className={`px-3 py-1 rounded-md transition-colors ${
+                  !activeDraft.isCashSale
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                 }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform duration-200 ease-in-out ${activeDraft.isCashSale ? 'translate-x-4' : 'translate-x-0'
-                  }`}
-              />
-            </button>
-            <span className={activeDraft.isCashSale ? 'text-blue-600 font-bold' : 'text-slate-500'}>
-              Cash
-            </span>
+              >
+                Credit
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateActiveDraft((prev) => ({
+                    ...prev,
+                    isCashSale: true,
+                    isMarkedAsPaid: true,
+                    customerName: !prev.selectedPartyId ? 'Cash Sale' : prev.customerName,
+                  }))
+                }
+                className={`px-3 py-1 rounded-md transition-colors ${
+                  activeDraft.isCashSale
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Cash
+              </button>
+            </div>
           </div>
+
+          <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">
+            Customer selection is optional — add items or jump to any field freely
+          </span>
         </div>
 
-        {/* Two-Column Metadata Form */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-          {/* Left Column: Customer & Phone & Balance (md:col-span-6) */}
-          <div className="md:col-span-6 flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              {/* Customer Searchable Input Box with Floating Dropdown */}
-              <div className="flex-1 relative">
+        {/* Symmetric Two-Column Metadata Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Left Card: Equal-Height Customer & Phone Inputs + Balance/Address Row */}
+          <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between gap-2.5">
+            <div className="grid grid-cols-12 gap-3 items-stretch">
+              {/* Customer Box (7 cols, uniform h-[58px]) */}
+              <div ref={partyContainerRef} className="col-span-12 sm:col-span-7 relative">
                 <div
                   onClick={() => {
                     setIsPartyDropdownOpen(true);
                     partyInputRef.current?.focus();
                   }}
-                  className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded px-2.5 pt-1 pb-1.5 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition-all cursor-text"
+                  className="h-[58px] border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg px-3 flex flex-col justify-center focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15 transition-all cursor-text"
                 >
-                  <label className="text-[10px] font-semibold text-slate-500 block uppercase">
-                    Customer <span className="text-rose-500">*</span>
-                  </label>
                   <div className="flex items-center justify-between">
+                    <label className="text-[10px] font-bold tracking-wide text-slate-500 uppercase">
+                      Customer <span className="text-slate-400 font-normal normal-case">(Optional)</span>
+                    </label>
+                    {activeDraft.selectedPartyId && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectParty(null);
+                        }}
+                        title="Clear customer"
+                        className="text-[10px] text-slate-400 hover:text-rose-500 font-semibold"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between mt-0.5">
                     <input
                       ref={partyInputRef}
                       type="text"
@@ -1058,22 +1120,23 @@ Thank you for your business!`;
                         setIsPartyDropdownOpen(true);
                       }}
                       onFocus={() => setIsPartyDropdownOpen(true)}
+                      onBlur={() => setTimeout(() => setIsPartyDropdownOpen(false), 180)}
                       onKeyDown={handlePartyKeyDown}
-                      placeholder="Cash Sale"
-                      className="w-full bg-transparent text-xs text-slate-800 dark:text-white font-medium outline-none"
+                      placeholder="Cash Sale / Search customer..."
+                      className="w-full bg-transparent text-xs text-slate-900 dark:text-white font-semibold outline-none placeholder:font-normal placeholder:text-slate-400"
                     />
                     <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
                   </div>
                 </div>
 
-                {/* Floating Party Dropdown matching Vyapar screenshot d605d1f0.png */}
+                {/* Floating Party Dropdown */}
                 {isPartyDropdownOpen && (
                   <div
-                    className="absolute left-0 top-full mt-1 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-2xl z-50 overflow-hidden text-xs divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
+                    className="absolute left-0 top-full mt-1.5 w-full min-w-[320px] max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden text-xs divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in duration-100"
                     onMouseDown={(e) => e.preventDefault()}
                   >
                     {/* Header: + Add Party link & Party Balance */}
-                    <div className="p-2 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between font-semibold">
+                    <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between font-semibold">
                       <button
                         type="button"
                         onClick={() => {
@@ -1098,10 +1161,10 @@ Thank you for your business!`;
                         }}
                         onMouseEnter={() => setPartyHighlightIdx(0)}
                         onClick={() => handleSelectParty(null)}
-                        className={`p-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
+                        className={`px-3 py-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
                           partyHighlightIdx === 0
-                            ? 'bg-blue-100 dark:bg-blue-900/50 text-slate-900 dark:text-white'
-                            : 'hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+                            ? 'bg-blue-50 dark:bg-blue-900/40 text-slate-900 dark:text-white'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
                         <div>
@@ -1123,10 +1186,10 @@ Thank you for your business!`;
                             }}
                             onMouseEnter={() => setPartyHighlightIdx(pIdx + 1)}
                             onClick={() => handleSelectParty(party)}
-                            className={`p-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
+                            className={`px-3 py-2.5 cursor-pointer flex items-center justify-between transition-colors border-b border-slate-100 dark:border-slate-800/60 ${
                               highlighted
-                                ? 'bg-blue-100 dark:bg-blue-900/50 text-slate-900 dark:text-white'
-                                : 'hover:bg-slate-200/90 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white'
+                                ? 'bg-blue-50 dark:bg-blue-900/40 text-slate-900 dark:text-white'
+                                : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
                             <div>
@@ -1151,13 +1214,12 @@ Thank you for your business!`;
                               >
                                 {Math.abs(bal)}
                               </span>
-                              {bal !== 0 && (
-                                isPayable ? (
+                              {bal !== 0 &&
+                                (isPayable ? (
                                   <ArrowUpRight className="w-3 h-3 text-rose-500" />
                                 ) : (
                                   <ArrowDownLeft className="w-3 h-3 text-emerald-600" />
-                                )
-                              )}
+                                ))}
                             </div>
                           </div>
                         );
@@ -1165,117 +1227,121 @@ Thank you for your business!`;
                     </div>
                   </div>
                 )}
-
-                {/* Party Current Balance Display */}
-                {selectedPartyObj && (
-                  <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1.5">
-                    <span className="font-semibold text-slate-500">Party Balance:</span>
-                    <span
-                      className={
-                        (selectedPartyObj.amount || 0) < 0
-                          ? 'text-rose-600 font-bold flex items-center gap-0.5'
-                          : (selectedPartyObj.amount || 0) > 0
-                            ? 'text-emerald-600 font-bold flex items-center gap-0.5'
-                            : 'text-slate-500 font-bold'
-                      }
-                    >
-                      {(selectedPartyObj.amount || 0) > 0 && <ArrowDownLeft className="w-3 h-3 text-emerald-600 inline" />}
-                      {(selectedPartyObj.amount || 0) < 0 && <ArrowUpRight className="w-3 h-3 text-rose-600 inline" />}
-                      ₹{Math.abs(selectedPartyObj.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      {(selectedPartyObj.amount || 0) < 0 ? ' (Payable)' : (selectedPartyObj.amount || 0) > 0 ? ' (Receivable)' : ''}
-                    </span>
-                  </div>
-                )}
               </div>
 
-              {/* Phone No Box */}
-              <div className="w-44 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded px-2.5 pt-1 pb-1.5 focus-within:border-blue-600 focus-within:ring-1 focus-within:ring-blue-600 transition-all">
-                <label className="text-[10px] font-semibold text-slate-500 block uppercase">Phone No.</label>
-                <input
-                  ref={phoneInputRef}
-                  type="text"
-                  value={activeDraft.customerPhone}
-                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, customerPhone: e.target.value }))}
-                  placeholder="Phone No."
-                  className="w-full bg-transparent text-xs text-slate-800 dark:text-white font-mono outline-none"
-                />
+              {/* Phone No Box (5 cols, exact same height h-[58px]) */}
+              <div className="col-span-12 sm:col-span-5">
+                <div className="h-[58px] border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg px-3 flex flex-col justify-center focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15 transition-all">
+                  <label className="text-[10px] font-bold tracking-wide text-slate-500 uppercase">
+                    Phone No.
+                  </label>
+                  <input
+                    ref={phoneInputRef}
+                    type="text"
+                    value={activeDraft.customerPhone}
+                    onChange={(e) => updateActiveDraft((prev) => ({ ...prev, customerPhone: e.target.value }))}
+                    placeholder="Phone No."
+                    className="w-full bg-transparent text-xs text-slate-900 dark:text-white font-mono outline-none mt-0.5 placeholder:text-slate-400"
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Address expansion */}
-            {activeDraft.customerAddress && (
-              <div className="text-[11px] text-slate-500 font-mono px-1">
-                {activeDraft.customerAddress}
-              </div>
-            )}
+            {/* Clean Symmetric Metadata Sub-row below Customer & Phone */}
+            <div className="min-h-[20px] flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
+              {selectedPartyObj ? (
+                <div className="font-mono flex items-center gap-1.5">
+                  <span className="font-sans font-semibold text-slate-500">Party Balance:</span>
+                  <span
+                    className={
+                      (selectedPartyObj.amount || 0) < 0
+                        ? 'text-rose-600 font-bold flex items-center gap-0.5'
+                        : (selectedPartyObj.amount || 0) > 0
+                          ? 'text-emerald-600 font-bold flex items-center gap-0.5'
+                          : 'text-slate-500 font-bold'
+                    }
+                  >
+                    {(selectedPartyObj.amount || 0) > 0 && <ArrowDownLeft className="w-3 h-3 text-emerald-600 inline" />}
+                    {(selectedPartyObj.amount || 0) < 0 && <ArrowUpRight className="w-3 h-3 text-rose-600 inline" />}
+                    ₹{Math.abs(selectedPartyObj.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {(selectedPartyObj.amount || 0) < 0 ? ' (Payable)' : (selectedPartyObj.amount || 0) > 0 ? ' (Receivable)' : ''}
+                  </span>
+                </div>
+              ) : (
+                <span className="text-slate-400">Walk-in / Cash billing active</span>
+              )}
+
+              {activeDraft.customerAddress && (
+                <span className="text-slate-500 truncate max-w-[260px]" title={activeDraft.customerAddress}>
+                  {activeDraft.customerAddress}
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Right Column: Invoice Number, Dates, State of supply (md:col-span-6) */}
-          <div className="md:col-span-6 flex flex-col gap-1.5 text-xs text-slate-700 dark:text-slate-300">
-            {/* Invoice Number */}
-            <div className="flex items-center justify-end gap-3">
-              <span className="text-slate-500 text-[11px] font-medium">Invoice Number</span>
-              <input
-                type="text"
-                value={activeDraft.voucherNumber}
-                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, voucherNumber: e.target.value }))}
-                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 font-mono font-bold text-slate-900 dark:text-white text-right outline-none focus:border-blue-600"
-              />
-            </div>
+          {/* Right Card: Balanced Two-Column Invoice Metadata */}
+          <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-[11px] font-semibold shrink-0">Invoice No.</span>
+                <input
+                  type="text"
+                  value={activeDraft.voucherNumber}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, voucherNumber: e.target.value }))}
+                  className="w-36 h-8 border-b border-slate-300 dark:border-slate-700 bg-transparent px-1.5 font-mono font-bold text-slate-900 dark:text-white text-right outline-none focus:border-blue-600"
+                />
+              </div>
 
-            {/* Invoice Date */}
-            <div className="flex items-center justify-end gap-3">
-              <span className="text-slate-500 text-[11px] font-medium">Invoice Date</span>
-              <CalendarDatePicker
-                value={activeDraft.txnDate}
-                onChange={(d) => updateActiveDraft((prev) => ({ ...prev, txnDate: d }))}
-                variant="underline"
-                align="right"
-                title="Select Invoice Date"
-              />
-            </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-[11px] font-semibold shrink-0">Invoice Date</span>
+                <CalendarDatePicker
+                  value={activeDraft.txnDate}
+                  onChange={(d) => updateActiveDraft((prev) => ({ ...prev, txnDate: d }))}
+                  variant="underline"
+                  align="right"
+                  title="Select Invoice Date"
+                />
+              </div>
 
-            {/* Payment Terms */}
-            <div className="flex items-center justify-end gap-3">
-              <span className="text-slate-500 text-[11px] font-medium">Payment Terms</span>
-              <select
-                value={activeDraft.paymentTerms}
-                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, paymentTerms: e.target.value }))}
-                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 text-xs text-slate-800 dark:text-white outline-none"
-              >
-                <option value="Due On Receipt">Due On Receipt</option>
-                <option value="Net 7">Net 7</option>
-                <option value="Net 15">Net 15</option>
-                <option value="Net 30">Net 30</option>
-              </select>
-            </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-[11px] font-semibold shrink-0">Payment Terms</span>
+                <select
+                  value={activeDraft.paymentTerms}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, paymentTerms: e.target.value }))}
+                  className="w-36 h-8 border-b border-slate-300 dark:border-slate-700 bg-transparent px-1.5 text-xs text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
+                >
+                  <option value="Due On Receipt">Due On Receipt</option>
+                  <option value="Net 7">Net 7</option>
+                  <option value="Net 15">Net 15</option>
+                  <option value="Net 30">Net 30</option>
+                </select>
+              </div>
 
-            {/* Due Date */}
-            <div className="flex items-center justify-end gap-3">
-              <span className="text-slate-500 text-[11px] font-medium">Due Date</span>
-              <CalendarDatePicker
-                value={activeDraft.dueDate}
-                onChange={(d) => updateActiveDraft((prev) => ({ ...prev, dueDate: d }))}
-                variant="underline"
-                align="right"
-                title="Select Due Date"
-              />
-            </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-[11px] font-semibold shrink-0">Due Date</span>
+                <CalendarDatePicker
+                  value={activeDraft.dueDate}
+                  onChange={(d) => updateActiveDraft((prev) => ({ ...prev, dueDate: d }))}
+                  variant="underline"
+                  align="right"
+                  title="Select Due Date"
+                />
+              </div>
 
-            {/* State of supply */}
-            <div className="flex items-center justify-end gap-3">
-              <span className="text-slate-500 text-[11px] font-medium">State of supply</span>
-              <select
-                value={activeDraft.placeOfSupply}
-                onChange={(e) => updateActiveDraft((prev) => ({ ...prev, placeOfSupply: e.target.value }))}
-                className="w-44 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 py-0.5 text-xs text-slate-800 dark:text-white outline-none"
-              >
-                {Object.entries(GST_STATE_MAP).map(([code, name]) => (
-                  <option key={code} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              <div className="sm:col-span-2 flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-[11px] font-semibold shrink-0">State of Supply</span>
+                <select
+                  value={activeDraft.placeOfSupply}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, placeOfSupply: e.target.value }))}
+                  className="w-56 h-8 border-b border-slate-300 dark:border-slate-700 bg-transparent px-1.5 text-xs text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
+                >
+                  {Object.entries(GST_STATE_MAP).map(([code, name]) => (
+                    <option key={code} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -1978,6 +2044,16 @@ Thank you for your business!`;
           </button>
         </div>
       </div>
+
+      <CloseVoucherConfirmModal
+        isOpen={showCloseConfirm}
+        title={closeModalTitle}
+        onCancel={() => setShowCloseConfirm(false)}
+        onConfirm={() => {
+          setShowCloseConfirm(false);
+          onClose();
+        }}
+      />
     </div>
   );
 };

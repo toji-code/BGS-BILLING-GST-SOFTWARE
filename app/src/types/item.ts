@@ -36,6 +36,8 @@ export const ItemSchema = z.object({
   category_name: z.string().optional(),
   tax_code_name: z.string().optional(),
   tax_rate: z.number().optional(),
+  godown_name: z.string().optional(),
+  purchased_from: z.string().optional(),
 });
 
 export type Item = z.infer<typeof ItemSchema>;

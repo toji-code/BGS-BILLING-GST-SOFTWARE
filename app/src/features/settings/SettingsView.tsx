@@ -604,6 +604,18 @@ export const SettingsView: React.FC = () => {
                         <p className="text-[10px] text-muted-foreground">Skip Phone and Address if Party is already saved</p>
                       </div>
                     </label>
+                    <label className="flex items-start gap-2 cursor-pointer pt-2 border-t border-border">
+                      <input
+                        type="checkbox"
+                        checked={getBool('confirmCloseVoucher', true)}
+                        onChange={(e) => updateSetting('confirmCloseVoucher', e.target.checked)}
+                        className="mt-0.5 rounded border-border text-primary"
+                      />
+                      <div>
+                        <span className="font-medium text-foreground">Confirm before closing Sale / Purchase bills</span>
+                        <p className="text-[10px] text-muted-foreground">Show discard warning dialog when clicking X on an open bill form</p>
+                      </div>
+                    </label>
                   </CardContent>
                 </Card>
 

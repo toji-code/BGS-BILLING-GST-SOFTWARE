@@ -33,7 +33,31 @@ export class ItemRepository {
              c.category_name,
              t.tax_code_name,
              t.tax_rate,
-             m.conversion_rate
+             m.conversion_rate,
+             COALESCE(
+               NULLIF(i.item_location, ''),
+               (
+                 SELECT s.store_name
+                 FROM store_stock ss
+                 JOIN stores s ON ss.store_id = s.store_id
+                 WHERE ss.item_id = i.item_id
+                 ORDER BY ss.quantity DESC, s.is_default DESC
+                 LIMIT 1
+               ),
+               (SELECT s.store_name FROM stores s WHERE s.is_default = 1 LIMIT 1),
+               'Main Warehouse'
+             ) AS godown_name,
+             (
+               SELECT COALESCE(NULLIF(n.full_name, ''), NULLIF(tx.txn_description, ''))
+               FROM kb_lineitems li
+               JOIN kb_transactions tx ON li.lineitem_txn_id = tx.txn_id
+               LEFT JOIN kb_names n ON tx.txn_name_id = n.name_id
+               WHERE li.item_id = i.item_id
+                 AND tx.txn_type IN (2, 28)
+                 AND tx.txn_status != 4
+               ORDER BY tx.txn_date DESC, tx.txn_id DESC
+               LIMIT 1
+             ) AS purchased_from
       FROM kb_items i
       LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
       LEFT JOIN kb_item_units u2 ON i.secondary_unit_id = u2.unit_id
@@ -84,7 +108,31 @@ export class ItemRepository {
              c.category_name,
              t.tax_code_name,
              t.tax_rate,
-             m.conversion_rate
+             m.conversion_rate,
+             COALESCE(
+               NULLIF(i.item_location, ''),
+               (
+                 SELECT s.store_name
+                 FROM store_stock ss
+                 JOIN stores s ON ss.store_id = s.store_id
+                 WHERE ss.item_id = i.item_id
+                 ORDER BY ss.quantity DESC, s.is_default DESC
+                 LIMIT 1
+               ),
+               (SELECT s.store_name FROM stores s WHERE s.is_default = 1 LIMIT 1),
+               'Main Warehouse'
+             ) AS godown_name,
+             (
+               SELECT COALESCE(NULLIF(n.full_name, ''), NULLIF(tx.txn_description, ''))
+               FROM kb_lineitems li
+               JOIN kb_transactions tx ON li.lineitem_txn_id = tx.txn_id
+               LEFT JOIN kb_names n ON tx.txn_name_id = n.name_id
+               WHERE li.item_id = i.item_id
+                 AND tx.txn_type IN (2, 28)
+                 AND tx.txn_status != 4
+               ORDER BY tx.txn_date DESC, tx.txn_id DESC
+               LIMIT 1
+             ) AS purchased_from
       FROM kb_items i
       LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
       LEFT JOIN kb_item_units u2 ON i.secondary_unit_id = u2.unit_id

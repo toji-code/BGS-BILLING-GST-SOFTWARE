@@ -34,6 +34,10 @@ import { Party } from '../../types/party';
 import { Modal } from '../../components/ui/modal';
 import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
 import { cn } from '../../components/ui/button';
+import {
+  CloseVoucherConfirmModal,
+  shouldConfirmVoucherClose,
+} from '../../components/common/CloseVoucherConfirmModal';
 
 export const POSBillingView: React.FC = () => {
   const { setCurrentRoute } = useUIStore();
@@ -112,6 +116,7 @@ export const POSBillingView: React.FC = () => {
   const [showFullPrintModal, setShowFullPrintModal] = useState(false);
   const [lastSavedToast, setLastSavedToast] = useState<string | null>(null);
   const [awaitingNewParty, setAwaitingNewParty] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
   useEffect(() => {
     loadItems();
@@ -166,11 +171,11 @@ export const POSBillingView: React.FC = () => {
     const list = !q
       ? parties
       : parties.filter(
-          (p) =>
-            p.full_name.toLowerCase().includes(q) ||
-            (p.phone_number && p.phone_number.includes(q)) ||
-            (p.address && p.address.toLowerCase().includes(q))
-        );
+        (p) =>
+          p.full_name.toLowerCase().includes(q) ||
+          (p.phone_number && p.phone_number.includes(q)) ||
+          (p.address && p.address.toLowerCase().includes(q))
+      );
     return list.slice(0, 20);
   }, [parties, partySearchQuery]);
 
@@ -261,7 +266,11 @@ export const POSBillingView: React.FC = () => {
   };
 
   const handleExitPOS = () => {
-    setCurrentRoute('sales-pos');
+    if (shouldConfirmVoucherClose()) {
+      setShowCloseConfirm(true);
+    } else {
+      setCurrentRoute('sales-pos');
+    }
   };
 
   // Global POS Hotkeys
@@ -1471,6 +1480,16 @@ export const POSBillingView: React.FC = () => {
           transaction={lastCompletedTxn}
         />
       )}
+
+      <CloseVoucherConfirmModal
+        isOpen={showCloseConfirm}
+        title="Close POS Billing"
+        onCancel={() => setShowCloseConfirm(false)}
+        onConfirm={() => {
+          setShowCloseConfirm(false);
+          setCurrentRoute('sales-pos');
+        }}
+      />
     </div>
   );
 };
