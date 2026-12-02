@@ -360,9 +360,9 @@ export const ManufacturingView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden">
+    <div className="flex flex-col min-h-full bg-background">
       {/* Top Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-border bg-card/40 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-border bg-card/40">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
             <Factory className="w-5 h-5 text-primary" />
@@ -396,7 +396,7 @@ export const ManufacturingView: React.FC = () => {
       </div>
 
       {/* 4 Executive KPI Cards */}
-      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
+      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10">
         <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
@@ -451,7 +451,7 @@ export const ManufacturingView: React.FC = () => {
       </div>
 
       {/* Tabs + TransactionFilterBar */}
-      <div className="px-6 pt-3 pb-3 border-b border-border space-y-3 bg-card/20 shrink-0">
+      <div className="px-6 pt-3 pb-3 border-b border-border space-y-3 bg-card/20">
         <div className="inline-flex items-center gap-1 bg-secondary/60 p-1 rounded-xl border border-border">
           <button
             type="button"
@@ -508,7 +508,7 @@ export const ManufacturingView: React.FC = () => {
 
       {/* Tab 1: BOM Recipes List */}
       {activeTab === 'recipes' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredBoms.length === 0 ? (
               <div className="col-span-3 py-16 text-center text-muted-foreground bg-card border border-border rounded-2xl">
@@ -613,8 +613,8 @@ export const ManufacturingView: React.FC = () => {
 
       {/* Tab 2: Production Run History */}
       {activeTab === 'production_runs' && (
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-6">
+          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
                 <tr>

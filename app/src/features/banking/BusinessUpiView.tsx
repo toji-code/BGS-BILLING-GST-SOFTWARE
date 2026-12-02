@@ -274,9 +274,9 @@ export const BusinessUpiView: React.FC = () => {
     bankAccounts.find((b) => b.account_id === id) || null;
 
   return (
-    <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background text-foreground">
       {/* Top Header */}
-      <div className="px-6 py-3.5 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-3.5 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
             <QrCode className="w-5 h-5" />
@@ -315,9 +315,9 @@ export const BusinessUpiView: React.FC = () => {
       </div>
 
       {/* Master-Detail Split Workspace (~34% Left / ~66% Right) */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* LEFT RAIL: Saved UPI Handles List */}
-        <aside className="w-full md:w-[34%] md:min-w-[290px] md:max-w-[400px] border-r border-border bg-card/30 flex flex-col overflow-hidden">
+        <aside className="w-full md:w-[34%] md:min-w-[290px] md:max-w-[400px] border-r border-border bg-card/30 flex flex-col md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           <div className="p-3 border-b border-border">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -406,7 +406,7 @@ export const BusinessUpiView: React.FC = () => {
         </aside>
 
         {/* RIGHT INSPECTOR: Live QR Preview & Actions */}
-        <section className="flex-1 flex flex-col overflow-y-auto p-6 space-y-5 bg-background">
+        <section className="flex-1 flex flex-col min-w-0 p-6 space-y-5 bg-background">
           {activeProfile ? (
             <>
               <div className="bg-card border border-border rounded-2xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">

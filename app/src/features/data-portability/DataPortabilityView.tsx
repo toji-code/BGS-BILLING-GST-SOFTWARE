@@ -98,9 +98,9 @@ export const DataPortabilityView: React.FC = () => {
   }, [activeTab, loadBackups]);
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-background">
+    <div className="flex flex-col min-h-full bg-background">
       {/* Top Header & Tab Navigation */}
-      <div className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+      <div className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
             <Database className="w-6 h-6 text-primary" />
@@ -153,7 +153,7 @@ export const DataPortabilityView: React.FC = () => {
       </div>
 
       {/* Main Tab Content */}
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="p-6">
         {/* ======================================================== */}
         {/* TAB 1: 1-CLICK VYAPAR (.VYP) MIGRATION WIZARD            */}
         {/* ======================================================== */}

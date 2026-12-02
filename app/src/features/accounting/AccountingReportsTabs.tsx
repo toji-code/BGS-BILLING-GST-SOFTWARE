@@ -49,7 +49,7 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
   );
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+    <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-foreground">
@@ -317,7 +317,7 @@ export const BalanceSheetTab: React.FC<StatementsTabProps> = ({ onDrillAccount }
   const { liabilitiesAndEquity: le, assets: as } = bs;
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+    <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div>
@@ -562,7 +562,7 @@ export const BankReconciliationTab: React.FC<{ accounts: ChartOfAccount[] }> = (
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+    <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl p-4">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div>
@@ -722,7 +722,7 @@ export const AuditAndTaxTab: React.FC = () => {
   const tax = financialStatements?.taxSummary;
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+    <div className="p-6 space-y-5">
       {/* GST & TDS Statutory Summary Strip */}
       {tax && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

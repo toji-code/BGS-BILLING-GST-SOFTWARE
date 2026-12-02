@@ -151,9 +151,9 @@ export const PartiesView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background">
       {/* Top Stats Strip */}
-      <div className="px-6 py-3 border-b border-border bg-card/40 flex items-center justify-between gap-4 shrink-0">
+      <div className="px-6 py-3 border-b border-border bg-card/40 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <Users className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-bold text-foreground">Parties & Contacts</h1>
@@ -193,9 +193,9 @@ export const PartiesView: React.FC = () => {
       </div>
 
       {/* Main Split-Pane Container */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* Left Master List */}
-        <div className="w-80 md:w-96 border-r border-border flex flex-col bg-card/20 shrink-0">
+        <div className="w-full md:w-80 lg:w-96 border-r border-border flex flex-col bg-card/20 shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           {/* Search & Filter Bar */}
           <div className="p-3 border-b border-border space-y-2">
             <div className="relative">
@@ -352,11 +352,11 @@ export const PartiesView: React.FC = () => {
         </div>
 
         {/* Right Details Pane */}
-        <div className="flex-1 flex flex-col bg-background overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 bg-background">
           {selectedParty ? (
-            <div className="flex-1 flex flex-col overflow-hidden">
-              {/* Top ~1/3 Compact Party Details + Inline Profile & Addresses Above the Line */}
-              <div className="px-5 py-3 border-b border-border bg-card/30 shrink-0 max-h-[36%] overflow-y-auto space-y-2.5">
+            <div className="flex flex-col">
+              {/* Top Party Details + Inline Profile & Addresses */}
+              <div className="px-5 py-3 border-b border-border bg-card/30 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -557,7 +557,7 @@ export const PartiesView: React.FC = () => {
 
               {/* Bottom ~2/3 Dedicated Transaction Ledger Header + Table */}
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="flex items-center justify-between px-5 py-2 border-b border-border bg-card/20 shrink-0">
+                <div className="flex items-center justify-between px-5 py-2 border-b border-border bg-card/20">
                   <div className="flex items-center gap-2 text-xs font-bold text-primary">
                     <FileText className="w-4 h-4" />
                     <span>Transaction Ledger</span>
@@ -570,7 +570,7 @@ export const PartiesView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4">
+                <div className="p-4">
                   <div className="space-y-4">
                     {isLoadingTxns ? (
                       <div className="py-12 text-center text-xs text-muted-foreground">
@@ -593,7 +593,7 @@ export const PartiesView: React.FC = () => {
                         </p>
                       </div>
                     ) : (
-                      <div className="border border-border rounded-xl overflow-hidden shadow-xs bg-card">
+                      <div className="border border-border rounded-xl overflow-x-auto shadow-xs bg-card">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
                             <tr>

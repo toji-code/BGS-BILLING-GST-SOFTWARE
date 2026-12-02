@@ -283,9 +283,9 @@ export const LoanAccountsView: React.FC = () => {
   const totalEmi = Number(emiForm.principal_paid || 0) + Number(emiForm.interest_paid || 0);
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background">
       {/* Header */}
-      <div className="px-6 py-3 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-3 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
             <Building className="w-5 h-5" />
@@ -314,9 +314,9 @@ export const LoanAccountsView: React.FC = () => {
       </div>
 
       {/* Master-Detail Split-Pane (~28% Left / ~72% Right) */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* LEFT LOAN RAIL */}
-        <div className="w-full md:w-[28%] md:min-w-[260px] md:max-w-[360px] border-r border-border bg-card/30 flex flex-col overflow-hidden">
+        <div className="w-full md:w-[28%] md:min-w-[260px] md:max-w-[360px] border-r border-border bg-card/30 flex flex-col md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           <div className="p-3 border-b border-border">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -380,11 +380,11 @@ export const LoanAccountsView: React.FC = () => {
         </div>
 
         {/* RIGHT LOAN DETAIL PANE */}
-        <div className="flex-1 flex flex-col overflow-hidden bg-background">
+        <div className="flex-1 flex flex-col min-w-0 bg-background">
           {activeLoan ? (
             <>
               {/* Loan Summary Header Card */}
-              <div className="px-5 py-4 border-b border-border bg-card/30 space-y-3 shrink-0">
+              <div className="px-5 py-4 border-b border-border bg-card/30 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -496,7 +496,7 @@ export const LoanAccountsView: React.FC = () => {
               </div>
 
               {/* Filter Bar & Amortization / History Table */}
-              <div className="p-4 flex-1 flex flex-col overflow-hidden space-y-3">
+              <div className="p-4 space-y-3">
                 <TransactionFilterBar
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
@@ -541,9 +541,9 @@ export const LoanAccountsView: React.FC = () => {
                   printTitle="Print Loan Statement"
                 />
 
-                <div className="flex-1 bg-card border border-border rounded-xl overflow-auto">
+                <div className="bg-card border border-border rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold sticky top-0">
+                    <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold">
                       <tr>
                         <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
                         <SortableTh label="Type" sortKey="kind" sortState={sortState} onSort={toggleSort} />

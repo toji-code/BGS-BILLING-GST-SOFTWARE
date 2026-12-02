@@ -6,12 +6,12 @@ import {
   ArrowUpRight,
   TrendingUp,
   AlertTriangle,
-  MoreVertical,
   Printer,
   ExternalLink,
   XCircle,
   ArrowRightLeft,
 } from 'lucide-react';
+import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
 import { AccountStatementEntry } from '../../types/banking';
@@ -67,7 +67,6 @@ export const CashInHandView: React.FC = () => {
     description: '',
   });
 
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
@@ -435,44 +434,42 @@ export const CashInHandView: React.FC = () => {
                         ₹{entry.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td
-                        className="py-2.5 px-4 text-right relative"
+                        className="py-2.5 px-4 text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setOpenMenuId(openMenuId === entry.id ? null : entry.id)}
-                          className="p-1 rounded hover:bg-secondary text-muted-foreground"
+                        <FloatingRowMenu
+                          title="Cash Entry Actions"
+                          menuClassName="w-44"
                         >
-                          <MoreVertical className="w-3.5 h-3.5" />
-                        </button>
-                        {openMenuId === entry.id && (
-                          <div className="absolute right-4 mt-1 w-44 rounded-lg border border-border bg-card shadow-lg z-30 py-1 text-xs">
-                            {entry.txn_id && entry.txn_type && (
+                          {(close) => (
+                            <>
+                              {entry.txn_id && entry.txn_type && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    close();
+                                    openEditableTransaction(entry.txn_id!, entry.txn_type!);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Open / Edit Voucher</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setOpenMenuId(null);
-                                  openEditableTransaction(entry.txn_id!, entry.txn_type!);
+                                  close();
+                                  handlePrint();
                                 }}
                                 className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
                               >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>Open / Edit Voucher</span>
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Print Cash Register</span>
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                handlePrint();
-                              }}
-                              className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>Print Cash Register</span>
-                            </button>
-                          </div>
-                        )}
+                            </>
+                          )}
+                        </FloatingRowMenu>
                       </td>
                     </tr>
                   );

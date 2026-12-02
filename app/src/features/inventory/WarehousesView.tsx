@@ -567,9 +567,9 @@ export const WarehousesView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background text-foreground">
       {/* Top Header */}
-      <div className="px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card/40 shrink-0">
+      <div className="px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card/40">
         <div>
           <h1 className="text-lg font-bold tracking-tight flex items-center gap-2">
             <Warehouse className="w-5 h-5 text-primary" />
@@ -608,7 +608,7 @@ export const WarehousesView: React.FC = () => {
       </div>
 
       {/* 4 Executive KPI Cards */}
-      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
+      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10">
         <div className="rounded-xl border border-border bg-card px-4 py-3 flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
@@ -668,9 +668,9 @@ export const WarehousesView: React.FC = () => {
       </div>
 
       {/* Master-Detail Split-Pane Workspace (~28% Left Rail | ~72% Right Detail) */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* LEFT MASTER RAIL: Warehouses & Consolidated Selector */}
-        <aside className="w-72 xl:w-80 border-r border-border flex flex-col bg-card/20 shrink-0">
+        <aside className="w-full md:w-72 xl:w-80 border-r border-border flex flex-col bg-card/20 shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           <div className="p-3 border-b border-border space-y-2">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
@@ -775,9 +775,9 @@ export const WarehousesView: React.FC = () => {
         </aside>
 
         {/* RIGHT DETAIL WORKSPACE */}
-        <section className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+        <section className="flex-1 flex flex-col min-w-0 bg-background">
           {/* Workspace Sub-Tabs + Export/Print Toolbar */}
-          <div className="px-5 py-2.5 border-b border-border bg-card/30 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="px-5 py-2.5 border-b border-border bg-card/30 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 bg-secondary/60 p-1 rounded-xl border border-border">
               <button
                 type="button"
@@ -828,8 +828,8 @@ export const WarehousesView: React.FC = () => {
 
           {/* TAB 1: GODOWN STOCK INVENTORY */}
           {detailTab === 'inventory' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className="px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-card/10 shrink-0">
+            <div className="flex flex-col">
+              <div className="px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-card/10">
                 <div className="relative w-72">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <input
@@ -851,8 +851,8 @@ export const WarehousesView: React.FC = () => {
                 </label>
               </div>
 
-              <div className="flex-1 overflow-auto p-5">
-                <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+              <div className="p-5">
+                <div className="border border-border rounded-xl overflow-x-auto bg-card shadow-xs">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
                       <tr>
@@ -972,8 +972,8 @@ export const WarehousesView: React.FC = () => {
 
           {/* TAB 2: INTER-WAREHOUSE TRANSFER REGISTER */}
           {detailTab === 'transfers' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className="px-5 py-2.5 border-b border-border flex items-center justify-between gap-2 bg-card/10 shrink-0">
+            <div className="flex flex-col">
+              <div className="px-5 py-2.5 border-b border-border flex items-center justify-between gap-2 bg-card/10">
                 <div className="relative w-72">
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <input
@@ -995,8 +995,8 @@ export const WarehousesView: React.FC = () => {
                 </Button>
               </div>
 
-              <div className="flex-1 overflow-auto p-5">
-                <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+              <div className="p-5">
+                <div className="border border-border rounded-xl overflow-x-auto bg-card shadow-xs">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
                       <tr>
@@ -1055,8 +1055,8 @@ export const WarehousesView: React.FC = () => {
 
           {/* TAB 3: STOCK MOVEMENT AUDIT LOG */}
           {detailTab === 'movements' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className="px-5 py-3 border-b border-border bg-card/10 shrink-0">
+            <div className="flex flex-col">
+              <div className="px-5 py-3 border-b border-border bg-card/10">
                 <TransactionFilterBar
                   searchQuery={movSearch}
                   onSearchChange={setMovSearch}
@@ -1106,8 +1106,8 @@ export const WarehousesView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex-1 overflow-auto p-5">
-                <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+              <div className="p-5">
+                <div className="border border-border rounded-xl overflow-x-auto bg-card shadow-xs">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
                       <tr>

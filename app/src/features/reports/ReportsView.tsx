@@ -341,9 +341,9 @@ export const ReportsView: React.FC = () => {
   };
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-background">
+    <div className="flex flex-col md:flex-row min-h-full bg-background">
       {/* 1. LEFT CATEGORY & REPORT SELECTOR SIDEBAR */}
-      <div className="w-64 border-r border-border bg-card/40 flex flex-col shrink-0 overflow-y-auto">
+      <div className="w-full md:w-64 border-r border-border bg-card/40 flex flex-col shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)] overflow-y-auto">
         <div className="p-4 border-b border-border">
           <div className="flex items-center gap-2 text-foreground font-semibold">
             <FileBarChart2 className="w-5 h-5 text-primary" />
@@ -624,7 +624,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* 2. MAIN REPORT DISPLAY AREA */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Top Filter & Export Toolbar */}
         <div className="p-4 border-b border-border bg-card/60 flex flex-wrap items-center justify-between gap-3">
           {/* Preset Buttons & Custom Pickers */}
@@ -737,7 +737,7 @@ export const ReportsView: React.FC = () => {
         </div>
 
         {/* Scrollable Report Content */}
-        <div id="reports-printable-area" className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div id="reports-printable-area" className="p-6 space-y-6">
           {error && (
             <div className="p-3 bg-destructive/10 border border-destructive/20 text-destructive text-xs rounded-xl flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />

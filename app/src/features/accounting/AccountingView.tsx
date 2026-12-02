@@ -11,7 +11,6 @@ import {
   FileText,
   Printer,
   FileCode2,
-  MoreVertical,
   Edit2,
   Trash2,
   Copy,
@@ -41,6 +40,7 @@ import { SortableTh, useTableSort } from '../../components/common/SortableTableH
 import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { PrintPreviewTarget } from '../../types/print';
 import { exportReportToExcel, exportToCsv, exportTallyXml } from '../../utils/export-utils';
 import { AccountingVoucherModal } from './AccountingVoucherModal';
@@ -135,7 +135,6 @@ export const AccountingView: React.FC = () => {
   const [startDate, setStartDate] = useState(defaultRange.startDate);
   const [endDate, setEndDate] = useState(defaultRange.endDate);
   const [voucherFilter, setVoucherFilter] = useState<string>('ALL');
-  const [openMenuRowId, setOpenMenuRowId] = useState<string | number | null>(null);
 
   // Chart of Accounts & Ledger state
   const [coaSearch, setCoaSearch] = useState('');
@@ -180,7 +179,6 @@ export const AccountingView: React.FC = () => {
       if (voucherMenuRef.current && !voucherMenuRef.current.contains(e.target as Node)) {
         setShowVoucherMenu(false);
       }
-      setOpenMenuRowId(null);
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
@@ -562,7 +560,7 @@ export const AccountingView: React.FC = () => {
   const tbBalanced = trialBalance?.is_balanced ?? true;
 
   return (
-    <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background text-foreground">
       {/* TOP COMMAND HEADER */}
       <div className="px-6 py-3.5 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
@@ -778,8 +776,8 @@ export const AccountingView: React.FC = () => {
       {/* TAB 1: DAY BOOK & VOUCHERS                                          */}
       {/* =================================================================== */}
       {activeTab === 'daybook' && (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="px-6 py-3 border-b border-border bg-card/10 shrink-0">
+        <div className="flex flex-col">
+          <div className="px-6 py-3 border-b border-border bg-card/10">
             <TransactionFilterBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -824,8 +822,8 @@ export const AccountingView: React.FC = () => {
             </TransactionFilterBar>
           </div>
 
-          <div className="flex-1 overflow-auto p-6">
-            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+          <div className="p-6">
+            <div className="border border-border rounded-xl bg-card shadow-xs overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
                   <tr>
@@ -851,7 +849,6 @@ export const AccountingView: React.FC = () => {
                       const meta = ACCOUNTING_VOUCHER_META[row.voucher_kind as AccountingVoucherKind];
                       const badgeCls =
                         meta?.badgeClass || 'bg-secondary text-foreground border-border';
-                      const menuOpen = openMenuRowId === row.id;
                       return (
                         <tr
                           key={row.id}
@@ -894,87 +891,85 @@ export const AccountingView: React.FC = () => {
                             {row.credit_amount > 0 ? fmtINR(row.credit_amount) : '—'}
                           </td>
                           <td
-                            className="py-2.5 px-4 text-right relative"
+                            className="py-2.5 px-4 text-right"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <button
-                              type="button"
-                              onClick={() => setOpenMenuRowId(menuOpen ? null : row.id)}
-                              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                            <FloatingRowMenu
+                              buttonClassName="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
+                              menuClassName="w-44 bg-card border border-border rounded-xl shadow-2xl py-1 text-left text-xs"
+                              iconClassName="w-4 h-4"
                             >
-                              <MoreVertical className="w-4 h-4" />
-                            </button>
-
-                            {menuOpen && (
-                              <div className="absolute right-4 mt-1 w-44 bg-card border border-border rounded-xl shadow-2xl py-1 z-40 text-left">
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    setOpenMenuRowId(null);
-                                    if (row.entry_id) {
-                                      const full = await getJournalEntry(row.entry_id);
-                                      if (full) {
-                                        setEditingVoucher(full);
-                                        setDuplicateVoucher(null);
-                                        setVoucherModalKind(full.voucher_type);
-                                        setVoucherModalOpen(true);
-                                      }
-                                    } else if (row.txn_id) {
-                                      openEditableTransaction(row.txn_id, row.voucher_type);
-                                    }
-                                  }}
-                                  className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5 text-primary" />
-                                  View / Edit Voucher
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuRowId(null);
-                                    handlePrintVoucher(row);
-                                  }}
-                                  className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-emerald-600" />
-                                  Print Voucher
-                                </button>
-                                {row.entry_id && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        setOpenMenuRowId(null);
-                                        const full = await getJournalEntry(row.entry_id!);
+                              {(closeMenu) => (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      closeMenu();
+                                      if (row.entry_id) {
+                                        const full = await getJournalEntry(row.entry_id);
                                         if (full) {
-                                          setEditingVoucher(null);
-                                          setDuplicateVoucher(full);
+                                          setEditingVoucher(full);
+                                          setDuplicateVoucher(null);
                                           setVoucherModalKind(full.voucher_type);
                                           setVoucherModalOpen(true);
                                         }
-                                      }}
-                                      className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
-                                    >
-                                      <Copy className="w-3.5 h-3.5 text-blue-600" />
-                                      Duplicate Voucher
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        setOpenMenuRowId(null);
-                                        if (window.confirm(`Delete voucher ${row.voucher_number}? This action is logged in MCA Audit Trail.`)) {
-                                          await deleteJournalEntry(row.entry_id!);
-                                        }
-                                      }}
-                                      className="w-full px-3 py-1.5 text-xs text-rose-500 hover:bg-rose-500/10 flex items-center gap-2"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      Delete Voucher
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
+                                      } else if (row.txn_id) {
+                                        openEditableTransaction(row.txn_id, row.voucher_type);
+                                      }
+                                    }}
+                                    className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5 text-primary" />
+                                    View / Edit Voucher
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      closeMenu();
+                                      handlePrintVoucher(row);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                  >
+                                    <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                                    Print Voucher
+                                  </button>
+                                  {row.entry_id && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          closeMenu();
+                                          const full = await getJournalEntry(row.entry_id!);
+                                          if (full) {
+                                            setEditingVoucher(null);
+                                            setDuplicateVoucher(full);
+                                            setVoucherModalKind(full.voucher_type);
+                                            setVoucherModalOpen(true);
+                                          }
+                                        }}
+                                        className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                      >
+                                        <Copy className="w-3.5 h-3.5 text-blue-600" />
+                                        Duplicate Voucher
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          closeMenu();
+                                          if (window.confirm(`Delete voucher ${row.voucher_number}? This action is logged in MCA Audit Trail.`)) {
+                                            await deleteJournalEntry(row.entry_id!);
+                                          }
+                                        }}
+                                        className="w-full px-3 py-1.5 text-xs text-rose-500 hover:bg-rose-500/10 flex items-center gap-2"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        Delete Voucher
+                                      </button>
+                                    </>
+                                  )}
+                                </>
+                              )}
+                            </FloatingRowMenu>
                           </td>
                         </tr>
                       );
@@ -991,9 +986,9 @@ export const AccountingView: React.FC = () => {
       {/* TAB 2: CHART OF ACCOUNTS & T-ACCOUNT GENERAL LEDGER (34% / 66%)     */}
       {/* =================================================================== */}
       {activeTab === 'chart' && (
-        <div className="flex-1 flex min-h-0 overflow-hidden">
+        <div className="flex flex-col lg:flex-row">
           {/* Left ~34% Expandable Account Group Tree */}
-          <aside className="w-80 xl:w-96 border-r border-border flex flex-col bg-card/20 shrink-0">
+          <aside className="w-full lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-border flex flex-col bg-card/20 shrink-0">
             <div className="p-3 border-b border-border flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
@@ -1030,7 +1025,7 @@ export const AccountingView: React.FC = () => {
               </Button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+            <div className="p-2.5 space-y-2">
               {groupedCoa.map((grp) => {
                 const isExp = expandedGroups[grp.key];
                 return (
@@ -1113,10 +1108,10 @@ export const AccountingView: React.FC = () => {
           </aside>
 
           {/* Right ~66% Running-Balance T-Account Ledger */}
-          <section className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+          <section className="flex-1 flex flex-col min-w-0 bg-background">
             {currentLedger ? (
               <>
-                <div className="px-5 py-3 border-b border-border bg-card/30 space-y-3 shrink-0">
+                <div className="px-5 py-3 border-b border-border bg-card/30 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
@@ -1173,8 +1168,8 @@ export const AccountingView: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex-1 overflow-auto p-5">
-                  <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+                <div className="p-5">
+                  <div className="border border-border rounded-xl overflow-x-auto bg-card shadow-xs">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-secondary/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
                         <tr>
@@ -1240,8 +1235,8 @@ export const AccountingView: React.FC = () => {
       {/* TAB 3: TRIAL BALANCE (GROUP / DETAILED + 6-COLUMN CA FORMAT)        */}
       {/* =================================================================== */}
       {activeTab === 'trial' && (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="px-6 py-3 border-b border-border bg-card/20 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex flex-col">
+          <div className="px-6 py-3 border-b border-border bg-card/20 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               {trialSixCol && (
                 <div>
@@ -1296,8 +1291,8 @@ export const AccountingView: React.FC = () => {
             )}
           </div>
 
-          <div className="flex-1 overflow-auto p-6">
-            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+          <div className="p-6">
+            <div className="border border-border rounded-xl bg-card shadow-xs overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-secondary/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
                   <tr>

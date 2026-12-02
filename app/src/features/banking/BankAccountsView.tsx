@@ -10,12 +10,12 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   SlidersHorizontal,
-  MoreVertical,
   Printer,
   ExternalLink,
   XCircle,
   Building2,
 } from 'lucide-react';
+import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
 import { AccountStatementEntry, BankAccount } from '../../types/banking';
@@ -72,7 +72,6 @@ export const BankAccountsView: React.FC = () => {
 
   // Action Dropdowns & Row Menus
   const [depositMenuOpen, setDepositMenuOpen] = useState(false);
-  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   // Modals
@@ -331,9 +330,9 @@ export const BankAccountsView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background">
       {/* Top Header */}
-      <div className="px-6 py-3 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-3 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
             <Landmark className="w-5 h-5" />
@@ -373,9 +372,9 @@ export const BankAccountsView: React.FC = () => {
       </div>
 
       {/* Master-Detail Split Workspace (~28% Left / ~72% Right) */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* LEFT MASTER RAIL */}
-        <div className="w-full md:w-[28%] md:min-w-[260px] md:max-w-[360px] border-r border-border bg-card/30 flex flex-col overflow-hidden">
+        <div className="w-full md:w-[28%] md:min-w-[260px] md:max-w-[360px] border-r border-border bg-card/30 flex flex-col md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           <div className="p-3 border-b border-border">
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -460,11 +459,11 @@ export const BankAccountsView: React.FC = () => {
         </div>
 
         {/* RIGHT DETAIL WORKSPACE */}
-        <div className="flex-1 flex flex-col overflow-hidden bg-background">
+        <div className="flex-1 flex flex-col min-w-0 bg-background">
           {activeBank ? (
             <>
               {/* Active Bank Account Header Card */}
-              <div className="px-5 py-3.5 border-b border-border bg-card/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="px-5 py-3.5 border-b border-border bg-card/30 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Building2 className="w-4 h-4 text-sky-600" />
@@ -577,7 +576,7 @@ export const BankAccountsView: React.FC = () => {
               </div>
 
               {/* Standardized TransactionFilterBar + Statement Table */}
-              <div className="p-4 flex-1 flex flex-col overflow-hidden space-y-3">
+              <div className="p-4 space-y-3">
                 <TransactionFilterBar
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
@@ -608,9 +607,9 @@ export const BankAccountsView: React.FC = () => {
                   printTitle="Print / PDF Bank Statement"
                 />
 
-                <div className="flex-1 bg-card border border-border rounded-xl overflow-auto">
+                <div className="bg-card border border-border rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold sticky top-0 z-10">
+                    <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold">
                       <tr>
                         <SortableTh label="Type" sortKey="type" sortState={sortState} onSort={toggleSort} />
                         <SortableTh label="Ref ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
@@ -670,46 +669,42 @@ export const BankAccountsView: React.FC = () => {
                               ₹{entry.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                             </td>
                             <td
-                              className="py-2.5 px-3 text-right relative"
+                              className="py-2.5 px-3 text-right"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOpenRowMenuId(openRowMenuId === entry.id ? null : entry.id)
-                                }
-                                className="p-1 rounded hover:bg-secondary text-muted-foreground"
+                              <FloatingRowMenu
+                                title="Bank Entry Actions"
+                                menuClassName="w-44"
                               >
-                                <MoreVertical className="w-3.5 h-3.5" />
-                              </button>
-                              {openRowMenuId === entry.id && (
-                                <div className="absolute right-3 mt-1 w-44 rounded-lg border border-border bg-card shadow-lg z-30 py-1 text-xs">
-                                  {entry.txn_id && entry.txn_type && (
+                                {(close) => (
+                                  <>
+                                    {entry.txn_id && entry.txn_type && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          close();
+                                          openEditableTransaction(entry.txn_id!, entry.txn_type!);
+                                        }}
+                                        className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                        <span>Open / Edit Voucher</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        setOpenRowMenuId(null);
-                                        openEditableTransaction(entry.txn_id!, entry.txn_type!);
+                                        close();
+                                        handlePrintStatement();
                                       }}
                                       className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
                                     >
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                      <span>Open / Edit Voucher</span>
+                                      <Printer className="w-3.5 h-3.5" />
+                                      <span>Print Statement</span>
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenRowMenuId(null);
-                                      handlePrintStatement();
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                                  >
-                                    <Printer className="w-3.5 h-3.5" />
-                                    <span>Print Statement</span>
-                                  </button>
-                                </div>
-                              )}
+                                  </>
+                                )}
+                              </FloatingRowMenu>
                             </td>
                           </tr>
                         ))

@@ -21,7 +21,6 @@ import {
   SlidersHorizontal,
   ChevronDown,
   BarChart3,
-  MoreVertical,
   MessageSquare,
   Mail,
   Copy,
@@ -50,6 +49,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 type PurchaseSortCol = 'ref' | 'date' | 'supplier' | 'supplierInv' | 'warehouse' | 'total' | 'balance' | 'status';
@@ -84,7 +84,6 @@ export const PurchasesListView: React.FC = () => {
   const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
   const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
   const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
-  const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
   const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
@@ -278,7 +277,7 @@ export const PurchasesListView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12" onClick={() => setOpenMenuTxnId(null)}>
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -612,83 +611,73 @@ export const PurchasesListView: React.FC = () => {
                           )}
 
                         {/* 3-Dot Action Menu Button (Point 6 & 7) */}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenMenuTxnId(openMenuTxnId === txn.txn_id ? null : txn.txn_id);
-                          }}
-                          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
-                          title="More Actions"
+                        <FloatingRowMenu
+                          buttonClassName="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+                          iconClassName="w-4 h-4"
                         >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
-                      </div>
+                          {(closeMenu) => (
+                            <>
+                              <div className="p-1 space-y-0.5">
+                                <button
+                                  onClick={() => {
+                                    openPrintModal(txn);
+                                    closeMenu();
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left rounded-md transition-colors"
+                                >
+                                  <Printer className="w-3.5 h-3.5 text-primary" />
+                                  <span>Print / PDF</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    handleShareRowWhatsApp(txn);
+                                    closeMenu();
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left rounded-md transition-colors"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>WhatsApp</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    handleShareRowEmail(txn);
+                                    closeMenu();
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left rounded-md transition-colors"
+                                >
+                                  <Mail className="w-3.5 h-3.5 text-blue-600" />
+                                  <span>Email</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    handleCopyRowSummary(txn);
+                                    closeMenu();
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left rounded-md transition-colors"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                                  <span>Copy Summary</span>
+                                </button>
+                              </div>
 
-                      {/* Dropdown Menu */}
-                      {openMenuTxnId === txn.txn_id && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute right-4 top-10 w-44 bg-card border border-border shadow-xl rounded-xl py-1.5 z-30 text-xs divide-y divide-border/60 animate-in fade-in duration-100"
-                        >
-                          <div className="py-1">
-                            <button
-                              onClick={() => {
-                                openPrintModal(txn);
-                                setOpenMenuTxnId(null);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left transition-colors"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-primary" />
-                              <span>Print / PDF</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                handleShareRowWhatsApp(txn);
-                                setOpenMenuTxnId(null);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left transition-colors"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>WhatsApp</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                handleShareRowEmail(txn);
-                                setOpenMenuTxnId(null);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left transition-colors"
-                            >
-                              <Mail className="w-3.5 h-3.5 text-blue-600" />
-                              <span>Email</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                handleCopyRowSummary(txn);
-                                setOpenMenuTxnId(null);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-foreground hover:bg-muted text-left transition-colors"
-                            >
-                              <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                              <span>Copy Summary</span>
-                            </button>
-                          </div>
-
-                          {txn.txn_status !== TXN_STATUS_CANCELLED && (
-                            <div className="py-1">
-                              <button
-                                onClick={() => {
-                                  setOpenMenuTxnId(null);
-                                  handleCancel(txn);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-rose-600 hover:bg-rose-500/10 text-left transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Cancel Bill</span>
-                              </button>
-                            </div>
+                              {txn.txn_status !== TXN_STATUS_CANCELLED && (
+                                <div className="p-1">
+                                  <button
+                                    onClick={() => {
+                                      closeMenu();
+                                      handleCancel(txn);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-rose-600 hover:bg-rose-500/10 text-left rounded-md transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Cancel Bill</span>
+                                  </button>
+                                </div>
+                              )}
+                            </>
                           )}
-                        </div>
-                      )}
+                        </FloatingRowMenu>
+                      </div>
                     </td>
                   </tr>
                 ))

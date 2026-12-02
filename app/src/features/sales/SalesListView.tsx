@@ -20,7 +20,6 @@ import {
   Calendar,
   ArrowUpDown,
   Filter,
-  MoreVertical,
   Mail,
   MessageSquare,
   Copy,
@@ -54,6 +53,7 @@ import {
   getPresetDateRange,
 } from '../../components/common/TransactionFilterBar';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 
 type SalesSortCol = 'ref' | 'date' | 'customer' | 'total' | 'received' | 'balance' | 'status';
@@ -88,7 +88,6 @@ export const SalesListView: React.FC = () => {
   const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
   const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
   const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
-  const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
   const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   // Point 15: Map current route from LeftSidebar directly to activeDocType
@@ -622,28 +621,13 @@ export const SalesListView: React.FC = () => {
                             )}
 
                           {/* Point 6: 3-Dot Action Menu */}
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenMenuTxnId(openMenuTxnId === txn.txn_id ? null : txn.txn_id);
-                              }}
-                              className="p-1.5 rounded-lg border border-border hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-                              title="More Options"
-                            >
-                              <MoreVertical className="w-3.5 h-3.5" />
-                            </button>
-
-                            {openMenuTxnId === txn.txn_id && (
-                              <div
-                                className="absolute right-0 top-full mt-1 w-44 bg-card border border-border rounded-xl shadow-2xl p-1 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-border/60 text-xs text-left"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                          <FloatingRowMenu>
+                            {(closeMenu) => (
+                              <>
                                 <div className="p-1 space-y-0.5">
                                   <button
                                     onClick={() => {
-                                      setOpenMenuTxnId(null);
+                                      closeMenu();
                                       openPrintModal(txn);
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
@@ -654,7 +638,7 @@ export const SalesListView: React.FC = () => {
 
                                   <button
                                     onClick={() => {
-                                      setOpenMenuTxnId(null);
+                                      closeMenu();
                                       handleShareRowWhatsApp(txn);
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 font-medium"
@@ -665,7 +649,7 @@ export const SalesListView: React.FC = () => {
 
                                   <button
                                     onClick={() => {
-                                      setOpenMenuTxnId(null);
+                                      closeMenu();
                                       handleShareRowEmail(txn);
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
@@ -676,7 +660,7 @@ export const SalesListView: React.FC = () => {
 
                                   <button
                                     onClick={() => {
-                                      setOpenMenuTxnId(null);
+                                      closeMenu();
                                       handleCopyRowSummary(txn);
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-secondary text-foreground font-medium"
@@ -690,7 +674,7 @@ export const SalesListView: React.FC = () => {
                                   <div className="p-1">
                                     <button
                                       onClick={() => {
-                                        setOpenMenuTxnId(null);
+                                        closeMenu();
                                         handleCancel(txn);
                                       }}
                                       className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 font-medium"
@@ -700,9 +684,9 @@ export const SalesListView: React.FC = () => {
                                     </button>
                                   </div>
                                 )}
-                              </div>
+                              </>
                             )}
-                          </div>
+                          </FloatingRowMenu>
                         </div>
                       </td>
                     </tr>

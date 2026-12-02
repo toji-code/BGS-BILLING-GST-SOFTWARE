@@ -297,9 +297,9 @@ export const ItemsView: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden">
+    <div className="min-h-full flex flex-col bg-background">
       {/* Top Header & Compact KPI Pills */}
-      <div className="px-6 py-2.5 border-b border-border bg-card/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-2.5 border-b border-border bg-card/40 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Package className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-bold text-foreground">Items &amp; Inventory</h1>
@@ -322,11 +322,10 @@ export const ItemsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setFilter({ low_stock: !filter.low_stock })}
-            className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs transition-colors ${
-              filter.low_stock
-                ? 'bg-amber-500/20 border-amber-500 text-amber-500'
-                : 'bg-amber-500/10 border-amber-500/20 text-amber-500 hover:bg-amber-500/15'
-            }`}
+            className={`flex items-center gap-2 px-3 py-1 rounded-lg border text-xs transition-colors ${filter.low_stock
+              ? 'bg-amber-500/20 border-amber-500 text-amber-500'
+              : 'bg-amber-500/10 border-amber-500/20 text-amber-500 hover:bg-amber-500/15'
+              }`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <div className="text-left">
@@ -432,9 +431,9 @@ export const ItemsView: React.FC = () => {
       </div>
 
       {/* Main Split-Pane Container */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row">
         {/* Left Master List: Item Catalog + Warehouse & Category Filters */}
-        <div className="w-80 md:w-96 border-r border-border flex flex-col bg-card/20 shrink-0">
+        <div className="w-full md:w-80 lg:w-96 border-r border-border flex flex-col bg-card/20 shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
           <div className="p-3 border-b border-border space-y-2">
             <div className="relative">
               <Search className="w-4 h-4 absolute left-2.5 top-2 text-muted-foreground" />
@@ -452,33 +451,30 @@ export const ItemsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilter({ type: 0, low_stock: false })}
-                className={`py-1 rounded ${
-                  (!filter.type || filter.type === 0) && !filter.low_stock
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${(!filter.type || filter.type === 0) && !filter.low_stock
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 All
               </button>
               <button
                 type="button"
                 onClick={() => setFilter({ type: 1, low_stock: false })}
-                className={`py-1 rounded ${
-                  filter.type === 1 && !filter.low_stock
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${filter.type === 1 && !filter.low_stock
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Products
               </button>
               <button
                 type="button"
                 onClick={() => setFilter({ type: 2, low_stock: false })}
-                className={`py-1 rounded ${
-                  filter.type === 2 && !filter.low_stock
-                    ? 'bg-card text-foreground font-semibold shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`py-1 rounded ${filter.type === 2 && !filter.low_stock
+                  ? 'bg-card text-foreground font-semibold shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Services
               </button>
@@ -551,9 +547,8 @@ export const ItemsView: React.FC = () => {
                       itemRowRefs.current[iIdx] = el;
                     }}
                     onClick={() => selectItem(item)}
-                    className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-2 ${
-                      isSelected ? 'bg-primary/10 border-l-4 border-primary' : 'hover:bg-secondary/40'
-                    }`}
+                    className={`p-3 cursor-pointer transition-colors flex items-center justify-between gap-2 ${isSelected ? 'bg-primary/10 border-l-4 border-primary' : 'hover:bg-secondary/40'
+                      }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 mb-0.5">
@@ -561,11 +556,10 @@ export const ItemsView: React.FC = () => {
                           {item.item_name}
                         </span>
                         <span
-                          className={`text-[9px] px-1.5 py-0.2 rounded font-medium shrink-0 ${
-                            item.item_type === 1
-                              ? 'bg-blue-500/10 text-blue-400'
-                              : 'bg-purple-500/10 text-purple-400'
-                          }`}
+                          className={`text-[9px] px-1.5 py-0.2 rounded font-medium shrink-0 ${item.item_type === 1
+                            ? 'bg-blue-500/10 text-blue-400'
+                            : 'bg-purple-500/10 text-purple-400'
+                            }`}
                         >
                           {item.item_type === 1 ? 'Product' : 'Service'}
                         </span>
@@ -587,13 +581,12 @@ export const ItemsView: React.FC = () => {
                       {item.item_type === 1 ? (
                         <>
                           <span
-                            className={`text-xs font-mono font-bold block ${
-                              isLow
-                                ? 'text-amber-500'
-                                : displayQty > 0
-                                  ? 'text-emerald-500'
-                                  : 'text-rose-500'
-                            }`}
+                            className={`text-xs font-mono font-bold block ${isLow
+                              ? 'text-amber-500'
+                              : displayQty > 0
+                                ? 'text-emerald-500'
+                                : 'text-rose-500'
+                              }`}
                           >
                             {displayQty} {item.base_unit_short_name || item.base_unit_name || 'PCS'}
                           </span>
@@ -615,11 +608,11 @@ export const ItemsView: React.FC = () => {
         </div>
 
         {/* Right Details, Warehouses, Batches & Transaction Ledger */}
-        <div className="flex-1 flex flex-col bg-background overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 bg-background">
           {selectedItem ? (
-            <div className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex flex-col">
               {/* Top Specifications & Pricing Summary */}
-              <div className="px-5 py-3.5 border-b border-border bg-card/30 shrink-0 space-y-3">
+              <div className="px-5 py-3.5 border-b border-border bg-card/30 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -742,9 +735,8 @@ export const ItemsView: React.FC = () => {
                     {selectedItem.item_type === 1 ? (
                       <>
                         <span
-                          className={`text-sm font-bold font-mono block ${
-                            selectedItem.item_stock_quantity > 0 ? 'text-emerald-500' : 'text-rose-500'
-                          }`}
+                          className={`text-sm font-bold font-mono block ${selectedItem.item_stock_quantity > 0 ? 'text-emerald-500' : 'text-rose-500'
+                            }`}
                         >
                           {selectedItem.item_stock_quantity} {selectedItem.base_unit_short_name || selectedItem.base_unit_name || 'PCS'}
                         </span>
@@ -765,11 +757,10 @@ export const ItemsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setDetailTab('transactions')}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                        detailTab === 'transactions'
-                          ? 'bg-card text-primary shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'transactions'
+                        ? 'bg-card text-primary shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       <FileText className="w-3.5 h-3.5" />
                       Transactions ({itemHistory.length})
@@ -779,11 +770,10 @@ export const ItemsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setDetailTab('warehouses')}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                            detailTab === 'warehouses'
-                              ? 'bg-card text-primary shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground'
-                          }`}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'warehouses'
+                            ? 'bg-card text-primary shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                            }`}
                         >
                           <Warehouse className="w-3.5 h-3.5" />
                           Warehouses &amp; Stock Audit ({stores.length})
@@ -791,11 +781,10 @@ export const ItemsView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setDetailTab('batches')}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                            detailTab === 'batches'
-                              ? 'bg-card text-primary shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground'
-                          }`}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'batches'
+                            ? 'bg-card text-primary shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                            }`}
                         >
                           <Boxes className="w-3.5 h-3.5" />
                           Batches &amp; Expiry ({itemBatches.length})
@@ -815,11 +804,10 @@ export const ItemsView: React.FC = () => {
                             key={tab}
                             type="button"
                             onClick={() => setHistoryFilter(tab)}
-                            className={`px-2 py-0.5 rounded transition-colors ${
-                              historyFilter === tab
-                                ? 'bg-card text-primary shadow-xs'
-                                : 'text-muted-foreground hover:text-foreground'
-                            }`}
+                            className={`px-2 py-0.5 rounded transition-colors ${historyFilter === tab
+                              ? 'bg-card text-primary shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                              }`}
                           >
                             {tab === 'ALL' ? 'All' : tab === 'SALES' ? 'Sales' : 'Purchases'}
                           </button>
@@ -832,7 +820,7 @@ export const ItemsView: React.FC = () => {
 
               {/* TAB 1: ITEM TRANSACTIONS (SALES, PURCHASES, RETURNS) */}
               {detailTab === 'transactions' && (
-                <div className="flex-1 overflow-y-auto p-4">
+                <div className="p-4">
                   {isLoadingHistory ? (
                     <div className="py-12 text-center text-xs text-muted-foreground">
                       Loading item transaction history...
@@ -846,7 +834,7 @@ export const ItemsView: React.FC = () => {
                       </p>
                     </div>
                   ) : (
-                    <div className="border border-border rounded-xl overflow-hidden shadow-xs bg-card">
+                    <div className="border border-border rounded-xl overflow-x-auto shadow-xs bg-card">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold tracking-wider border-b border-border">
                           <tr>
@@ -902,9 +890,8 @@ export const ItemsView: React.FC = () => {
                                   {h.party_name || 'Cash / Direct'}
                                 </td>
                                 <td
-                                  className={`py-2.5 px-3 text-right font-mono font-bold ${
-                                    isSale ? 'text-rose-500' : isPurchase ? 'text-emerald-500' : 'text-foreground'
-                                  }`}
+                                  className={`py-2.5 px-3 text-right font-mono font-bold ${isSale ? 'text-rose-500' : isPurchase ? 'text-emerald-500' : 'text-foreground'
+                                    }`}
                                 >
                                   {isSale ? `-${totalQty}` : isPurchase ? `+${totalQty}` : totalQty}
                                 </td>
@@ -926,7 +913,7 @@ export const ItemsView: React.FC = () => {
 
               {/* TAB 2: WAREHOUSES BREAKDOWN & IMMUTABLE STOCK MOVEMENTS AUDIT */}
               {detailTab === 'warehouses' && selectedItem.item_type === 1 && (
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <div className="p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Warehouse Stock Allocation Matrix
@@ -990,9 +977,8 @@ export const ItemsView: React.FC = () => {
                           </div>
                           <div className="text-right shrink-0">
                             <div
-                              className={`text-sm font-mono font-bold ${
-                                qty > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
-                              }`}
+                              className={`text-sm font-mono font-bold ${qty > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
+                                }`}
                             >
                               {qty} {selectedItem.base_unit_short_name || 'PCS'}
                             </div>
@@ -1011,7 +997,7 @@ export const ItemsView: React.FC = () => {
                       <History className="w-3.5 h-3.5 text-primary" />
                       <span>Stock Movement Audit Ledger ({itemMovements.length})</span>
                     </div>
-                    <div className="border border-border rounded-xl overflow-hidden bg-card">
+                    <div className="border border-border rounded-xl overflow-x-auto bg-card">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
                           <tr>
@@ -1045,9 +1031,8 @@ export const ItemsView: React.FC = () => {
                                 </td>
                                 <td className="py-2 px-3 font-mono text-primary">{m.reference_number || '—'}</td>
                                 <td
-                                  className={`py-2 px-3 text-right font-mono font-bold ${
-                                    m.quantity_delta >= 0 ? 'text-emerald-600' : 'text-rose-500'
-                                  }`}
+                                  className={`py-2 px-3 text-right font-mono font-bold ${m.quantity_delta >= 0 ? 'text-emerald-600' : 'text-rose-500'
+                                    }`}
                                 >
                                   {m.quantity_delta > 0 ? `+${m.quantity_delta}` : m.quantity_delta}
                                 </td>
@@ -1067,7 +1052,7 @@ export const ItemsView: React.FC = () => {
 
               {/* TAB 3: BATCHES & EXPIRY DATES PER WAREHOUSE */}
               {detailTab === 'batches' && selectedItem.item_type === 1 && (
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <div className="p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -1113,7 +1098,7 @@ export const ItemsView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="border border-border rounded-xl overflow-hidden bg-card">
+                  <div className="border border-border rounded-xl overflow-x-auto bg-card">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
                         <tr>
