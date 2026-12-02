@@ -202,6 +202,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 012_inventory_warehouse_sync is already applied.');
     }
+
+    // 13. Check if 013_accounting_engine_pro is applied
+    const applied013 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('013_accounting_engine_pro');
+
+    if (!applied013) {
+      console.log('[Migration] Applying 013_accounting_engine_pro.sql...');
+      this.applyPhase20AccountingPro();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('013_accounting_engine_pro');
+      console.log('[Migration] 013_accounting_engine_pro applied successfully.');
+    } else {
+      console.log('[Migration] 013_accounting_engine_pro is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -574,6 +590,52 @@ export class MigrationRunner {
       this.ensureColumn('kb_lineitems', 'lineitem_store_id', 'INTEGER DEFAULT NULL');
       this.db.exec(sqlContent);
       reconcileAllWarehouseStock(this.db, false);
+    });
+  }
+
+  private applyPhase20AccountingPro(): void {
+    const possiblePaths = [
+      path.join(__dirname, '013_accounting_engine_pro.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/013_accounting_engine_pro.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/013_accounting_engine_pro.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/013_accounting_engine_pro.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/013_accounting_engine_pro.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 013_accounting_engine_pro.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      // Extend chart_of_accounts
+      this.ensureColumn('chart_of_accounts', 'account_group', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('chart_of_accounts', 'sub_group', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('chart_of_accounts', 'schedule_iii_head', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('chart_of_accounts', 'opening_balance', 'DOUBLE DEFAULT 0.0');
+      this.ensureColumn('chart_of_accounts', 'opening_balance_type', "VARCHAR(10) DEFAULT 'DEBIT'");
+      this.ensureColumn('chart_of_accounts', 'bank_account_id', 'INTEGER DEFAULT NULL');
+      this.ensureColumn('chart_of_accounts', 'description', "TEXT DEFAULT ''");
+
+      // Extend journal_entries
+      this.ensureColumn('journal_entries', 'voucher_type', "VARCHAR(16) DEFAULT 'JV'");
+      this.ensureColumn('journal_entries', 'party_id', 'INTEGER DEFAULT NULL');
+      this.ensureColumn('journal_entries', 'party_name', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('journal_entries', 'is_cancelled', 'INTEGER DEFAULT 0');
+      this.ensureColumn('journal_entries', 'updated_at', 'TIMESTAMP DEFAULT NULL');
+
+      // Extend journal_entry_lines
+      this.ensureColumn('journal_entry_lines', 'cost_center', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('journal_entry_lines', 'reconciled_date', 'VARCHAR(32) DEFAULT NULL');
+      this.ensureColumn('journal_entry_lines', 'bank_ref_no', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('journal_entry_lines', 'party_bill_ref', "VARCHAR(64) DEFAULT ''");
+
+      this.db.exec(sqlContent);
     });
   }
 

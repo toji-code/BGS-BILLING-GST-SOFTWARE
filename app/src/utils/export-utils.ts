@@ -87,3 +87,116 @@ export async function exportReportToPdf(defaultFileName = 'Financial_Report'): P
   }
   window.print();
 }
+
+/**
+ * Exports rows to clean UTF-8 CSV with BOM for Excel / CA software compatibility
+ */
+export function exportToCsv(filename: string, headers: string[], rows: (string | number)[][]): void {
+  const escapeCell = (val: string | number) => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))];
+  const csvContent = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Generates TallyPrime-compatible ENVELOPE XML containing Chart of Accounts (Ledgers) & DayBook Vouchers
+ */
+export function exportTallyXml(
+  filename: string,
+  companyName: string,
+  accounts: Array<{ account_name: string; account_type: string; account_group?: string; current_balance?: number }>,
+  vouchers: Array<{ entry_date: string; voucher_type_name: string; voucher_number: string; party_name?: string; account_name?: string; debit_amount: number; credit_amount: number; notes?: string }>
+): void {
+  const esc = (s: string | undefined) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const toTallyDate = (d: string) => (d || '').replace(/-/g, '').slice(0, 8) || '20260401';
+
+  const ledgerNodes = accounts
+    .map(
+      (a) => `
+      <TALLYMESSAGE xmlns:UDF="TallyUDF">
+        <LEDGER NAME="${esc(a.account_name)}" ACTION="Create">
+          <NAME>${esc(a.account_name)}</NAME>
+          <PARENT>${esc(a.account_group || a.account_type)}</PARENT>
+          <OPENINGBALANCE>${Number(a.current_balance || 0).toFixed(2)}</OPENINGBALANCE>
+        </LEDGER>
+      </TALLYMESSAGE>`
+    )
+    .join('');
+
+  const voucherNodes = vouchers
+    .map((v) => {
+      const amt = Math.max(Number(v.debit_amount || 0), Number(v.credit_amount || 0)).toFixed(2);
+      const ledgerName = esc(v.account_name || v.party_name || 'Cash-in-Hand');
+      const partyName = esc(v.party_name || v.account_name || 'Suspense A/c');
+      return `
+      <TALLYMESSAGE xmlns:UDF="TallyUDF">
+        <VOUCHER VCHTYPE="${esc(v.voucher_type_name)}" ACTION="Create">
+          <DATE>${toTallyDate(v.entry_date)}</DATE>
+          <VOUCHERTYPENAME>${esc(v.voucher_type_name)}</VOUCHERTYPENAME>
+          <VOUCHERNUMBER>${esc(v.voucher_number)}</VOUCHERNUMBER>
+          <NARRATION>${esc(v.notes)}</NARRATION>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>${ledgerName}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+            <AMOUNT>-${amt}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+          <ALLLEDGERENTRIES.LIST>
+            <LEDGERNAME>${partyName}</LEDGERNAME>
+            <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+            <AMOUNT>${amt}</AMOUNT>
+          </ALLLEDGERENTRIES.LIST>
+        </VOUCHER>
+      </TALLYMESSAGE>`;
+    })
+    .join('');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>All Masters &amp; Vouchers</REPORTNAME>
+        <STATICVARIABLES>
+          <SVCURRENTCOMPANY>${esc(companyName)}</SVCURRENTCOMPANY>
+        </STATICVARIABLES>
+      </REQUESTDESC>
+      <REQUESTDATA>${ledgerNodes}${voucherNodes}
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>`;
+
+  const blob = new Blob([xml], { type: 'application/xml;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.xml') ? filename : `${filename}.xml`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

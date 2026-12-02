@@ -71,9 +71,13 @@ import {
   ExpenseCategory,
 } from './payment';
 import {
+  AccountingAuditLogItem,
+  AccountLedgerLine,
+  BankReconciliationResult,
   ChartOfAccount,
   CreateAccountInput,
   CreateJournalEntryInput,
+  FinancialStatementsResult,
   JournalEntry,
   TrialBalanceResult,
   DayBookItem,
@@ -269,10 +273,18 @@ export interface ElectronAPI {
   // Ledger & Accounting APIs
   listChartOfAccounts: () => Promise<{ success: boolean; accounts?: ChartOfAccount[]; error?: string }>;
   createAccount: (data: CreateAccountInput) => Promise<{ success: boolean; account?: ChartOfAccount; error?: string }>;
+  updateAccount: (id: number, updates: Partial<CreateAccountInput>) => Promise<{ success: boolean; account?: ChartOfAccount; error?: string }>;
   createManualJournalEntry: (data: CreateJournalEntryInput) => Promise<{ success: boolean; entry?: JournalEntry; error?: string }>;
-  getTrialBalance: (asOfDate?: string) => Promise<{ success: boolean; trialBalance?: TrialBalanceResult; error?: string }>;
+  getJournalEntry: (entryId: number) => Promise<{ success: boolean; entry?: JournalEntry | null; error?: string }>;
+  updateJournalEntry: (entryId: number, data: CreateJournalEntryInput) => Promise<{ success: boolean; entry?: JournalEntry; error?: string }>;
+  deleteJournalEntry: (entryId: number) => Promise<{ success: boolean; error?: string }>;
+  getTrialBalance: (asOfDate?: string, startDate?: string) => Promise<{ success: boolean; trialBalance?: TrialBalanceResult; error?: string }>;
   getDayBook: (dateRange?: any) => Promise<{ success: boolean; items?: DayBookItem[]; error?: string }>;
-  getAccountLedger: (accountId: number, dateRange?: any) => Promise<{ success: boolean; ledger?: { account: ChartOfAccount; openingBalance: number; lines: any[]; closingBalance: number }; error?: string }>;
+  getAccountLedger: (accountId: number, dateRange?: any) => Promise<{ success: boolean; ledger?: { account: ChartOfAccount; openingBalance: number; lines: AccountLedgerLine[]; closingBalance: number }; error?: string }>;
+  getFinancialStatements: (startDate?: string, endDate?: string) => Promise<{ success: boolean; statements?: FinancialStatementsResult; error?: string }>;
+  getBankReconciliation: (accountId: number, asOfDate?: string) => Promise<{ success: boolean; reconciliation?: BankReconciliationResult; error?: string }>;
+  reconcileBankLines: (updates: Array<{ line_id: number; reconciled_date: string | null; bank_ref_no?: string }>) => Promise<{ success: boolean; count?: number; error?: string }>;
+  listAccountingAuditLogs: (filter?: { search?: string; action?: string; startDate?: string; endDate?: string }) => Promise<{ success: boolean; logs?: AccountingAuditLogItem[]; error?: string }>;
 
   // Reports & Analytics APIs
   getProfitAndLoss: (filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; data?: ProfitAndLossReport; error?: string }>;

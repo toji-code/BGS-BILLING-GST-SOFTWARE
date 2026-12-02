@@ -655,9 +655,8 @@ export const WarehousesView: React.FC = () => {
               Low Stock Alerts
             </span>
             <span
-              className={`text-xl font-bold font-mono ${
-                consolidatedKpis.totalLowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'
-              }`}
+              className={`text-xl font-bold font-mono ${consolidatedKpis.totalLowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'
+                }`}
             >
               {consolidatedKpis.totalLowStock}
             </span>
@@ -690,11 +689,10 @@ export const WarehousesView: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedStoreId(null)}
-              className={`w-full text-left p-3 rounded-xl border transition-all ${
-                selectedStoreId === null
-                  ? 'border-primary bg-primary/10 shadow-xs'
-                  : 'border-border bg-card hover:bg-secondary/40'
-              }`}
+              className={`w-full text-left p-3 rounded-xl border transition-all ${selectedStoreId === null
+                ? 'border-primary bg-primary/10 shadow-xs'
+                : 'border-border bg-card hover:bg-secondary/40'
+                }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
@@ -721,11 +719,10 @@ export const WarehousesView: React.FC = () => {
                 <div
                   key={store.store_id}
                   onClick={() => setSelectedStoreId(store.store_id ?? null)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer group ${
-                    isSelected
-                      ? 'border-primary bg-primary/10 shadow-xs'
-                      : 'border-border bg-card hover:bg-secondary/40'
-                  }`}
+                  className={`p-3 rounded-xl border transition-all cursor-pointer group ${isSelected
+                    ? 'border-primary bg-primary/10 shadow-xs'
+                    : 'border-border bg-card hover:bg-secondary/40'
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -785,11 +782,10 @@ export const WarehousesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailTab('inventory')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  detailTab === 'inventory'
-                    ? 'bg-card text-primary shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'inventory'
+                  ? 'bg-card text-primary shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 <Boxes className="w-3.5 h-3.5" />
                 Godown Stock Inventory ({filteredInventory.length})
@@ -797,11 +793,10 @@ export const WarehousesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailTab('transfers')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  detailTab === 'transfers'
-                    ? 'bg-card text-primary shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'transfers'
+                  ? 'bg-card text-primary shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
                 Inter-Warehouse Transfers ({filteredTransfers.length})
@@ -809,11 +804,10 @@ export const WarehousesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailTab('movements')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  detailTab === 'movements'
-                    ? 'bg-card text-primary shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${detailTab === 'movements'
+                  ? 'bg-card text-primary shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 <History className="w-3.5 h-3.5" />
                 Stock Movement Audit Log ({filteredMovements.length})
@@ -921,8 +915,8 @@ export const WarehousesView: React.FC = () => {
                                     row.quantity <= 0
                                       ? 'text-rose-500'
                                       : isLow
-                                      ? 'text-amber-500'
-                                      : 'text-emerald-600 dark:text-emerald-400'
+                                        ? 'text-amber-500'
+                                        : 'text-emerald-600 dark:text-emerald-400'
                                   }
                                 >
                                   {row.quantity} {row.unit_short_name}
@@ -1151,9 +1145,8 @@ export const WarehousesView: React.FC = () => {
                               {m.reference_number || '—'}
                             </td>
                             <td
-                              className={`py-2.5 px-4 text-right font-mono font-bold ${
-                                m.quantity_delta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
-                              }`}
+                              className={`py-2.5 px-4 text-right font-mono font-bold ${m.quantity_delta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                                }`}
                             >
                               {m.quantity_delta > 0 ? `+${m.quantity_delta}` : m.quantity_delta}
                             </td>
@@ -1451,9 +1444,8 @@ export const WarehousesView: React.FC = () => {
                               next[idx] = { ...next[idx], quantity: parseFloat(e.target.value) || 0 };
                               setTransferItems(next);
                             }}
-                            className={`w-full px-2.5 py-1.5 rounded-lg bg-secondary border font-mono text-right ${
-                              overLimit ? 'border-rose-500 text-rose-500' : 'border-border text-foreground'
-                            }`}
+                            className={`w-full px-2.5 py-1.5 rounded-lg bg-secondary border font-mono text-right ${overLimit ? 'border-rose-500 text-rose-500' : 'border-border text-foreground'
+                              }`}
                           />
                         </div>
                         <div className="col-span-2">
@@ -1502,8 +1494,8 @@ export const WarehousesView: React.FC = () => {
                 {fromStoreId === toStoreId
                   ? 'Origin and Destination cannot be the same warehouse.'
                   : hasOverTransfer
-                  ? 'Ensure all items have sufficient stock in source warehouse.'
-                  : ''}
+                    ? 'Ensure all items have sufficient stock in source warehouse.'
+                    : ''}
               </span>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={closeTransferModal}>

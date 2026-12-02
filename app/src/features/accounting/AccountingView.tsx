@@ -1,984 +1,1544 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Calendar,
-  FileSpreadsheet,
-  Plus,
   Scale,
-  Search,
+  Plus,
+  ChevronDown,
+  ChevronRight,
   CheckCircle2,
   AlertTriangle,
-  ArrowRight,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+  FileCode2,
+  MoreVertical,
+  Edit2,
+  Trash2,
+  Copy,
   TrendingUp,
   TrendingDown,
+  Building2,
+  Landmark,
   Layers,
-  ArrowLeft,
-  ChevronRight,
+  ShieldCheck,
+  Search,
+  X,
 } from 'lucide-react';
 import { useLedgerStore } from '../../store/ledger.store';
-import { ChartOfAccount, AccountCategory, TrialBalanceItem } from '../../types/ledger';
+import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
-import { Printer } from 'lucide-react';
-import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
-import { PrintPreviewTarget } from '../../types/print';
+import {
+  ACCOUNTING_VOUCHER_META,
+  AccountingVoucherKind,
+  AccountCategory,
+  ChartOfAccount,
+  CreateAccountInput,
+  DayBookItem,
+  JournalEntry,
+  TrialBalanceItem,
+} from '../../types/ledger';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
+import { exportReportToExcel, exportToCsv, exportTallyXml } from '../../utils/export-utils';
+import { AccountingVoucherModal } from './AccountingVoucherModal';
+import {
+  AuditAndTaxTab,
+  BalanceSheetTab,
+  BankReconciliationTab,
+  ProfitAndLossTab,
+} from './AccountingReportsTabs';
+import { Button } from '../../components/ui/button';
+import { Badge } from '../../components/ui/badge';
+
+type AccountingTab =
+  | 'daybook'
+  | 'chart'
+  | 'trial'
+  | 'pnl'
+  | 'balance_sheet'
+  | 'brs'
+  | 'audit';
+
+const ALL_VOUCHER_KINDS: AccountingVoucherKind[] = ['JV', 'CNTR', 'RCPT', 'PYMT', 'DN', 'CN', 'S-JV', 'P-JV'];
+
+const VOUCHER_FILTER_PILLS: Array<{ id: string; label: string }> = [
+  { id: 'ALL', label: 'All Vouchers' },
+  { id: 'JV', label: 'Journal (JV)' },
+  { id: 'CNTR', label: 'Contra' },
+  { id: 'RCPT', label: 'Receipt' },
+  { id: 'PYMT', label: 'Payment' },
+  { id: 'DN', label: 'Debit Note' },
+  { id: 'CN', label: 'Credit Note' },
+  { id: 'S-JV', label: 'Sales' },
+  { id: 'P-JV', label: 'Purchases' },
+];
+
+const SCHEDULE_CATEGORY_ORDER: Array<{ key: AccountCategory; label: string; colorClass: string }> = [
+  { key: 'ASSET', label: 'Assets', colorClass: 'text-emerald-600 dark:text-emerald-400' },
+  { key: 'LIABILITY', label: 'Liabilities', colorClass: 'text-rose-500' },
+  { key: 'EQUITY', label: 'Capital & Reserves', colorClass: 'text-indigo-600 dark:text-indigo-400' },
+  { key: 'INCOME', label: 'Income / Revenue', colorClass: 'text-blue-600 dark:text-blue-400' },
+  { key: 'EXPENSE', label: 'Expenses & COGS', colorClass: 'text-amber-600 dark:text-amber-400' },
+];
+
+const fmtINR = (val: number) =>
+  `₹${Math.abs(Number(val) || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 export const AccountingView: React.FC = () => {
   const {
     accounts,
     trialBalance,
     dayBook,
+    financialStatements,
+    auditLogs,
     currentLedger,
     loading,
+    selectedAccountId,
+    setSelectedAccountId,
     loadAccounts,
     loadTrialBalance,
     loadDayBook,
     loadAccountLedger,
+    loadFinancialStatements,
+    loadAuditLogs,
     createAccount,
-    createJournalEntry,
-    selectedAccountId,
-    setSelectedAccountId,
+    updateAccount,
+    deleteJournalEntry,
+    getJournalEntry,
   } = useLedgerStore();
 
-  const { setCurrentRoute } = useUIStore();
-  const [activeTab, setActiveTab] = useState<'daybook' | 'chart' | 'trial'>('daybook');
-  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
+  const { activeCompany } = useCompanyStore();
+  const { openEditableTransaction } = useUIStore();
 
-  const handleExportExcel = () => {
-    let csv = '';
-    if (activeTab === 'daybook') {
-      csv = `DAY BOOK TRANSACTIONS\nDate,Reference ID,Type,Particulars,Account,Debit,Credit\n`;
-      dayBook.forEach((r) => {
-        csv += `"${r.entry_date}","${r.voucher_number}","${r.voucher_type_name}","${r.party_name}","${r.account_name}",${r.debit_amount},${r.credit_amount}\n`;
-      });
-    } else if (activeTab === 'chart') {
-      csv = `CHART OF ACCOUNTS\nCode,Account Name,Category,System,Current Balance\n`;
-      accounts.forEach((a) => {
-        csv += `"${a.account_code}","${a.account_name}","${a.account_type}",${a.is_system ? 'Yes' : 'No'},${a.current_balance}\n`;
-      });
-    } else {
-      csv = `TRIAL BALANCE AS OF ${trialBalanceDate}\nCode,Account Name,Category,Debit Balance,Credit Balance\n`;
-      ((trialBalance?.items || []) as TrialBalanceItem[]).forEach((l) => {
-        csv += `"${l.account_code}","${l.account_name}","${l.account_type}",${l.debit_balance},${l.credit_balance}\n`;
-      });
-    }
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const [activeTab, setActiveTab] = useState<AccountingTab>('daybook');
 
-  // Day Book Filter
-  const [dayBookDate, setDayBookDate] = useState({
-    startDate: '',
-    endDate: '',
+  // Top split dropdown for "+ New Accounting Voucher"
+  const [showVoucherMenu, setShowVoucherMenu] = useState(false);
+  const voucherMenuRef = useRef<HTMLDivElement>(null);
+
+  // Voucher Builder Modal state
+  const [voucherModalOpen, setVoucherModalOpen] = useState(false);
+  const [voucherModalKind, setVoucherModalKind] = useState<AccountingVoucherKind>('JV');
+  const [editingVoucher, setEditingVoucher] = useState<JournalEntry | null>(null);
+  const [duplicateVoucher, setDuplicateVoucher] = useState<JournalEntry | null>(null);
+
+  // DayBook Filter & Action Menu State
+  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activePreset, setActivePreset] = useState<StandardDatePreset>('this_year');
+  const [startDate, setStartDate] = useState(defaultRange.startDate);
+  const [endDate, setEndDate] = useState(defaultRange.endDate);
+  const [voucherFilter, setVoucherFilter] = useState<string>('ALL');
+  const [openMenuRowId, setOpenMenuRowId] = useState<string | number | null>(null);
+
+  // Chart of Accounts & Ledger state
+  const [coaSearch, setCoaSearch] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    ASSET: true,
+    LIABILITY: true,
+    EQUITY: true,
+    INCOME: true,
+    EXPENSE: true,
   });
+  const [ledgerPreset, setLedgerPreset] = useState<StandardDatePreset>('this_year');
+  const [ledgerStart, setLedgerStart] = useState(defaultRange.startDate);
+  const [ledgerEnd, setLedgerEnd] = useState(defaultRange.endDate);
+  const [ledgerSearch, setLedgerSearch] = useState('');
 
-  // Trial Balance As-Of
-  const [trialBalanceDate, setTrialBalanceDate] = useState(new Date().toISOString().split('T')[0]);
+  // Trial Balance View Options
+  const [trialAsOfDate, setTrialAsOfDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [trialStartDate, setTrialStartDate] = useState<string>(defaultRange.startDate);
+  const [trialViewMode, setTrialViewMode] = useState<'detailed' | 'grouped'>('detailed');
+  const [trialSixCol, setTrialSixCol] = useState<boolean>(false);
 
-  // Modals
-  const [isJournalModalOpen, setIsJournalModalOpen] = useState(false);
-  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
-
-  // Journal Voucher Form State
-  const [journalForm, setJournalForm] = useState({
-    entry_date: new Date().toISOString().split('T')[0],
-    reference_number: '',
-    notes: '',
-    lines: [
-      { account_id: 1, debit_amount: 0, credit_amount: 0, narration: '' },
-      { account_id: 2, debit_amount: 0, credit_amount: 0, narration: '' },
-    ],
-  });
-
-  // Account Form State
-  const [accountForm, setAccountForm] = useState({
+  // Create / Edit Account Modal
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [editingAcc, setEditingAcc] = useState<ChartOfAccount | null>(null);
+  const [accForm, setAccForm] = useState<CreateAccountInput>({
     account_code: '',
     account_name: '',
-    account_type: 'ASSET' as AccountCategory,
+    account_type: 'EXPENSE',
+    account_group: 'Indirect Expenses',
+    sub_group: 'Operating Expenses',
+    schedule_iii_head: 'Other Expenses',
     opening_balance: 0,
+    opening_balance_type: 'DEBIT',
+    description: '',
   });
+
+  // Universal Print Modal Target
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (voucherMenuRef.current && !voucherMenuRef.current.contains(e.target as Node)) {
+        setShowVoucherMenu(false);
+      }
+      setOpenMenuRowId(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   useEffect(() => {
     loadAccounts();
-    loadDayBook();
-    loadTrialBalance();
-  }, []);
+    loadDayBook({ startDate, endDate });
+    loadTrialBalance(trialAsOfDate, trialSixCol ? trialStartDate : undefined);
+    loadFinancialStatements(startDate, endDate);
+    loadAuditLogs();
+  }, [
+    loadAccounts,
+    loadDayBook,
+    loadTrialBalance,
+    loadFinancialStatements,
+    loadAuditLogs,
+    startDate,
+    endDate,
+    trialAsOfDate,
+    trialStartDate,
+    trialSixCol,
+  ]);
 
-  const totalJournalDebit = journalForm.lines.reduce((s, l) => s + (Number(l.debit_amount) || 0), 0);
-  const totalJournalCredit = journalForm.lines.reduce((s, l) => s + (Number(l.credit_amount) || 0), 0);
-  const journalDifference = Math.round(Math.abs(totalJournalDebit - totalJournalCredit) * 100) / 100;
-  const isJournalBalanced = journalDifference === 0 && totalJournalDebit > 0;
-
-  const handleAddJournalLine = () => {
-    setJournalForm({
-      ...journalForm,
-      lines: [
-        ...journalForm.lines,
-        { account_id: accounts[0]?.account_id || 1, debit_amount: 0, credit_amount: 0, narration: '' },
-      ],
-    });
-  };
-
-  const handleRemoveJournalLine = (index: number) => {
-    if (journalForm.lines.length <= 2) return;
-    const next = [...journalForm.lines];
-    next.splice(index, 1);
-    setJournalForm({ ...journalForm, lines: next });
-  };
-
-  const handleSaveJournal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isJournalBalanced) return;
-
-    const success = await createJournalEntry({
-      entry_date: journalForm.entry_date,
-      reference_number: journalForm.reference_number,
-      notes: journalForm.notes,
-      lines: journalForm.lines.map((l) => ({
-        account_id: l.account_id,
-        debit_amount: Number(l.debit_amount) || 0,
-        credit_amount: Number(l.credit_amount) || 0,
-        narration: l.narration,
-      })),
-    });
-
-    if (success) {
-      setIsJournalModalOpen(false);
-      loadAccounts();
-      loadTrialBalance();
+  // Select first COA account automatically when entering COA tab
+  useEffect(() => {
+    if (activeTab === 'chart' && !selectedAccountId && accounts.length > 0) {
+      const firstId = accounts[0].account_id;
+      setSelectedAccountId(firstId);
+      loadAccountLedger(firstId, { startDate: ledgerStart, endDate: ledgerEnd });
     }
+  }, [activeTab, selectedAccountId, accounts, setSelectedAccountId, loadAccountLedger, ledgerStart, ledgerEnd]);
+
+  const handleOpenCreateVoucher = (kind: AccountingVoucherKind) => {
+    setShowVoucherMenu(false);
+    setEditingVoucher(null);
+    setDuplicateVoucher(null);
+    setVoucherModalKind(kind);
+    setVoucherModalOpen(true);
+  };
+
+  const handleDrillToAccount = (accountId: number) => {
+    setSelectedAccountId(accountId);
+    loadAccountLedger(accountId, { startDate: ledgerStart, endDate: ledgerEnd });
+    setActiveTab('chart');
+  };
+
+  // Filtered & Sorted DayBook
+  const filteredDayBook = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return dayBook.filter((d) => {
+      if (voucherFilter !== 'ALL' && d.voucher_kind !== voucherFilter) return false;
+      if (!q) return true;
+      return (
+        d.voucher_number.toLowerCase().includes(q) ||
+        (d.party_name || '').toLowerCase().includes(q) ||
+        (d.account_name || '').toLowerCase().includes(q) ||
+        (d.notes || '').toLowerCase().includes(q) ||
+        d.voucher_type_name.toLowerCase().includes(q)
+      );
+    });
+  }, [dayBook, voucherFilter, searchQuery]);
+
+  const dayBookSort = useTableSort<
+    DayBookItem,
+    'entry_date' | 'voucher_number' | 'voucher_type_name' | 'debit_amount' | 'credit_amount'
+  >(filteredDayBook, {
+    entry_date: (d) => d.entry_date,
+    voucher_number: (d) => d.voucher_number,
+    voucher_type_name: (d) => d.voucher_type_name,
+    debit_amount: (d) => d.debit_amount,
+    credit_amount: (d) => d.credit_amount,
+  });
+
+  // COA grouped by Schedule III category
+  const groupedCoa = useMemo(() => {
+    const q = coaSearch.trim().toLowerCase();
+    const list = q
+      ? accounts.filter(
+          (a) =>
+            a.account_name.toLowerCase().includes(q) ||
+            a.account_code.toLowerCase().includes(q) ||
+            (a.account_group || '').toLowerCase().includes(q)
+        )
+      : accounts;
+
+    return SCHEDULE_CATEGORY_ORDER.map((cat) => {
+      const accs = list.filter((a) => a.account_type === cat.key);
+      const totalBal = accs.reduce((s, a) => s + (a.current_balance || 0), 0);
+      return { ...cat, accounts: accs, totalBal };
+    });
+  }, [accounts, coaSearch]);
+
+  // Filtered Account Ledger lines
+  const filteredLedgerLines = useMemo(() => {
+    if (!currentLedger) return [];
+    const q = ledgerSearch.trim().toLowerCase();
+    if (!q) return currentLedger.lines;
+    return currentLedger.lines.filter(
+      (l) =>
+        l.entry_number.toLowerCase().includes(q) ||
+        l.contra_particulars.toLowerCase().includes(q) ||
+        l.narration.toLowerCase().includes(q) ||
+        l.cost_center.toLowerCase().includes(q)
+    );
+  }, [currentLedger, ledgerSearch]);
+
+  // Grouped Trial Balance rows
+  const trialGroupRows = useMemo(() => {
+    const items = trialBalance?.items || [];
+    const map = new Map<
+      string,
+      { group: string; account_type: AccountCategory; opening_debit: number; opening_credit: number; period_debit: number; period_credit: number; debit_balance: number; credit_balance: number; count: number }
+    >();
+    for (const it of items) {
+      const grp = it.account_group || it.account_type;
+      const cur = map.get(grp) || {
+        group: grp,
+        account_type: it.account_type,
+        opening_debit: 0,
+        opening_credit: 0,
+        period_debit: 0,
+        period_credit: 0,
+        debit_balance: 0,
+        credit_balance: 0,
+        count: 0,
+      };
+      cur.opening_debit += it.opening_debit || 0;
+      cur.opening_credit += it.opening_credit || 0;
+      cur.period_debit += it.period_debit || 0;
+      cur.period_credit += it.period_credit || 0;
+      cur.debit_balance += it.debit_balance || 0;
+      cur.credit_balance += it.credit_balance || 0;
+      cur.count += 1;
+      map.set(grp, cur);
+    }
+    return Array.from(map.values());
+  }, [trialBalance?.items]);
+
+  // Print Single Accounting Voucher Helper
+  const handlePrintVoucher = async (row: DayBookItem) => {
+    if (row.entry_id) {
+      const full = await getJournalEntry(row.entry_id);
+      if (!full) return;
+      setPrintTarget({
+        kind: 'report',
+        report: {
+          title: `${ACCOUNTING_VOUCHER_META[full.voucher_type]?.label || 'VOUCHER'} — ${full.entry_number}`,
+          subtitle: full.party_name ? `Party / Ref: ${full.party_name}` : 'Double-Entry Accounting Voucher',
+          dateRange: `Voucher Date: ${full.entry_date}`,
+          summaryCards: [
+            { label: 'Voucher Number', value: full.entry_number },
+            { label: 'Total Debit', value: fmtINR(full.total_debit), accent: 'green' },
+            { label: 'Total Credit', value: fmtINR(full.total_credit), accent: 'blue' },
+          ],
+          columns: [
+            { key: 'code', label: 'Code', isMono: true },
+            { key: 'account', label: 'Account Ledger' },
+            { key: 'cost_center', label: 'Cost Center' },
+            { key: 'narration', label: 'Narration' },
+            { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+            { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+          ],
+          rows: full.lines.map((l) => ({
+            code: l.account_code || '',
+            account: l.account_name || `Account #${l.account_id}`,
+            cost_center: l.cost_center || '—',
+            narration: l.narration || '—',
+            debit: l.debit_amount,
+            credit: l.credit_amount,
+          })),
+          totalsRow: {
+            code: '',
+            account: 'TOTAL',
+            cost_center: '',
+            narration: '',
+            debit: full.total_debit,
+            credit: full.total_credit,
+          },
+          notes: full.notes,
+        },
+      });
+    } else if (row.txn_id) {
+      openEditableTransaction(row.txn_id, row.voucher_type);
+    }
+  };
+
+  // Universal Multi-Format Exports for Active Tab
+  const buildPrintableForActiveTab = (): PrintPreviewTarget => {
+    if (activeTab === 'chart' && currentLedger) {
+      return {
+        kind: 'report',
+        report: {
+          title: `General Ledger — [${currentLedger.account.account_code}] ${currentLedger.account.account_name}`,
+          subtitle: `${currentLedger.account.account_group || currentLedger.account.account_type} • Opening: ${fmtINR(currentLedger.openingBalance)}`,
+          dateRange: `${ledgerStart} to ${ledgerEnd}`,
+          summaryCards: [
+            { label: 'Opening Balance', value: fmtINR(currentLedger.openingBalance) },
+            { label: 'Total Debit', value: fmtINR(filteredLedgerLines.reduce((a, l) => a + l.debit_amount, 0)), accent: 'green' },
+            { label: 'Total Credit', value: fmtINR(filteredLedgerLines.reduce((a, l) => a + l.credit_amount, 0)), accent: 'blue' },
+            { label: 'Closing Balance', value: fmtINR(currentLedger.closingBalance) },
+          ],
+          columns: [
+            { key: 'entry_date', label: 'Date', isMono: true },
+            { key: 'entry_number', label: 'Ref #', isMono: true },
+            { key: 'voucher_type', label: 'Type' },
+            { key: 'contra', label: 'Contra Particulars' },
+            { key: 'narration', label: 'Narration' },
+            { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+            { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+            { key: 'balance', label: 'Balance', align: 'right', isMono: true },
+          ],
+          rows: filteredLedgerLines.map((l) => ({
+            entry_date: l.entry_date,
+            entry_number: l.entry_number,
+            voucher_type: l.voucher_type,
+            contra: l.contra_particulars,
+            narration: l.narration,
+            debit: l.debit_amount,
+            credit: l.credit_amount,
+            balance: `${fmtINR(l.balance)} ${l.balance_side}`,
+          })),
+        },
+      };
+    }
+
+    if (activeTab === 'trial') {
+      return {
+        kind: 'report',
+        report: {
+          title: `Trial Balance As Of ${trialAsOfDate}`,
+          subtitle: trialBalance?.is_balanced ? 'AUDIT STATUS: BALANCED (Debits = Credits)' : 'OUT OF BALANCE',
+          columns: [
+            { key: 'code', label: 'Code', isMono: true },
+            { key: 'name', label: 'Account Ledger' },
+            { key: 'group', label: 'Schedule III Group' },
+            { key: 'debit', label: 'Debit Balance (₹)', align: 'right', isCurrency: true },
+            { key: 'credit', label: 'Credit Balance (₹)', align: 'right', isCurrency: true },
+          ],
+          rows: (trialBalance?.items || []).map((i) => ({
+            code: i.account_code,
+            name: i.account_name,
+            group: i.account_group || i.account_type,
+            debit: i.debit_balance,
+            credit: i.credit_balance,
+          })),
+          totalsRow: {
+            code: '',
+            name: 'GRAND TOTAL',
+            group: '',
+            debit: trialBalance?.total_debits || 0,
+            credit: trialBalance?.total_credits || 0,
+          },
+        },
+      };
+    }
+
+    if (activeTab === 'pnl' && financialStatements) {
+      const { tradingAccount: tr, profitAndLoss: pl } = financialStatements;
+      return {
+        kind: 'report',
+        report: {
+          title: 'Trading & Profit & Loss Statement',
+          dateRange: `${financialStatements.startDate} to ${financialStatements.endDate}`,
+          columns: [
+            { key: 'head', label: 'Particulars' },
+            { key: 'cat', label: 'Category' },
+            { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+          ],
+          rows: [
+            { head: 'Sales Accounts (Net)', cat: 'Trading Income', amount: tr.salesNet },
+            { head: 'Opening Stock', cat: 'COGS', amount: tr.openingStock },
+            { head: 'Purchases (Net)', cat: 'COGS', amount: tr.purchasesNet },
+            { head: 'Closing Stock', cat: 'Asset Credit', amount: tr.closingStock },
+            { head: 'Gross Profit', cat: 'Trading Result', amount: tr.grossProfit },
+            ...pl.indirectExpenses.map((e) => ({ head: e.label, cat: 'Indirect Expense', amount: e.amount })),
+            ...pl.indirectIncomes.map((i) => ({ head: i.label, cat: 'Indirect Income', amount: i.amount })),
+            { head: 'NET PROFIT / (LOSS)', cat: 'Bottom Line', amount: pl.netProfit },
+          ],
+        },
+      };
+    }
+
+    if (activeTab === 'balance_sheet' && financialStatements) {
+      const bs = financialStatements.balanceSheet;
+      return {
+        kind: 'report',
+        report: {
+          title: `Balance Sheet As Of ${financialStatements.endDate}`,
+          columns: [
+            { key: 'side', label: 'Section' },
+            { key: 'head', label: 'Schedule III Head' },
+            { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+          ],
+          rows: [
+            ...bs.liabilitiesAndEquity.capitalAndReserves.map((x) => ({ side: 'Equity & Reserves', head: x.label, amount: x.amount })),
+            ...bs.liabilitiesAndEquity.nonCurrentLiabilities.map((x) => ({ side: 'Non-Current Liabilities', head: x.label, amount: x.amount })),
+            ...bs.liabilitiesAndEquity.currentLiabilities.map((x) => ({ side: 'Current Liabilities', head: x.label, amount: x.amount })),
+            ...bs.assets.fixedAssets.map((x) => ({ side: 'Fixed Assets', head: x.label, amount: x.amount })),
+            ...bs.assets.currentAssets.map((x) => ({ side: 'Current Assets', head: x.label, amount: x.amount })),
+          ],
+        },
+      };
+    }
+
+    // Default: DayBook
+    return {
+      kind: 'report',
+      report: {
+        title: 'General Ledger Day Book & Vouchers',
+        dateRange: `${startDate} to ${endDate}`,
+        columns: [
+          { key: 'entry_date', label: 'Date', isMono: true },
+          { key: 'voucher_number', label: 'Ref #', isMono: true },
+          { key: 'voucher_type_name', label: 'Type' },
+          { key: 'particulars', label: 'Particulars' },
+          { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+          { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+        ],
+        rows: dayBookSort.sortedItems.map((r) => ({
+          entry_date: r.entry_date,
+          voucher_number: r.voucher_number,
+          voucher_type_name: r.voucher_type_name,
+          particulars: r.particulars_summary || r.party_name || r.account_name || '',
+          debit: r.debit_amount,
+          credit: r.credit_amount,
+        })),
+      },
+    };
+  };
+
+  const handleExportExcel = () => {
+    const p = buildPrintableForActiveTab();
+    if (p.kind !== 'report') return;
+    exportReportToExcel(`Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`, [
+      {
+        name: activeTab.toUpperCase(),
+        data: p.report.rows,
+      },
+    ]);
+  };
+
+  const handleExportCsv = () => {
+    const p = buildPrintableForActiveTab();
+    if (p.kind !== 'report') return;
+    const headers = p.report.columns.map((c) => c.label);
+    const keys = p.report.columns.map((c) => c.key);
+    const rows = p.report.rows.map((r) => keys.map((k) => r[k] ?? ''));
+    exportToCsv(`Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportTallyXml = () => {
+    exportTallyXml(
+      `TallyPrime_Export_${new Date().toISOString().slice(0, 10)}`,
+      activeCompany?.name || 'My Company',
+      accounts,
+      dayBookSort.sortedItems
+    );
   };
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accountForm.account_code || !accountForm.account_name) return;
-
-    const success = await createAccount(accountForm);
-    if (success) {
-      setIsAccountModalOpen(false);
+    if (!accForm.account_code.trim() || !accForm.account_name.trim()) return;
+    const ok = editingAcc
+      ? await updateAccount(editingAcc.account_id, accForm)
+      : await createAccount(accForm);
+    if (ok) {
+      setAccountModalOpen(false);
+      setEditingAcc(null);
     }
   };
 
-  const handleFilterDayBook = (e: React.FormEvent) => {
-    e.preventDefault();
-    loadDayBook(dayBookDate);
-  };
-
-  // Group accounts by Category
-  const groupedAccounts = accounts.reduce((acc, a) => {
-    if (!acc[a.account_type]) acc[a.account_type] = [];
-    acc[a.account_type].push(a);
-    return acc;
-  }, {} as Record<AccountCategory, ChartOfAccount[]>);
-
-  const categoryLabels: Record<AccountCategory, string> = {
-    ASSET: 'Assets (1000s)',
-    LIABILITY: 'Liabilities (2000s)',
-    EQUITY: 'Owner Equity & Capital (3000s)',
-    INCOME: 'Income & Revenue (4000s)',
-    EXPENSE: 'Expenditure & COGS (5000s)',
-  };
+  // Top 4 KPI figures
+  const kpiAssets = financialStatements?.balanceSheet.assets.totalAssets || 0;
+  const kpiLiabilitiesEq = financialStatements?.balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity || 0;
+  const kpiNetProfit = financialStatements?.profitAndLoss.netProfit || 0;
+  const tbDebits = trialBalance?.total_debits || 0;
+  const tbCredits = trialBalance?.total_credits || 0;
+  const tbBalanced = trialBalance?.is_balanced ?? true;
 
   return (
-    <div className="flex flex-col h-full bg-background text-foreground overflow-y-auto">
-      {/* Top Header */}
-      <div className="p-6 border-b border-border bg-card/40">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
-              <BookOpen className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Accounting & General Ledger</h1>
-              <p className="text-sm text-muted-foreground">
-                Double-entry Day Book, Chart of Accounts, manual Journal Vouchers & Trial Balance
-              </p>
-            </div>
+    <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
+      {/* TOP COMMAND HEADER */}
+      <div className="px-6 py-3.5 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-xl bg-primary/10 text-primary">
+            <Scale className="w-5 h-5" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={handleExportExcel}
-              className="px-3 py-2 text-xs font-semibold rounded-lg bg-card text-foreground hover:bg-secondary border border-border flex items-center gap-1.5 transition"
-              title="Export Current Accounting View to Excel"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Export</span>
-            </button>
-            <button
-              onClick={() => {
-                if (activeTab === 'daybook') {
-                  setPrintTarget({
-                    kind: 'report',
-                    report: {
-                      title: 'ACCOUNTING DAY BOOK REGISTER',
-                      dateRange:
-                        dayBookDate.startDate || dayBookDate.endDate
-                          ? `${dayBookDate.startDate || 'Start'} to ${dayBookDate.endDate || 'Present'}`
-                          : 'All Entries',
-                      columns: [
-                        { key: 'date', label: 'Date', isMono: true },
-                        { key: 'voucher', label: 'Voucher #', isMono: true },
-                        { key: 'type', label: 'Type' },
-                        { key: 'particulars', label: 'Particulars / Account' },
-                        { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
-                        { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
-                      ],
-                      rows: dayBook.map((r) => ({
-                        date: r.entry_date,
-                        voucher: r.voucher_number,
-                        type: r.voucher_type_name,
-                        particulars: `${r.account_name}${r.party_name ? ` (${r.party_name})` : ''}`,
-                        debit: r.debit_amount > 0 ? `₹${r.debit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
-                        credit: r.credit_amount > 0 ? `₹${r.credit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
-                      })),
-                      totalsRow: {
-                        particulars: 'TOTAL DAY BOOK',
-                        debit: `₹${dayBook.reduce((s, r) => s + (r.debit_amount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-                        credit: `₹${dayBook.reduce((s, r) => s + (r.credit_amount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-                      },
-                    },
-                  });
-                } else if (activeTab === 'chart') {
-                  setPrintTarget({
-                    kind: 'report',
-                    report: {
-                      title: 'CHART OF ACCOUNTS',
-                      columns: [
-                        { key: 'code', label: 'Code', isMono: true },
-                        { key: 'name', label: 'Account Name' },
-                        { key: 'type', label: 'Category' },
-                        { key: 'balance', label: 'Current Balance (₹)', align: 'right', isCurrency: true },
-                      ],
-                      rows: accounts.map((a) => ({
-                        code: a.account_code,
-                        name: a.account_name,
-                        type: a.account_type,
-                        balance: `₹${(a.current_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-                      })),
-                    },
-                  });
-                } else {
-                  const tbItems = (trialBalance?.items || []) as TrialBalanceItem[];
-                  setPrintTarget({
-                    kind: 'report',
-                    report: {
-                      title: 'TRIAL BALANCE',
-                      dateRange: `As of ${trialBalanceDate}`,
-                      columns: [
-                        { key: 'code', label: 'Code', isMono: true },
-                        { key: 'name', label: 'Account Name' },
-                        { key: 'type', label: 'Category' },
-                        { key: 'debit', label: 'Debit Balance (₹)', align: 'right', isCurrency: true },
-                        { key: 'credit', label: 'Credit Balance (₹)', align: 'right', isCurrency: true },
-                      ],
-                      rows: tbItems.map((l) => ({
-                        code: l.account_code,
-                        name: l.account_name,
-                        type: l.account_type,
-                        debit: l.debit_balance > 0 ? `₹${l.debit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
-                        credit: l.credit_balance > 0 ? `₹${l.credit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
-                      })),
-                      totalsRow: {
-                        name: 'TOTAL TRIAL BALANCE',
-                        debit: `₹${tbItems.reduce((s, l) => s + (l.debit_balance || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-                        credit: `₹${tbItems.reduce((s, l) => s + (l.credit_balance || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-                      },
-                    },
-                  });
-                }
-              }}
-              className="px-3 py-2 text-xs font-semibold rounded-lg bg-card text-foreground hover:bg-secondary border border-border flex items-center gap-1.5 transition"
-              title="Print / Export PDF"
-            >
-              <Printer className="w-3.5 h-3.5 text-blue-600" />
-              <span>Print</span>
-            </button>
-            <button
-              onClick={() => setCurrentRoute('reports')}
-              className="px-3 py-2 text-xs font-semibold rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border flex items-center gap-1.5 transition"
-              title="View P&L and Balance Sheet Statements"
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-purple-600" />
-              <span>Financial Statements &rarr;</span>
-            </button>
-            <button
-              onClick={() => setIsAccountModalOpen(true)}
-              className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border flex items-center gap-1.5 transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              + Add Account
-            </button>
-            <button
-              onClick={() => {
-                setJournalForm({
-                  entry_date: new Date().toISOString().split('T')[0],
-                  reference_number: '',
-                  notes: '',
-                  lines: [
-                    { account_id: accounts[0]?.account_id || 1, debit_amount: 0, credit_amount: 0, narration: '' },
-                    { account_id: accounts[1]?.account_id || 2, debit_amount: 0, credit_amount: 0, narration: '' },
-                  ],
-                });
-                setIsJournalModalOpen(true);
-              }}
-              className="px-4 py-2 text-xs font-bold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1.5 shadow-sm transition"
-            >
-              <Scale className="w-4 h-4" />
-              + Manual Journal Voucher (JV)
-            </button>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-6 border-b border-border/60 -mb-6">
-          <button
-            onClick={() => {
-              setActiveTab('daybook');
-              setSelectedAccountId(null);
-            }}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition ${
-              activeTab === 'daybook'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Daily Day Book ({dayBook.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('chart')}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition ${
-              activeTab === 'chart'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Chart of Accounts & Ledger ({accounts.length})
-          </button>
-          <button
-            onClick={() => {
-              setActiveTab('trial');
-              setSelectedAccountId(null);
-              loadTrialBalance(trialBalanceDate);
-            }}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition ${
-              activeTab === 'trial'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Trial Balance
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      <div className="p-6 flex-1">
-        {/* TAB 1: DAY BOOK */}
-        {activeTab === 'daybook' && (
-          <div className="space-y-4">
-            {/* Filter Bar */}
-            <form onSubmit={handleFilterDayBook} className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-card/60 border border-border">
-              <span className="text-xs text-muted-foreground font-semibold">Date Range:</span>
-              <DateRangePickers
-                startDate={dayBookDate.startDate}
-                endDate={dayBookDate.endDate}
-                onStartChange={(d) => setDayBookDate({ ...dayBookDate, startDate: d })}
-                onEndChange={(d) => setDayBookDate({ ...dayBookDate, endDate: d })}
-                allowClear
-                variant="pill"
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                Filter Vouchers
-              </button>
-              {(dayBookDate.startDate || dayBookDate.endDate) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDayBookDate({ startDate: '', endDate: '' });
-                    loadDayBook();
-                  }}
-                  className="text-xs text-muted-foreground hover:text-foreground underline ml-2"
-                >
-                  Clear Filter
-                </button>
-              )}
-            </form>
-
-            {/* Day Book Table */}
-            <div className="rounded-xl border border-border overflow-hidden bg-card/40">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold">Date</th>
-                    <th className="py-3 px-4 font-semibold">Reference ID</th>
-                    <th className="py-3 px-4 font-semibold">Type</th>
-                    <th className="py-3 px-4 font-semibold">Particulars / Party</th>
-                    <th className="py-3 px-4 font-semibold">Account Mode</th>
-                    <th className="py-3 px-4 font-semibold text-right">Debit (In)</th>
-                    <th className="py-3 px-4 font-semibold text-right">Credit (Out)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {dayBook.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-muted-foreground">
-                        No transactions found in this date range.
-                      </td>
-                    </tr>
-                  ) : (
-                    dayBook.map((row) => (
-                      <tr key={row.id} className="hover:bg-secondary/20 transition">
-                        <td className="py-3 px-4 font-mono">{row.entry_date}</td>
-                        <td className="py-3 px-4 font-mono font-bold text-primary">{row.voucher_number}</td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-secondary">
-                            {row.voucher_type_name}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-medium text-foreground">
-                          {row.party_name}
-                          {row.notes && <span className="text-[10px] text-muted-foreground block truncate">{row.notes}</span>}
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground">{row.account_name}</td>
-                        <td className="py-3 px-4 text-right font-bold text-emerald-500">
-                          {row.debit_amount > 0 ? `₹${row.debit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-bold text-rose-500">
-                          {row.credit_amount > 0 ? `₹${row.credit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: CHART OF ACCOUNTS & DRILLDOWN LEDGER */}
-        {activeTab === 'chart' && (
           <div>
-            {selectedAccountId && currentLedger ? (
-              // LEDGER DRILLDOWN VIEW
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pb-4 border-b border-border">
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => setSelectedAccountId(null)}
-                      className="p-1.5 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground transition"
-                      title="Back to Accounts"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-primary/20 text-primary font-mono text-xs font-bold">
-                          {currentLedger.account.account_code}
-                        </span>
-                        <h2 className="text-xl font-bold">{currentLedger.account.account_name}</h2>
-                      </div>
-                      <span className="text-xs text-muted-foreground">Category: {currentLedger.account.account_type}</span>
-                    </div>
-                  </div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">Accounting &amp; General Ledger</h1>
+              <Badge variant="outline" className="text-[10px] font-mono">
+                {activeCompany?.fiscalYearLabel || 'FY 2026-27'}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Double-entry accounting suite • Schedule III COA, all 8 vouchers, P&amp;L, Balance Sheet, BRS &amp; MCA Audit Trail
+            </p>
+          </div>
+        </div>
 
-                  <div className="text-right">
-                    <span className="text-xs text-muted-foreground">Current Balance</span>
-                    <div className="text-2xl font-bold text-primary">
-                      ₹{currentLedger.closingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </div>
-                  </div>
-                </div>
+        {/* Universal Export Bar + New Voucher Split Action */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={handleExportExcel} className="h-8 text-xs gap-1">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            Excel
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleExportCsv} className="h-8 text-xs gap-1">
+            <FileText className="w-3.5 h-3.5 text-blue-600" />
+            CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setPrintTarget(buildPrintableForActiveTab())}
+            className="h-8 text-xs gap-1"
+          >
+            <Printer className="w-3.5 h-3.5 text-primary" />
+            PDF / Print
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleExportTallyXml} className="h-8 text-xs gap-1">
+            <FileCode2 className="w-3.5 h-3.5 text-amber-600" />
+            Tally XML
+          </Button>
 
-                <div className="rounded-xl border border-border overflow-hidden bg-card/40">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
-                      <tr>
-                        <th className="py-2.5 px-4 font-semibold">Date</th>
-                        <th className="py-2.5 px-4 font-semibold">Reference ID</th>
-                        <th className="py-2.5 px-4 font-semibold">Narration</th>
-                        <th className="py-2.5 px-4 font-semibold text-right">Debit</th>
-                        <th className="py-2.5 px-4 font-semibold text-right">Credit</th>
-                        <th className="py-2.5 px-4 font-semibold text-right">Running Balance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {currentLedger.lines.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                            No ledger journal lines found for this account.
-                          </td>
-                        </tr>
-                      ) : (
-                        currentLedger.lines.map((l) => (
-                          <tr key={l.line_id} className="hover:bg-secondary/20">
-                            <td className="py-2.5 px-4 font-mono">{l.entry_date}</td>
-                            <td className="py-2.5 px-4 font-mono font-bold text-primary">{l.entry_number}</td>
-                            <td className="py-2.5 px-4 text-muted-foreground">{l.narration || '-'}</td>
-                            <td className="py-2.5 px-4 text-right font-medium text-emerald-500">
-                              {l.debit_amount > 0 ? `₹${l.debit_amount.toLocaleString('en-IN')}` : '-'}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-medium text-rose-500">
-                              {l.credit_amount > 0 ? `₹${l.credit_amount.toLocaleString('en-IN')}` : '-'}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-bold text-foreground">
-                              ₹{l.balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setEditingAcc(null);
+              setAccForm({
+                account_code: '',
+                account_name: '',
+                account_type: 'EXPENSE',
+                account_group: 'Indirect Expenses',
+                sub_group: 'Operating Expenses',
+                schedule_iii_head: 'Other Expenses',
+                opening_balance: 0,
+                opening_balance_type: 'DEBIT',
+                description: '',
+              });
+              setAccountModalOpen(true);
+            }}
+            className="h-8 text-xs gap-1 ml-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Ledger Account
+          </Button>
+
+          {/* Split Button: + New Accounting Voucher ▾ */}
+          <div className="relative" ref={voucherMenuRef}>
+            <div className="inline-flex rounded-lg overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={() => handleOpenCreateVoucher('JV')}
+                className="h-8 px-3 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Accounting Voucher
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowVoucherMenu((v) => !v)}
+                className="h-8 px-2 bg-primary/90 hover:bg-primary text-primary-foreground border-l border-primary-foreground/20 flex items-center"
+                title="Choose from all 8 Voucher Types"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {showVoucherMenu && (
+              <div className="absolute right-0 mt-1.5 w-64 bg-card border border-border rounded-xl shadow-2xl py-1.5 z-50">
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60">
+                  Select Voucher Type
                 </div>
-              </div>
-            ) : (
-              // CHART OF ACCOUNTS LIST
-              <div className="space-y-6">
-                {(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as AccountCategory[]).map((cat) => {
-                  const list = groupedAccounts[cat] || [];
+                {ALL_VOUCHER_KINDS.map((kind) => {
+                  const meta = ACCOUNTING_VOUCHER_META[kind];
                   return (
-                    <div key={cat} className="space-y-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                        <span>{categoryLabels[cat]}</span>
-                        <span>{list.length} Accounts</span>
-                      </h3>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        {list.map((acc) => (
-                          <div
-                            key={acc.account_id}
-                            onClick={() => loadAccountLedger(acc.account_id)}
-                            className="p-3.5 rounded-xl border border-border bg-card/60 hover:border-primary/50 cursor-pointer transition flex items-center justify-between group"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="px-2 py-1 rounded bg-secondary font-mono text-[11px] font-bold text-primary">
-                                {acc.account_code}
-                              </span>
-                              <div>
-                                <h4 className="font-semibold text-xs text-foreground group-hover:text-primary transition">
-                                  {acc.account_name}
-                                </h4>
-                                <span className="text-[10px] text-muted-foreground">
-                                  {acc.is_system ? 'System Account' : 'Custom'}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="text-right flex items-center gap-2">
-                              <div>
-                                <span className="text-xs font-bold text-foreground block">
-                                  ₹{acc.current_balance.toLocaleString('en-IN')}
-                                </span>
-                              </div>
-                              <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-0.5 transition" />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => handleOpenCreateVoucher(kind)}
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-secondary flex flex-col gap-0.5 transition-colors"
+                    >
+                      <span className="font-semibold text-foreground">{meta.label}</span>
+                      <span className="text-[10px] text-muted-foreground truncate">{meta.helper}</span>
+                    </button>
                   );
                 })}
               </div>
             )}
           </div>
-        )}
-
-        {/* TAB 3: TRIAL BALANCE */}
-        {activeTab === 'trial' && (
-          <div className="space-y-6">
-            {/* Equilibrium Summary Banner */}
-            {trialBalance && (
-              <div className="p-4 rounded-xl border border-border bg-card/60 grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
-                <div>
-                  <span className="text-xs font-semibold text-muted-foreground uppercase">Equilibrium Status</span>
-                  <div className="flex items-center gap-2 mt-1">
-                    {trialBalance.is_balanced ? (
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        BALANCED (DEBIT = CREDIT)
-                      </span>
-                    ) : (
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-500 border border-rose-500/30 flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        OUT OF BALANCE
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-xs font-semibold text-muted-foreground uppercase">Total Debits</span>
-                  <div className="text-xl font-bold mt-1 text-emerald-500">
-                    ₹{trialBalance.total_debits.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-xs font-semibold text-muted-foreground uppercase">Total Credits</span>
-                  <div className="text-xl font-bold mt-1 text-rose-500">
-                    ₹{trialBalance.total_credits.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <CalendarDatePicker
-                    value={trialBalanceDate}
-                    onChange={(d) => {
-                      setTrialBalanceDate(d);
-                      loadTrialBalance(d);
-                    }}
-                    variant="pill"
-                    align="right"
-                    title="Select As-Of Date"
-                  />
-                  <button
-                    onClick={() => loadTrialBalance(trialBalanceDate)}
-                    className="p-2 rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                    title="Refresh"
-                  >
-                    <Scale className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Trial Balance Table */}
-            <div className="rounded-xl border border-border overflow-hidden bg-card/40">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-secondary/50 text-muted-foreground uppercase border-b border-border">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold">Account Code</th>
-                    <th className="py-3 px-4 font-semibold">Account Name</th>
-                    <th className="py-3 px-4 font-semibold">Category</th>
-                    <th className="py-3 px-4 font-semibold text-right">Debit Balance</th>
-                    <th className="py-3 px-4 font-semibold text-right">Credit Balance</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {trialBalance?.items.map((item) => (
-                    <tr key={item.account_id} className="hover:bg-secondary/20 transition">
-                      <td className="py-2.5 px-4 font-mono font-bold text-primary">{item.account_code}</td>
-                      <td className="py-2.5 px-4 font-medium text-foreground">{item.account_name}</td>
-                      <td className="py-2.5 px-4 text-muted-foreground">{item.account_type}</td>
-                      <td className="py-2.5 px-4 text-right font-bold text-emerald-500">
-                        {item.debit_balance > 0 ? `₹${item.debit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-bold text-rose-500">
-                        {item.credit_balance > 0 ? `₹${item.credit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '-'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-secondary/60 font-bold border-t-2 border-border text-sm">
-                  <tr>
-                    <td colSpan={3} className="py-3 px-4 text-right">
-                      Grand Equilibrium Totals:
-                    </td>
-                    <td className="py-3 px-4 text-right text-emerald-500">
-                      ₹{trialBalance?.total_debits.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-3 px-4 text-right text-rose-500">
-                      ₹{trialBalance?.total_credits.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        )}
+        </div>
       </div>
 
-      {/* MODAL 1: MANUAL JOURNAL VOUCHER (JV) */}
-      {isJournalModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-2xl p-6 shadow-2xl flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div>
-                <h3 className="text-lg font-bold">Manual Journal Voucher</h3>
-                <p className="text-xs text-muted-foreground">Direct multi-line double-entry adjustment voucher</p>
-              </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 ${
-                  isJournalBalanced
-                    ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
-                }`}
-              >
-                {isJournalBalanced ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Balanced
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-3.5 h-3.5" /> Diff: ₹{journalDifference}
-                  </>
-                )}
+      {/* 4 EXECUTIVE ACCOUNTING KPI CARDS */}
+      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
+        <div className="bg-card border border-border rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+              Total Assets
+            </span>
+            <span className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {fmtINR(kpiAssets)}
+            </span>
+          </div>
+          <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600">
+            <Building2 className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+              Liabilities &amp; Capital
+            </span>
+            <span className="text-lg font-bold font-mono text-indigo-600 dark:text-indigo-400">
+              {fmtINR(kpiLiabilitiesEq)}
+            </span>
+          </div>
+          <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-600">
+            <Landmark className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+              Net Profit / (Loss) — FY
+            </span>
+            <span
+              className={`text-lg font-bold font-mono ${
+                kpiNetProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+              }`}
+            >
+              {fmtINR(kpiNetProfit)}
+            </span>
+          </div>
+          <div className={`p-2 rounded-lg ${kpiNetProfit >= 0 ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-500'}`}>
+            {kpiNetProfit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-2.5 flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+              Trial Balance Audit
+            </span>
+            {tbBalanced ? (
+              <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                BALANCED • {fmtINR(tbDebits)}
               </span>
-            </div>
+            ) : (
+              <span className="text-sm font-bold font-mono text-rose-500">
+                DIFF: {fmtINR(Math.abs(tbDebits - tbCredits))}
+              </span>
+            )}
+          </div>
+          <div className={`p-2 rounded-lg ${tbBalanced ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-500'}`}>
+            {tbBalanced ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+          </div>
+        </div>
+      </div>
 
-            <form onSubmit={handleSaveJournal} className="space-y-4 mt-4 text-xs overflow-y-auto flex-1 pr-1">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-muted-foreground font-semibold mb-1">Voucher Date *</label>
-                  <CalendarDatePicker
-                    value={journalForm.entry_date}
-                    onChange={(d) => setJournalForm({ ...journalForm, entry_date: d })}
-                    variant="form"
-                    title="Select Voucher Date"
-                  />
-                </div>
-                <div>
-                  <label className="block text-muted-foreground font-semibold mb-1">Reference / Note #</label>
-                  <input
-                    type="text"
-                    value={journalForm.reference_number}
-                    onChange={(e) => setJournalForm({ ...journalForm, reference_number: e.target.value })}
-                    placeholder="e.g. AUDIT-ADJ-2026"
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
-                  />
-                </div>
-              </div>
+      {/* 7 SPECIALIZED ACCOUNTING TABS BAR */}
+      <div className="px-6 py-2 border-b border-border bg-card/30 flex items-center gap-1 overflow-x-auto shrink-0">
+        {[
+          { id: 'daybook' as const, label: 'Day Book & Vouchers', icon: BookOpen },
+          { id: 'chart' as const, label: 'Chart of Accounts & Ledger', icon: Layers },
+          { id: 'trial' as const, label: 'Trial Balance', icon: Scale },
+          { id: 'pnl' as const, label: 'Profit & Loss Statement', icon: TrendingUp },
+          { id: 'balance_sheet' as const, label: 'Balance Sheet', icon: Building2 },
+          { id: 'brs' as const, label: 'Bank Reconciliation (BRS)', icon: Landmark },
+          { id: 'audit' as const, label: `CA Audit Trail (${auditLogs.length})`, icon: ShieldCheck },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${
+                active
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-              {/* Multi-line Debit / Credit Table */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold uppercase tracking-wider text-muted-foreground text-[11px]">
-                    Ledger Debit & Credit Lines
-                  </label>
+      {/* =================================================================== */}
+      {/* TAB 1: DAY BOOK & VOUCHERS                                          */}
+      {/* =================================================================== */}
+      {activeTab === 'daybook' && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="px-6 py-3 border-b border-border bg-card/10 shrink-0">
+            <TransactionFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Search Ref ID, ledger name, narration..."
+              activePreset={activePreset}
+              onPresetChange={(p, s, e) => {
+                setActivePreset(p);
+                setStartDate(s);
+                setEndDate(e);
+              }}
+              startDate={startDate}
+              endDate={endDate}
+              onStartDateChange={(d) => {
+                setActivePreset('custom');
+                setStartDate(d);
+              }}
+              onEndDateChange={(d) => {
+                setActivePreset('custom');
+                setEndDate(d);
+              }}
+              onAnalyticsClick={() => setActiveTab('pnl')}
+              analyticsTitle="Jump to Profit & Loss Statement"
+              onExportClick={handleExportExcel}
+              onPrintClick={() => setPrintTarget(buildPrintableForActiveTab())}
+            >
+              {/* 9 Voucher Type Filter Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                {VOUCHER_FILTER_PILLS.map((pill) => (
                   <button
+                    key={pill.id}
                     type="button"
-                    onClick={handleAddJournalLine}
-                    className="px-2.5 py-1 text-[11px] font-bold rounded bg-secondary hover:bg-secondary/80 text-foreground"
+                    onClick={() => setVoucherFilter(pill.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                      voucherFilter === pill.id
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    + Add Line
+                    {pill.label}
                   </button>
-                </div>
+                ))}
+              </div>
+            </TransactionFilterBar>
+          </div>
 
-                <div className="rounded-xl border border-border overflow-hidden">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-secondary/40 text-muted-foreground uppercase border-b border-border">
-                      <tr>
-                        <th className="py-2 px-3">Account</th>
-                        <th className="py-2 px-3 text-right">Debit (₹)</th>
-                        <th className="py-2 px-3 text-right">Credit (₹)</th>
-                        <th className="py-2 px-3">Narration</th>
-                        <th className="py-2 px-3 text-center"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {journalForm.lines.map((line, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/10">
-                          <td className="py-2 px-3">
-                            <select
-                              value={line.account_id}
-                              onChange={(e) => {
-                                const next = [...journalForm.lines];
-                                next[idx].account_id = parseInt(e.target.value);
-                                setJournalForm({ ...journalForm, lines: next });
-                              }}
-                              className="w-full px-2 py-1 rounded bg-background border border-border"
+          <div className="flex-1 overflow-auto p-6">
+            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
+                  <tr>
+                    <SortableTh label="Date" sortKey="entry_date" sortState={dayBookSort.sortState} onSort={dayBookSort.toggleSort} />
+                    <SortableTh label="Reference ID" sortKey="voucher_number" sortState={dayBookSort.sortState} onSort={dayBookSort.toggleSort} />
+                    <SortableTh label="Voucher Type" sortKey="voucher_type_name" sortState={dayBookSort.sortState} onSort={dayBookSort.toggleSort} />
+                    <th className="py-3 px-4">Particulars (Dr / Cr Ledgers)</th>
+                    <th className="py-3 px-4">Narration</th>
+                    <SortableTh label="Debit (₹)" sortKey="debit_amount" sortState={dayBookSort.sortState} onSort={dayBookSort.toggleSort} align="right" />
+                    <SortableTh label="Credit (₹)" sortKey="credit_amount" sortState={dayBookSort.sortState} onSort={dayBookSort.toggleSort} align="right" />
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {dayBookSort.sortedItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                        {loading ? 'Loading Day Book entries...' : 'No vouchers found for selected date range and filter.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    dayBookSort.sortedItems.map((row) => {
+                      const meta = ACCOUNTING_VOUCHER_META[row.voucher_kind as AccountingVoucherKind];
+                      const badgeCls =
+                        meta?.badgeClass || 'bg-secondary text-foreground border-border';
+                      const menuOpen = openMenuRowId === row.id;
+                      return (
+                        <tr
+                          key={row.id}
+                          onClick={async () => {
+                            if (row.entry_id) {
+                              const full = await getJournalEntry(row.entry_id);
+                              if (full) {
+                                setEditingVoucher(full);
+                                setDuplicateVoucher(null);
+                                setVoucherModalKind(full.voucher_type);
+                                setVoucherModalOpen(true);
+                              }
+                            } else if (row.txn_id) {
+                              openEditableTransaction(row.txn_id, row.voucher_type);
+                            }
+                          }}
+                          className="hover:bg-secondary/30 cursor-pointer transition-colors"
+                        >
+                          <td className="py-2.5 px-4 font-mono text-muted-foreground whitespace-nowrap">
+                            {row.entry_date}
+                          </td>
+                          <td className="py-2.5 px-4 font-mono font-bold text-primary whitespace-nowrap">
+                            {row.voucher_number}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}`}>
+                              {row.voucher_type_name}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 font-medium text-foreground max-w-xs truncate">
+                            {row.particulars_summary || row.party_name || row.account_name}
+                          </td>
+                          <td className="py-2.5 px-4 text-muted-foreground max-w-[200px] truncate">
+                            {row.notes || '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                            {row.debit_amount > 0 ? fmtINR(row.debit_amount) : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                            {row.credit_amount > 0 ? fmtINR(row.credit_amount) : '—'}
+                          </td>
+                          <td
+                            className="py-2.5 px-4 text-right relative"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setOpenMenuRowId(menuOpen ? null : row.id)}
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary"
                             >
-                              {accounts.map((a) => (
-                                <option key={a.account_id} value={a.account_id}>
-                                  {a.account_code} - {a.account_name} ({a.account_type})
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="py-2 px-3 text-right">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={line.debit_amount || ''}
-                              onChange={(e) => {
-                                const next = [...journalForm.lines];
-                                next[idx].debit_amount = parseFloat(e.target.value) || 0;
-                                if (parseFloat(e.target.value) > 0) next[idx].credit_amount = 0;
-                                setJournalForm({ ...journalForm, lines: next });
-                              }}
-                              placeholder="0.00"
-                              className="w-24 px-2 py-1 text-right rounded border border-border bg-background font-bold text-emerald-500"
-                            />
-                          </td>
-                          <td className="py-2 px-3 text-right">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={line.credit_amount || ''}
-                              onChange={(e) => {
-                                const next = [...journalForm.lines];
-                                next[idx].credit_amount = parseFloat(e.target.value) || 0;
-                                if (parseFloat(e.target.value) > 0) next[idx].debit_amount = 0;
-                                setJournalForm({ ...journalForm, lines: next });
-                              }}
-                              placeholder="0.00"
-                              className="w-24 px-2 py-1 text-right rounded border border-border bg-background font-bold text-rose-500"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={line.narration}
-                              onChange={(e) => {
-                                const next = [...journalForm.lines];
-                                next[idx].narration = e.target.value;
-                                setJournalForm({ ...journalForm, lines: next });
-                              }}
-                              placeholder="Narration"
-                              className="w-full px-2 py-1 rounded border border-border bg-background"
-                            />
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            {journalForm.lines.length > 2 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveJournalLine(idx)}
-                                className="text-muted-foreground hover:text-rose-500"
-                              >
-                                &times;
-                              </button>
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {menuOpen && (
+                              <div className="absolute right-4 mt-1 w-44 bg-card border border-border rounded-xl shadow-2xl py-1 z-40 text-left">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setOpenMenuRowId(null);
+                                    if (row.entry_id) {
+                                      const full = await getJournalEntry(row.entry_id);
+                                      if (full) {
+                                        setEditingVoucher(full);
+                                        setDuplicateVoucher(null);
+                                        setVoucherModalKind(full.voucher_type);
+                                        setVoucherModalOpen(true);
+                                      }
+                                    } else if (row.txn_id) {
+                                      openEditableTransaction(row.txn_id, row.voucher_type);
+                                    }
+                                  }}
+                                  className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5 text-primary" />
+                                  View / Edit Voucher
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuRowId(null);
+                                    handlePrintVoucher(row);
+                                  }}
+                                  className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                >
+                                  <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                                  Print Voucher
+                                </button>
+                                {row.entry_id && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setOpenMenuRowId(null);
+                                        const full = await getJournalEntry(row.entry_id!);
+                                        if (full) {
+                                          setEditingVoucher(null);
+                                          setDuplicateVoucher(full);
+                                          setVoucherModalKind(full.voucher_type);
+                                          setVoucherModalOpen(true);
+                                        }
+                                      }}
+                                      className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"
+                                    >
+                                      <Copy className="w-3.5 h-3.5 text-blue-600" />
+                                      Duplicate Voucher
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setOpenMenuRowId(null);
+                                        if (window.confirm(`Delete voucher ${row.voucher_number}? This action is logged in MCA Audit Trail.`)) {
+                                          await deleteJournalEntry(row.entry_id!);
+                                        }
+                                      }}
+                                      className="w-full px-3 py-1.5 text-xs text-rose-500 hover:bg-rose-500/10 flex items-center gap-2"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Delete Voucher
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             )}
                           </td>
                         </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 2: CHART OF ACCOUNTS & T-ACCOUNT GENERAL LEDGER (34% / 66%)     */}
+      {/* =================================================================== */}
+      {activeTab === 'chart' && (
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {/* Left ~34% Expandable Account Group Tree */}
+          <aside className="w-80 xl:w-96 border-r border-border flex flex-col bg-card/20 shrink-0">
+            <div className="p-3 border-b border-border flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={coaSearch}
+                  onChange={(e) => setCoaSearch(e.target.value)}
+                  placeholder="Search account code, name, group..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-secondary border border-border"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditingAcc(null);
+                  setAccForm({
+                    account_code: '',
+                    account_name: '',
+                    account_type: 'EXPENSE',
+                    account_group: 'Indirect Expenses',
+                    sub_group: 'Operating Expenses',
+                    schedule_iii_head: 'Other Expenses',
+                    opening_balance: 0,
+                    opening_balance_type: 'DEBIT',
+                    description: '',
+                  });
+                  setAccountModalOpen(true);
+                }}
+                className="h-8 px-2"
+                title="Add Ledger Account"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+              {groupedCoa.map((grp) => {
+                const isExp = expandedGroups[grp.key];
+                return (
+                  <div key={grp.key} className="border border-border/80 rounded-xl bg-card overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedGroups((prev) => ({ ...prev, [grp.key]: !isExp }))}
+                      className="w-full px-3 py-2 bg-secondary/40 flex items-center justify-between text-xs font-bold"
+                    >
+                      <span className={`flex items-center gap-1.5 ${grp.colorClass}`}>
+                        {isExp ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        {grp.label} ({grp.accounts.length})
+                      </span>
+                      <span className="font-mono text-[11px] text-foreground">{fmtINR(grp.totalBal)}</span>
+                    </button>
+
+                    {isExp && (
+                      <div className="divide-y divide-border/50">
+                        {grp.accounts.map((acc) => {
+                          const active = selectedAccountId === acc.account_id;
+                          const isDebitNatural = acc.account_type === 'ASSET' || acc.account_type === 'EXPENSE';
+                          const sideLabel =
+                            acc.current_balance >= 0 ? (isDebitNatural ? 'Dr' : 'Cr') : isDebitNatural ? 'Cr' : 'Dr';
+                          return (
+                            <div
+                              key={acc.account_id}
+                              onClick={() => handleDrillToAccount(acc.account_id)}
+                              className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer group transition-colors ${
+                                active ? 'bg-primary/10 text-primary font-semibold' : 'hover:bg-secondary/40'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-medium">
+                                  <span className="font-mono text-[10px] text-muted-foreground mr-1.5">
+                                    {acc.account_code}
+                                  </span>
+                                  {acc.account_name}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground truncate">
+                                  {acc.account_group || acc.account_type}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="font-mono text-[11px] font-bold">
+                                  {fmtINR(acc.current_balance)}{' '}
+                                  <span className="text-[9px] font-sans text-muted-foreground">{sideLabel}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingAcc(acc);
+                                    setAccForm({
+                                      account_code: acc.account_code,
+                                      account_name: acc.account_name,
+                                      account_type: acc.account_type,
+                                      account_group: acc.account_group || '',
+                                      sub_group: acc.sub_group || '',
+                                      schedule_iii_head: acc.schedule_iii_head || '',
+                                      opening_balance: acc.opening_balance || 0,
+                                      opening_balance_type: acc.opening_balance_type || 'DEBIT',
+                                      description: acc.description || '',
+                                    });
+                                    setAccountModalOpen(true);
+                                  }}
+                                  className="p-1 opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-primary"
+                                  title="Edit Ledger Account"
+                                >
+                                  <Edit2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+
+          {/* Right ~66% Running-Balance T-Account Ledger */}
+          <section className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+            {currentLedger ? (
+              <>
+                <div className="px-5 py-3 border-b border-border bg-card/30 space-y-3 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                          {currentLedger.account.account_code}
+                        </Badge>
+                        <h3 className="text-sm font-bold text-foreground">{currentLedger.account.account_name}</h3>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Group: {currentLedger.account.account_group || currentLedger.account.account_type}
+                        {currentLedger.account.schedule_iii_head ? ` • Schedule III: ${currentLedger.account.schedule_iii_head}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-4 text-xs font-mono">
+                      <div className="px-3 py-1.5 rounded-lg bg-secondary/40 border border-border">
+                        <span className="text-[10px] font-sans text-muted-foreground block">Opening Balance</span>
+                        <span className="font-bold">{fmtINR(currentLedger.openingBalance)}</span>
+                      </div>
+                      <div className="px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/25 text-primary">
+                        <span className="text-[10px] font-sans block">Closing Balance</span>
+                        <span className="font-bold">{fmtINR(currentLedger.closingBalance)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <TransactionFilterBar
+                    searchQuery={ledgerSearch}
+                    onSearchChange={setLedgerSearch}
+                    searchPlaceholder="Filter contra ledger, narration, cost center..."
+                    activePreset={ledgerPreset}
+                    onPresetChange={(p, s, e) => {
+                      setLedgerPreset(p);
+                      setLedgerStart(s);
+                      setLedgerEnd(e);
+                      loadAccountLedger(currentLedger.account.account_id, { startDate: s, endDate: e });
+                    }}
+                    startDate={ledgerStart}
+                    endDate={ledgerEnd}
+                    onStartDateChange={(d) => {
+                      setLedgerPreset('custom');
+                      setLedgerStart(d);
+                      loadAccountLedger(currentLedger.account.account_id, { startDate: d, endDate: ledgerEnd });
+                    }}
+                    onEndDateChange={(d) => {
+                      setLedgerPreset('custom');
+                      setLedgerEnd(d);
+                      loadAccountLedger(currentLedger.account.account_id, { startDate: ledgerStart, endDate: d });
+                    }}
+                    onAnalyticsClick={() => setActiveTab('trial')}
+                    analyticsTitle="Open Trial Balance"
+                    onExportClick={handleExportExcel}
+                    onPrintClick={() => setPrintTarget(buildPrintableForActiveTab())}
+                  />
+                </div>
+
+                <div className="flex-1 overflow-auto p-5">
+                  <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-secondary/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                        <tr>
+                          <th className="py-3 px-4">Date</th>
+                          <th className="py-3 px-4">Ref ID</th>
+                          <th className="py-3 px-4">Vch Type</th>
+                          <th className="py-3 px-4">Contra Particulars</th>
+                          <th className="py-3 px-4">Narration</th>
+                          <th className="py-3 px-4 text-right">Debit (₹)</th>
+                          <th className="py-3 px-4 text-right">Credit (₹)</th>
+                          <th className="py-3 px-4 text-right">Running Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {filteredLedgerLines.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                              No posted ledger entries for this account in the selected date window.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredLedgerLines.map((line) => (
+                            <tr key={line.line_id} className="hover:bg-secondary/20">
+                              <td className="py-2.5 px-4 font-mono text-muted-foreground whitespace-nowrap">
+                                {line.entry_date}
+                              </td>
+                              <td className="py-2.5 px-4 font-mono font-bold text-primary whitespace-nowrap">
+                                {line.entry_number}
+                              </td>
+                              <td className="py-2.5 px-4 font-mono text-[11px]">{line.voucher_type}</td>
+                              <td className="py-2.5 px-4 font-medium text-foreground">{line.contra_particulars}</td>
+                              <td className="py-2.5 px-4 text-muted-foreground max-w-[220px] truncate">
+                                {line.narration || '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono text-emerald-600 font-semibold">
+                                {line.debit_amount > 0 ? fmtINR(line.debit_amount) : '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono text-rose-500 font-semibold">
+                                {line.credit_amount > 0 ? fmtINR(line.credit_amount) : '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-mono font-bold text-foreground whitespace-nowrap">
+                                {fmtINR(line.balance)}{' '}
+                                <span className="text-[10px] font-sans text-muted-foreground">{line.balance_side}</span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                Select any Ledger Account on the left to inspect its T-Account Running Statement.
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3: TRIAL BALANCE (GROUP / DETAILED + 6-COLUMN CA FORMAT)        */}
+      {/* =================================================================== */}
+      {activeTab === 'trial' && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="px-6 py-3 border-b border-border bg-card/20 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              {trialSixCol && (
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">Period Start</label>
+                  <CalendarDatePicker value={trialStartDate} onChange={setTrialStartDate} variant="form" />
+                </div>
+              )}
+              <div>
+                <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">As Of Date</label>
+                <CalendarDatePicker value={trialAsOfDate} onChange={setTrialAsOfDate} variant="form" />
+              </div>
+
+              <div className="inline-flex bg-secondary/60 p-1 rounded-xl border border-border mt-3 sm:mt-0">
+                <button
+                  type="button"
+                  onClick={() => setTrialViewMode('detailed')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                    trialViewMode === 'detailed' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
+                  }`}
+                >
+                  Detailed Ledger-Wise
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTrialViewMode('grouped')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                    trialViewMode === 'grouped' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
+                  }`}
+                >
+                  Group-Wise Summary
+                </button>
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={trialSixCol}
+                  onChange={(e) => setTrialSixCol(e.target.checked)}
+                />
+                6-Column CA Format (Opening + Period + Closing)
+              </label>
+            </div>
+
+            {tbBalanced ? (
+              <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                BALANCED AUDIT SEAL
+              </Badge>
+            ) : (
+              <Badge className="bg-rose-500/10 text-rose-500 border border-rose-500/20 gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                DIFF: {fmtINR(Math.abs(tbDebits - tbCredits))}
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-auto p-6">
+            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-xs">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-secondary/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                  <tr>
+                    {trialViewMode === 'detailed' && <th className="py-3 px-4">Code</th>}
+                    <th className="py-3 px-4">{trialViewMode === 'detailed' ? 'Ledger Account' : 'Schedule III Group'}</th>
+                    <th className="py-3 px-4">Category</th>
+                    {trialSixCol && (
+                      <>
+                        <th className="py-3 px-4 text-right">Op. Dr (₹)</th>
+                        <th className="py-3 px-4 text-right">Op. Cr (₹)</th>
+                        <th className="py-3 px-4 text-right">Period Dr (₹)</th>
+                        <th className="py-3 px-4 text-right">Period Cr (₹)</th>
+                      </>
+                    )}
+                    <th className="py-3 px-4 text-right">Closing Debit (₹)</th>
+                    <th className="py-3 px-4 text-right">Closing Credit (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {trialViewMode === 'detailed'
+                    ? (trialBalance?.items || []).map((item: TrialBalanceItem) => (
+                        <tr
+                          key={item.account_id}
+                          onClick={() => handleDrillToAccount(item.account_id)}
+                          className="hover:bg-primary/5 cursor-pointer"
+                        >
+                          <td className="py-2.5 px-4 font-mono text-muted-foreground">{item.account_code}</td>
+                          <td className="py-2.5 px-4 font-semibold text-foreground">{item.account_name}</td>
+                          <td className="py-2.5 px-4 text-muted-foreground">{item.account_group || item.account_type}</td>
+                          {trialSixCol && (
+                            <>
+                              <td className="py-2.5 px-4 text-right font-mono">{item.opening_debit > 0 ? fmtINR(item.opening_debit) : '—'}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{item.opening_credit > 0 ? fmtINR(item.opening_credit) : '—'}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{item.period_debit > 0 ? fmtINR(item.period_debit) : '—'}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{item.period_credit > 0 ? fmtINR(item.period_credit) : '—'}</td>
+                            </>
+                          )}
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                            {item.debit_balance > 0 ? fmtINR(item.debit_balance) : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                            {item.credit_balance > 0 ? fmtINR(item.credit_balance) : '—'}
+                          </td>
+                        </tr>
+                      ))
+                    : trialGroupRows.map((g, idx) => (
+                        <tr key={idx} className="hover:bg-secondary/20">
+                          <td className="py-2.5 px-4 font-semibold text-foreground">
+                            {g.group} <span className="text-[10px] text-muted-foreground">({g.count})</span>
+                          </td>
+                          <td className="py-2.5 px-4 text-muted-foreground">{g.account_type}</td>
+                          {trialSixCol && (
+                            <>
+                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_debit)}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_credit)}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_debit)}</td>
+                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_credit)}</td>
+                            </>
+                          )}
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.debit_balance)}</td>
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.credit_balance)}</td>
+                        </tr>
                       ))}
-                    </tbody>
-                    <tfoot className="bg-secondary/40 font-bold border-t border-border">
-                      <tr>
-                        <td className="py-2 px-3 text-right">Totals:</td>
-                        <td className="py-2 px-3 text-right text-emerald-500">₹{totalJournalDebit}</td>
-                        <td className="py-2 px-3 text-right text-rose-500">₹{totalJournalCredit}</td>
-                        <td colSpan={2}></td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                  <tr className="bg-primary/10 font-bold text-sm">
+                    <td colSpan={trialViewMode === 'detailed' ? 3 : 2} className="py-3 px-4">
+                      GRAND TOTAL (TRIAL BALANCE EQUILIBRIUM)
+                    </td>
+                    {trialSixCol && (
+                      <>
+                        <td className="py-3 px-4 text-right font-mono"></td>
+                        <td className="py-3 px-4 text-right font-mono"></td>
+                        <td className="py-3 px-4 text-right font-mono">{fmtINR(trialBalance?.total_period_debits || 0)}</td>
+                        <td className="py-3 px-4 text-right font-mono">{fmtINR(trialBalance?.total_period_credits || 0)}</td>
+                      </>
+                    )}
+                    <td className="py-3 px-4 text-right font-mono">{fmtINR(tbDebits)}</td>
+                    <td className="py-3 px-4 text-right font-mono">{fmtINR(tbCredits)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: PROFIT & LOSS */}
+      {activeTab === 'pnl' && (
+        <ProfitAndLossTab onDrillAccount={handleDrillToAccount} startDate={startDate} endDate={endDate} />
+      )}
+
+      {/* TAB 5: BALANCE SHEET */}
+      {activeTab === 'balance_sheet' && (
+        <BalanceSheetTab onDrillAccount={handleDrillToAccount} startDate={startDate} endDate={endDate} />
+      )}
+
+      {/* TAB 6: BANK RECONCILIATION */}
+      {activeTab === 'brs' && <BankReconciliationTab accounts={accounts} />}
+
+      {/* TAB 7: CA AUDIT TRAIL & TAX SUMMARY */}
+      {activeTab === 'audit' && <AuditAndTaxTab />}
+
+      {/* ADD / EDIT LEDGER ACCOUNT MODAL */}
+      {accountModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <Layers className="w-4 h-4 text-primary" />
+                {editingAcc ? `Edit Ledger Account [${editingAcc.account_code}]` : 'Create Ledger Account'}
+              </h3>
+              <button onClick={() => setAccountModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAccount} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-muted-foreground block mb-1">Account Code *</label>
+                  <input
+                    type="text"
+                    disabled={Boolean(editingAcc)}
+                    value={accForm.account_code}
+                    onChange={(e) => setAccForm({ ...accForm, account_code: e.target.value })}
+                    placeholder="e.g. 5210"
+                    className="w-full px-3 py-2 rounded-lg bg-secondary border border-border font-mono disabled:opacity-50"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-muted-foreground block mb-1">Primary Category *</label>
+                  <select
+                    disabled={Boolean(editingAcc)}
+                    value={accForm.account_type}
+                    onChange={(e) => setAccForm({ ...accForm, account_type: e.target.value as AccountCategory })}
+                    className="w-full px-3 py-2 rounded-lg bg-secondary border border-border disabled:opacity-50"
+                  >
+                    <option value="ASSET">ASSET</option>
+                    <option value="LIABILITY">LIABILITY</option>
+                    <option value="EQUITY">EQUITY / CAPITAL</option>
+                    <option value="INCOME">INCOME</option>
+                    <option value="EXPENSE">EXPENSE</option>
+                  </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-muted-foreground font-semibold mb-1">Overall Notes</label>
+                <label className="font-semibold text-muted-foreground block mb-1">Ledger Account Name *</label>
                 <input
                   type="text"
-                  value={journalForm.notes}
-                  onChange={(e) => setJournalForm({ ...journalForm, notes: e.target.value })}
-                  placeholder="e.g. Month-end depreciation adjustment"
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  value={accForm.account_name}
+                  onChange={(e) => setAccForm({ ...accForm, account_name: e.target.value })}
+                  placeholder="e.g. Office Broadband & Fiber Charges"
+                  className="w-full px-3 py-2 rounded-lg bg-secondary border border-border"
+                  required
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-border mt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsJournalModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
-                >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-muted-foreground block mb-1">Account Group</label>
+                  <input
+                    type="text"
+                    value={accForm.account_group || ''}
+                    onChange={(e) => setAccForm({ ...accForm, account_group: e.target.value })}
+                    placeholder="e.g. Indirect Expenses"
+                    className="w-full px-3 py-2 rounded-lg bg-secondary border border-border"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-muted-foreground block mb-1">Schedule III Head</label>
+                  <input
+                    type="text"
+                    value={accForm.schedule_iii_head || ''}
+                    onChange={(e) => setAccForm({ ...accForm, schedule_iii_head: e.target.value })}
+                    placeholder="e.g. Other Expenses"
+                    className="w-full px-3 py-2 rounded-lg bg-secondary border border-border"
+                  />
+                </div>
+              </div>
+
+              {!editingAcc && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-muted-foreground block mb-1">Opening Balance (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={accForm.opening_balance || ''}
+                      onChange={(e) => setAccForm({ ...accForm, opening_balance: parseFloat(e.target.value) || 0 })}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 rounded-lg bg-secondary border border-border font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-muted-foreground block mb-1">Dr / Cr Balance Side</label>
+                    <select
+                      value={accForm.opening_balance_type || 'DEBIT'}
+                      onChange={(e) => setAccForm({ ...accForm, opening_balance_type: e.target.value as 'DEBIT' | 'CREDIT' })}
+                      className="w-full px-3 py-2 rounded-lg bg-secondary border border-border"
+                    >
+                      <option value="DEBIT">DEBIT (Dr)</option>
+                      <option value="CREDIT">CREDIT (Cr)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-border flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setAccountModalOpen(false)}>
                   Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!isJournalBalanced}
-                  className={`px-5 py-2 rounded-lg font-bold ${
-                    isJournalBalanced
-                      ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                      : 'bg-muted text-muted-foreground cursor-not-allowed'
-                  }`}
-                >
-                  Post Journal Voucher
-                </button>
+                </Button>
+                <Button type="submit" size="sm" disabled={loading}>
+                  {editingAcc ? 'Update Account' : 'Create Ledger Account'}
+                </Button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODAL 2: ADD ACCOUNT TO CHART */}
-      {isAccountModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 shadow-2xl">
-            <h3 className="text-lg font-bold">Add Ledger Account</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Create a new double-entry account in the Chart</p>
+      {/* MULTI-LINE 8-VOUCHER ACCOUNTING MODAL */}
+      <AccountingVoucherModal
+        isOpen={voucherModalOpen}
+        onClose={() => {
+          setVoucherModalOpen(false);
+          setEditingVoucher(null);
+          setDuplicateVoucher(null);
+        }}
+        initialKind={voucherModalKind}
+        editingVoucher={editingVoucher}
+        duplicateFrom={duplicateVoucher}
+      />
 
-            <form onSubmit={handleSaveAccount} className="space-y-3.5 mt-4 text-xs">
-              <div>
-                <label className="block text-muted-foreground font-semibold mb-1">Account Code *</label>
-                <input
-                  type="text"
-                  required
-                  value={accountForm.account_code}
-                  onChange={(e) => setAccountForm({ ...accountForm, account_code: e.target.value })}
-                  placeholder="e.g. 5030"
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-muted-foreground font-semibold mb-1">Account Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={accountForm.account_name}
-                  onChange={(e) => setAccountForm({ ...accountForm, account_name: e.target.value })}
-                  placeholder="e.g. Software & Subscriptions"
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
-                />
-              </div>
-
-              <div>
-                <label className="block text-muted-foreground font-semibold mb-1">Account Category *</label>
-                <select
-                  value={accountForm.account_type}
-                  onChange={(e) => setAccountForm({ ...accountForm, account_type: e.target.value as any })}
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
-                >
-                  <option value="ASSET">Asset (1000s)</option>
-                  <option value="LIABILITY">Liability (2000s)</option>
-                  <option value="EQUITY">Equity (3000s)</option>
-                  <option value="INCOME">Income / Revenue (4000s)</option>
-                  <option value="EXPENSE">Expense / Cost (5000s)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-muted-foreground font-semibold mb-1">Opening Balance (₹)</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={accountForm.opening_balance || ''}
-                  onChange={(e) => setAccountForm({ ...accountForm, opening_balance: parseFloat(e.target.value) || 0 })}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-border mt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsAccountModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
-                >
-                  Create Account
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
+      {/* UNIVERSAL PRINT & PDF ENGINE MODAL */}
       <UniversalPrintPreviewModal
         target={printTarget}
         isOpen={Boolean(printTarget)}

@@ -164,11 +164,22 @@ contextBridge.exposeInMainWorld('api', {
   // Ledger & Accounting APIs
   listChartOfAccounts: () => ipcRenderer.invoke('ledger:list-accounts'),
   createAccount: (data: any) => ipcRenderer.invoke('ledger:create-account', data),
+  updateAccount: (id: number, updates: any) => ipcRenderer.invoke('ledger:update-account', id, updates),
   createManualJournalEntry: (data: any) => ipcRenderer.invoke('ledger:create-journal', data),
-  getTrialBalance: (asOfDate?: string) => ipcRenderer.invoke('ledger:get-trial-balance', asOfDate),
+  getJournalEntry: (entryId: number) => ipcRenderer.invoke('ledger:get-journal', entryId),
+  updateJournalEntry: (entryId: number, data: any) => ipcRenderer.invoke('ledger:update-journal', entryId, data),
+  deleteJournalEntry: (entryId: number) => ipcRenderer.invoke('ledger:delete-journal', entryId),
+  getTrialBalance: (asOfDate?: string, startDate?: string) =>
+    ipcRenderer.invoke('ledger:get-trial-balance', asOfDate, startDate),
   getDayBook: (dateRange?: any) => ipcRenderer.invoke('ledger:get-day-book', dateRange),
   getAccountLedger: (accountId: number, dateRange?: any) =>
     ipcRenderer.invoke('ledger:get-account-ledger', accountId, dateRange),
+  getFinancialStatements: (startDate?: string, endDate?: string) =>
+    ipcRenderer.invoke('ledger:get-financial-statements', startDate, endDate),
+  getBankReconciliation: (accountId: number, asOfDate?: string) =>
+    ipcRenderer.invoke('ledger:get-bank-reconciliation', accountId, asOfDate),
+  reconcileBankLines: (updates: any[]) => ipcRenderer.invoke('ledger:reconcile-bank-lines', updates),
+  listAccountingAuditLogs: (filter?: any) => ipcRenderer.invoke('ledger:list-audit-logs', filter),
 
   // Reports & Analytics APIs
   getProfitAndLoss: (filter?: any) => ipcRenderer.invoke('reports:getProfitAndLoss', filter),

@@ -1,58 +1,92 @@
 import { create } from 'zustand';
 import {
+  AccountingAuditLogItem,
+  AccountLedgerLine,
+  AccountingVoucherKind,
+  BankReconciliationResult,
   ChartOfAccount,
   CreateAccountInput,
-  JournalEntry,
   CreateJournalEntryInput,
-  TrialBalanceResult,
   DayBookItem,
+  FinancialStatementsResult,
+  JournalEntry,
+  TrialBalanceResult,
 } from '../types/ledger';
 
 interface LedgerState {
   accounts: ChartOfAccount[];
   trialBalance: TrialBalanceResult | null;
   dayBook: DayBookItem[];
+  financialStatements: FinancialStatementsResult | null;
+  bankReconciliation: BankReconciliationResult | null;
+  auditLogs: AccountingAuditLogItem[];
   currentLedger: {
     account: ChartOfAccount;
     openingBalance: number;
-    lines: any[];
+    lines: AccountLedgerLine[];
     closingBalance: number;
   } | null;
   loading: boolean;
   error: string | null;
 
-  // Modals
+  // Modals & Voucher drawer state
   isJournalModalOpen: boolean;
+  voucherModalKind: AccountingVoucherKind;
+  editingVoucher: JournalEntry | null;
   isCreateAccountOpen: boolean;
+  editingAccount: ChartOfAccount | null;
   selectedAccountId: number | null;
 
   // Actions
-  setIsJournalModalOpen: (open: boolean) => void;
-  setIsCreateAccountOpen: (open: boolean) => void;
+  setIsJournalModalOpen: (open: boolean, kind?: AccountingVoucherKind, editEntry?: JournalEntry | null) => void;
+  setIsCreateAccountOpen: (open: boolean, editAcc?: ChartOfAccount | null) => void;
   setSelectedAccountId: (id: number | null) => void;
 
   loadAccounts: () => Promise<void>;
-  loadTrialBalance: (asOfDate?: string) => Promise<void>;
+  loadTrialBalance: (asOfDate?: string, startDate?: string) => Promise<void>;
   loadDayBook: (dateRange?: any) => Promise<void>;
   loadAccountLedger: (accountId: number, dateRange?: any) => Promise<void>;
+  loadFinancialStatements: (startDate?: string, endDate?: string) => Promise<void>;
+  loadBankReconciliation: (accountId: number, asOfDate?: string) => Promise<void>;
+  reconcileBankLines: (updates: Array<{ line_id: number; reconciled_date: string | null; bank_ref_no?: string }>) => Promise<boolean>;
+  loadAuditLogs: (filter?: { search?: string; action?: string; startDate?: string; endDate?: string }) => Promise<void>;
+
   createAccount: (data: CreateAccountInput) => Promise<boolean>;
-  createJournalEntry: (data: CreateJournalEntryInput) => Promise<boolean>;
+  updateAccount: (id: number, updates: Partial<CreateAccountInput>) => Promise<boolean>;
+  createJournalEntry: (data: CreateJournalEntryInput) => Promise<JournalEntry | null>;
+  updateJournalEntry: (entryId: number, data: CreateJournalEntryInput) => Promise<JournalEntry | null>;
+  deleteJournalEntry: (entryId: number) => Promise<boolean>;
+  getJournalEntry: (entryId: number) => Promise<JournalEntry | null>;
 }
 
 export const useLedgerStore = create<LedgerState>((set, get) => ({
   accounts: [],
   trialBalance: null,
   dayBook: [],
+  financialStatements: null,
+  bankReconciliation: null,
+  auditLogs: [],
   currentLedger: null,
   loading: false,
   error: null,
 
   isJournalModalOpen: false,
+  voucherModalKind: 'JV',
+  editingVoucher: null,
   isCreateAccountOpen: false,
+  editingAccount: null,
   selectedAccountId: null,
 
-  setIsJournalModalOpen: (open) => set({ isJournalModalOpen: open }),
-  setIsCreateAccountOpen: (open) => set({ isCreateAccountOpen: open }),
+  setIsJournalModalOpen: (open, kind = 'JV', editEntry = null) =>
+    set({
+      isJournalModalOpen: open,
+      voucherModalKind: editEntry?.voucher_type || kind,
+      editingVoucher: editEntry,
+    }),
+
+  setIsCreateAccountOpen: (open, editAcc = null) =>
+    set({ isCreateAccountOpen: open, editingAccount: editAcc }),
+
   setSelectedAccountId: (id) => set({ selectedAccountId: id }),
 
   loadAccounts: async () => {
@@ -62,21 +96,21 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
       if (res.success && res.accounts) {
         set({ accounts: res.accounts, loading: false });
       } else {
-        set({ error: res.error, loading: false });
+        set({ error: res.error || 'Failed to load accounts', loading: false });
       }
     } catch (err: any) {
       set({ error: err.message, loading: false });
     }
   },
 
-  loadTrialBalance: async (asOfDate?: string) => {
+  loadTrialBalance: async (asOfDate?: string, startDate?: string) => {
     set({ loading: true, error: null });
     try {
-      const res = await window.api.getTrialBalance(asOfDate);
+      const res = await window.api.getTrialBalance(asOfDate, startDate);
       if (res.success && res.trialBalance) {
         set({ trialBalance: res.trialBalance, loading: false });
       } else {
-        set({ error: res.error, loading: false });
+        set({ error: res.error || 'Failed to load trial balance', loading: false });
       }
     } catch (err: any) {
       set({ error: err.message, loading: false });
@@ -90,7 +124,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
       if (res.success && res.items) {
         set({ dayBook: res.items, loading: false });
       } else {
-        set({ error: res.error, loading: false });
+        set({ error: res.error || 'Failed to load Day Book', loading: false });
       }
     } catch (err: any) {
       set({ error: err.message, loading: false });
@@ -104,7 +138,61 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
       if (res.success && res.ledger) {
         set({ currentLedger: res.ledger, selectedAccountId: accountId, loading: false });
       } else {
-        set({ error: res.error, loading: false });
+        set({ error: res.error || 'Failed to load ledger', loading: false });
+      }
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+    }
+  },
+
+  loadFinancialStatements: async (startDate?: string, endDate?: string) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.getFinancialStatements(startDate, endDate);
+      if (res.success && res.statements) {
+        set({ financialStatements: res.statements, loading: false });
+      } else {
+        set({ error: res.error || 'Failed to compute statements', loading: false });
+      }
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+    }
+  },
+
+  loadBankReconciliation: async (accountId: number, asOfDate?: string) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.getBankReconciliation(accountId, asOfDate);
+      if (res.success && res.reconciliation) {
+        set({ bankReconciliation: res.reconciliation, loading: false });
+      } else {
+        set({ error: res.error || 'Failed to load BRS', loading: false });
+      }
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+    }
+  },
+
+  reconcileBankLines: async (updates) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.reconcileBankLines(updates);
+      set({ loading: false });
+      return Boolean(res.success);
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  loadAuditLogs: async (filter) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.listAccountingAuditLogs(filter);
+      if (res.success && res.logs) {
+        set({ auditLogs: res.logs, loading: false });
+      } else {
+        set({ error: res.error || 'Failed to load audit trail', loading: false });
       }
     } catch (err: any) {
       set({ error: err.message, loading: false });
@@ -116,11 +204,28 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.createAccount(data);
       if (res.success) {
-        await get().loadAccounts();
-        set({ isCreateAccountOpen: false, loading: false });
+        await Promise.all([get().loadAccounts(), get().loadTrialBalance()]);
+        set({ isCreateAccountOpen: false, editingAccount: null, loading: false });
         return true;
       }
-      set({ error: res.error, loading: false });
+      set({ error: res.error || 'Failed to create account', loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  updateAccount: async (id: number, updates: Partial<CreateAccountInput>) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.updateAccount(id, updates);
+      if (res.success) {
+        await get().loadAccounts();
+        set({ isCreateAccountOpen: false, editingAccount: null, loading: false });
+        return true;
+      }
+      set({ error: res.error || 'Failed to update account', loading: false });
       return false;
     } catch (err: any) {
       set({ error: err.message, loading: false });
@@ -132,17 +237,77 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await window.api.createManualJournalEntry(data);
+      if (res.success && res.entry) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadDayBook(),
+          get().loadTrialBalance(),
+          get().loadFinancialStatements(),
+          get().loadAuditLogs(),
+        ]);
+        set({ isJournalModalOpen: false, editingVoucher: null, loading: false });
+        return res.entry;
+      }
+      set({ error: res.error || 'Failed to create voucher', loading: false });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return null;
+    }
+  },
+
+  updateJournalEntry: async (entryId: number, data: CreateJournalEntryInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.updateJournalEntry(entryId, data);
+      if (res.success && res.entry) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadDayBook(),
+          get().loadTrialBalance(),
+          get().loadFinancialStatements(),
+          get().loadAuditLogs(),
+        ]);
+        set({ isJournalModalOpen: false, editingVoucher: null, loading: false });
+        return res.entry;
+      }
+      set({ error: res.error || 'Failed to update voucher', loading: false });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return null;
+    }
+  },
+
+  deleteJournalEntry: async (entryId: number) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.deleteJournalEntry(entryId);
       if (res.success) {
-        await get().loadAccounts();
-        await get().loadDayBook();
-        set({ isJournalModalOpen: false, loading: false });
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadDayBook(),
+          get().loadTrialBalance(),
+          get().loadFinancialStatements(),
+          get().loadAuditLogs(),
+        ]);
+        set({ loading: false });
         return true;
       }
-      set({ error: res.error, loading: false });
+      set({ error: res.error || 'Failed to delete voucher', loading: false });
       return false;
     } catch (err: any) {
       set({ error: err.message, loading: false });
       return false;
+    }
+  },
+
+  getJournalEntry: async (entryId: number) => {
+    try {
+      const res = await window.api.getJournalEntry(entryId);
+      return res.success && res.entry ? res.entry : null;
+    } catch {
+      return null;
     }
   },
 }));
