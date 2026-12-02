@@ -38,6 +38,7 @@ import {
   StoreStockSummary,
   StoreTransfer,
   StoreTransferInput,
+  UpsertBatchInput,
   WarehouseInventoryRow,
 } from './inventory';
 import {
@@ -215,6 +216,8 @@ export interface ElectronAPI {
   listStockMovements: (filter?: StockMovementFilter) => Promise<StockMovement[]>;
   reconcileWarehouseStock: () => Promise<{ success: boolean; reconciledItems?: number; totalDeltaAllocated?: number; error?: string }>;
   listBatches: (filter?: BatchFilter) => Promise<ItemBatch[]>;
+  upsertBatch: (data: UpsertBatchInput) => Promise<{ success: boolean; batch?: ItemBatch; error?: string }>;
+  deleteBatch: (batchId: number) => Promise<{ success: boolean; error?: string }>;
   listSerials: (filter?: SerialFilter) => Promise<SerialDetail[]>;
   lookupSerial: (serialNumber: string) => Promise<SerialDetail | null>;
 

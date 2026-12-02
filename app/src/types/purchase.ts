@@ -89,7 +89,10 @@ export interface PurchaseLineItem {
   unit_name?: string;
   lineitem_unit_id: number;
   conversion_rate: number;
+  lineitem_store_id?: number;
+  store_name?: string;
   batch_number?: string;
+  mfg_date?: string;
   expiry_date?: string;
   mrp?: number;
   serial_numbers?: string[];

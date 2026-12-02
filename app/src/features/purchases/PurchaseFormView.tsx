@@ -21,6 +21,8 @@ import {
   Mail,
   Smartphone,
   Copy,
+  Boxes,
+  Warehouse,
 } from 'lucide-react';
 import { usePurchaseStore } from '../../store/purchase.store';
 import { usePartyStore } from '../../store/party.store';
@@ -99,7 +101,7 @@ interface DraftPurchaseInvoice {
   attachments?: FormAttachment[];
 }
 
-const createDefaultLine = (): CreateLineItemInput => ({
+const createDefaultLine = (defaultStoreId = 1): CreateLineItemInput => ({
   item_name: '',
   quantity: 1,
   lineitem_free_quantity: 0,
@@ -114,7 +116,11 @@ const createDefaultLine = (): CreateLineItemInput => ({
   hsn_sac_code: '',
   unit_name: 'NONE',
   lineitem_unit_id: 1,
+  lineitem_store_id: defaultStoreId,
   batch_number: '',
+  mfg_date: '',
+  expiry_date: '',
+  mrp: 0,
   serial_numbers: [],
 });
 
@@ -138,10 +144,15 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
 
   const { parties, loadParties, openCreateModal: openPartyModal, lastCreatedParty } = usePartyStore();
   const { items, loadItems, openCreateModal: openItemModal, lastCreatedItem } = useItemStore();
-  const { stores, loadStores } = useInventoryStore();
+  const { stores, loadStores, loadBatches } = useInventoryStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { activeCompany } = useCompanyStore();
   const { setCurrentRoute } = useUIStore();
+
+  const defaultStoreId = useMemo(
+    () => stores.find((s) => s.is_default === 1)?.store_id || stores[0]?.store_id || 1,
+    [stores]
+  );
 
   const docType = initialDocType || editorDocType || TXN_TYPE_PURCHASE_BILL;
 
@@ -175,7 +186,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       supplierInvoiceNumber: '', // Starts completely blank as per requirement
       supplierInvoiceDate: new Date().toISOString().split('T')[0],
       placeOfSupply: activeCompany?.state || '29-Karnataka',
-      storeId: 1,
+      storeId: defaultStoreId,
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
       paymentTerms: 'Due On Receipt',
@@ -184,7 +195,12 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       reverseCharge: 0,
       updatePurchasePrice: true,
       priceIncludesTax: false,
-      lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
+      lineItems: [
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+      ],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
@@ -213,8 +229,27 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
   const partyDropdownRefs = useRef<(HTMLDivElement | null)[]>([]);
   const partyContainerRef = useRef<HTMLDivElement>(null);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [batchModalRowIdx, setBatchModalRowIdx] = useState<number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
   const [calcInput, setCalcInput] = useState('');
+
+  // Ensure initial draft uses the actual primary default warehouse once stores load
+  const defaultStoreSyncedRef = useRef(false);
+  useEffect(() => {
+    if (!editingTxn && stores.length > 0 && !defaultStoreSyncedRef.current) {
+      defaultStoreSyncedRef.current = true;
+      setDrafts((prev) =>
+        prev.map((d) => ({
+          ...d,
+          storeId: defaultStoreId,
+          lineItems: d.lineItems.map((li) => ({
+            ...li,
+            lineitem_store_id: li.lineitem_store_id && li.lineitem_store_id !== 1 ? li.lineitem_store_id : defaultStoreId,
+          })),
+        }))
+      );
+    }
+  }, [stores, defaultStoreId, editingTxn]);
 
   // Active Draft Reference
   const activeDraft = useMemo(() => {
@@ -271,7 +306,10 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
             unit_name: li.unit_name || 'NONE',
             lineitem_unit_id: li.lineitem_unit_id || 1,
             conversion_rate: li.conversion_rate || 1,
+            lineitem_store_id: li.lineitem_store_id || editingTxn.store_id || defaultStoreId,
             batch_number: li.batch_number || '',
+            mfg_date: li.mfg_date || '',
+            expiry_date: li.expiry_date || '',
             serial_numbers: li.serial_numbers || [],
             mrp: li.mrp || 0,
           }))
@@ -361,7 +399,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       supplierInvoiceNumber: '', // Starts completely blank
       supplierInvoiceDate: new Date().toISOString().split('T')[0],
       placeOfSupply: activeCompany?.state || '29-Karnataka',
-      storeId: 1,
+      storeId: defaultStoreId,
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
       paymentTerms: 'Due On Receipt',
@@ -370,7 +408,12 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       reverseCharge: 0,
       updatePurchasePrice: true,
       priceIncludesTax: false,
-      lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
+      lineItems: [
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+        createDefaultLine(defaultStoreId),
+      ],
       additionalCharges: [],
       billDiscountPercent: 0,
       billDiscountAmount: 0,
@@ -553,11 +596,13 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
         lineitem_tax_id: item.item_tax_id || 1,
         lineitem_tax_type: prev.priceIncludesTax ? 2 : 1,
         unit_name: item.base_unit_name || 'NONE',
+        lineitem_store_id: updated[idx].lineitem_store_id || prev.storeId || defaultStoreId,
+        mrp: item.item_mrp || updated[idx].mrp || 0,
       };
 
       // Auto ensure blank row below if selecting into last row
       if (idx === updated.length - 1) {
-        updated.push(createDefaultLine());
+        updated.push(createDefaultLine(prev.storeId || defaultStoreId));
       }
 
       return { ...prev, lineItems: updated };
@@ -594,7 +639,7 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
       const nextIdx = idx + 1;
       updateActiveDraft((prev) => {
         if (nextIdx >= prev.lineItems.length) {
-          return { ...prev, lineItems: [...prev.lineItems, createDefaultLine()] };
+          return { ...prev, lineItems: [...prev.lineItems, createDefaultLine(prev.storeId || defaultStoreId)] };
         }
         return prev;
       });
@@ -849,7 +894,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
   const handleAddLine = () => {
     updateActiveDraft((prev) => ({
       ...prev,
-      lineItems: [...prev.lineItems, createDefaultLine()],
+      lineItems: [...prev.lineItems, createDefaultLine(prev.storeId || defaultStoreId)],
     }));
   };
 
@@ -897,7 +942,10 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
       additional_charges: activeDraft.additionalCharges,
       txn_notes: activeDraft.notes,
       txn_terms: activeDraft.terms,
-      line_items: validLines,
+      line_items: validLines.map((li) => ({
+        ...li,
+        lineitem_store_id: li.lineitem_store_id || activeDraft.storeId || defaultStoreId,
+      })),
       update_purchase_price: activeDraft.updatePurchasePrice,
     };
 
@@ -907,6 +955,9 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
     setIsSubmitting(false);
 
     if (saved) {
+      loadItems();
+      loadBatches();
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
       if (andPrint) {
         openPrintModal(saved);
       }
@@ -1250,16 +1301,29 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500 text-xs font-semibold shrink-0">Godown / Store</span>
+                <span className="text-slate-500 text-xs font-semibold shrink-0">Default Warehouse</span>
                 <select
                   value={activeDraft.storeId}
-                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, storeId: Number(e.target.value) }))}
+                  onChange={(e) => {
+                    const nextStoreId = Number(e.target.value) || defaultStoreId;
+                    updateActiveDraft((prev) => ({
+                      ...prev,
+                      storeId: nextStoreId,
+                      lineItems: prev.lineItems.map((li) => ({
+                        ...li,
+                        lineitem_store_id:
+                          !li.lineitem_store_id || li.lineitem_store_id === prev.storeId
+                            ? nextStoreId
+                            : li.lineitem_store_id,
+                      })),
+                    }));
+                  }}
                   className="w-40 h-9 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 text-sm text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
                 >
                   {stores.length > 0 ? (
                     stores.map((s) => (
                       <option key={s.store_id} value={s.store_id}>
-                        {s.store_name}
+                        {s.store_name} {s.is_default ? '(Primary)' : ''}
                       </option>
                     ))
                   ) : (
@@ -1293,8 +1357,10 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-700 text-xs">
                 <tr>
                   <th className="py-3 px-2 w-10 text-center border-r border-slate-200 dark:border-slate-700">#</th>
-                  <th className="py-3 px-3 min-w-[220px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
-                  <th className="py-3 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
+                  <th className="py-3 px-3 min-w-[200px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
+                  <th className="py-3 px-2 w-36 border-r border-slate-200 dark:border-slate-700">WAREHOUSE</th>
+                  <th className="py-3 px-2 w-32 text-center border-r border-slate-200 dark:border-slate-700">BATCH / EXP</th>
+                  <th className="py-3 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
                   <th className="py-3 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">FREE QTY</th>
                   <th className="py-3 px-2 w-28 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
                   <th className="py-3 px-2.5 w-40 text-right border-r border-slate-200 dark:border-slate-700">
@@ -1375,6 +1441,46 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
                             onCreateNewItem={(prefillName) => handlePromptCreateNewItem(idx, prefillName)}
                           />
                         )}
+                      </td>
+
+                      {/* WAREHOUSE (Per-Item Godown Dropdown) */}
+                      <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800">
+                        <select
+                          value={li.lineitem_store_id || activeDraft.storeId || defaultStoreId}
+                          onChange={(e) =>
+                            handleUpdateLine(idx, 'lineitem_store_id', Number(e.target.value) || defaultStoreId)
+                          }
+                          title="Warehouse for this item row"
+                          className="w-full bg-transparent px-1 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:bg-blue-50/40 dark:focus:bg-blue-950/30 rounded truncate"
+                        >
+                          {stores.length === 0 ? (
+                            <option value={1}>Main Warehouse</option>
+                          ) : (
+                            stores.map((s) => (
+                              <option key={s.store_id} value={s.store_id}>
+                                {s.store_name}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </td>
+
+                      {/* BATCH / EXPIRY (Optional Quick Trigger) */}
+                      <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setBatchModalRowIdx(idx)}
+                          title="Optional: Add Batch #, Manufacturing Date, Expiry Date, or Serials"
+                          className={`w-full px-1.5 py-1 rounded text-[11px] font-medium transition-colors truncate ${
+                            li.batch_number || li.expiry_date || li.mfg_date || (li.serial_numbers && li.serial_numbers.length > 0)
+                              ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono'
+                              : 'text-slate-400 hover:text-blue-600 hover:bg-blue-50/50 dark:hover:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {li.batch_number || li.expiry_date
+                            ? `${li.batch_number ? `B:${li.batch_number}` : ''}${li.batch_number && li.expiry_date ? ' • ' : ''}${li.expiry_date || ''}`
+                            : '+ Batch / Exp'}
+                        </button>
                       </td>
 
                       {/* QTY */}
@@ -2069,6 +2175,168 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
           onClose();
         }}
       />
+
+      {/* OPTIONAL BATCH, EXPIRY & SERIAL ENTRY MODAL */}
+      {batchModalRowIdx !== null && activeDraft.lineItems[batchModalRowIdx] && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBatchModalRowIdx(null);
+          }}
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
+              <div className="flex items-center gap-2">
+                <Boxes className="w-4 h-4 text-indigo-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Batch, Expiry &amp; Warehouse Details
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate max-w-[280px]">
+                    {activeDraft.lineItems[batchModalRowIdx].item_name || `Row #${batchModalRowIdx + 1}`} (Optional — synced to Batch Tracker)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchModalRowIdx(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-500 mb-1 flex items-center gap-1">
+                  <Warehouse className="w-3.5 h-3.5" /> Receiving Warehouse
+                </label>
+                <select
+                  value={
+                    activeDraft.lineItems[batchModalRowIdx].lineitem_store_id ||
+                    activeDraft.storeId ||
+                    defaultStoreId
+                  }
+                  onChange={(e) =>
+                    handleUpdateLine(
+                      batchModalRowIdx,
+                      'lineitem_store_id',
+                      Number(e.target.value) || defaultStoreId
+                    )
+                  }
+                  className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                >
+                  {stores.map((s) => (
+                    <option key={s.store_id} value={s.store_id}>
+                      {s.store_name} {s.is_default ? '(Primary)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Batch Number</label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if Expiry set"
+                    value={activeDraft.lineItems[batchModalRowIdx].batch_number || ''}
+                    onChange={(e) =>
+                      handleUpdateLine(batchModalRowIdx, 'batch_number', e.target.value)
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">MRP (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="0.00"
+                    value={activeDraft.lineItems[batchModalRowIdx].mrp || ''}
+                    onChange={(e) =>
+                      handleUpdateLine(
+                        batchModalRowIdx,
+                        'mrp',
+                        parseFloat(e.target.value) || 0
+                      )
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Manufacturing Date</label>
+                  <input
+                    type="date"
+                    value={activeDraft.lineItems[batchModalRowIdx].mfg_date || ''}
+                    onChange={(e) =>
+                      handleUpdateLine(batchModalRowIdx, 'mfg_date', e.target.value)
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-500 mb-1">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={activeDraft.lineItems[batchModalRowIdx].expiry_date || ''}
+                    onChange={(e) =>
+                      handleUpdateLine(batchModalRowIdx, 'expiry_date', e.target.value)
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-500 mb-1">
+                  Serial / IMEI Numbers (comma or newline separated)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Optional: SN001, SN002..."
+                  value={(activeDraft.lineItems[batchModalRowIdx].serial_numbers || []).join(', ')}
+                  onChange={(e) => {
+                    const list = e.target.value
+                      .split(/[\n,]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    handleUpdateLine(batchModalRowIdx, 'serial_numbers', list);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleUpdateLine(batchModalRowIdx, 'batch_number', '');
+                    handleUpdateLine(batchModalRowIdx, 'mfg_date', '');
+                    handleUpdateLine(batchModalRowIdx, 'expiry_date', '');
+                    handleUpdateLine(batchModalRowIdx, 'serial_numbers', []);
+                    setBatchModalRowIdx(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchModalRowIdx(null)}
+                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

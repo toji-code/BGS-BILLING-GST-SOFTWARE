@@ -185,6 +185,102 @@ export function applyWarehouseStockDelta(
   return { storeBalanceAfter, globalQtyAfter: totalQty };
 }
 
+export interface UpsertBatchDeltaParams {
+  itemId: number;
+  storeId?: number | null;
+  batchNumber?: string | null;
+  mfgDate?: string | null;
+  expiryDate?: string | null;
+  mrp?: number;
+  purchasePrice?: number;
+  salePrice?: number;
+  quantityDelta: number;
+  fallbackRef?: string;
+}
+
+/**
+ * Shared atomic helper for kb_item_batches across Purchases, Item Opening Stock, Adjustments, and Sales.
+ * Auto-generates a readable batch number if expiryDate or mfgDate is entered without an explicit batchNumber.
+ */
+export function applyBatchStockDelta(
+  conn: SQLiteConnection,
+  params: UpsertBatchDeltaParams
+): string | null {
+  const rawBatch = (params.batchNumber || '').trim();
+  const rawExpiry = (params.expiryDate || '').trim();
+  const rawMfg = (params.mfgDate || '').trim();
+
+  if (!rawBatch && !rawExpiry && !rawMfg) {
+    return null;
+  }
+
+  const targetStoreId = params.storeId && params.storeId > 0 ? params.storeId : getPrimaryStoreId(conn);
+  const batchNum =
+    rawBatch ||
+    (rawExpiry
+      ? `EXP-${rawExpiry.replace(/-/g, '')}`
+      : params.fallbackRef
+      ? `B-${params.fallbackRef}`
+      : `B-${Date.now().toString().slice(-6)}`);
+
+  const delta = Math.round((Number(params.quantityDelta) || 0) * 10000) / 10000;
+
+  const existingBatch = conn
+    .prepare(
+      'SELECT batch_id, available_qty, mfg_date, expiry_date, mrp, purchase_price, sale_price FROM kb_item_batches WHERE item_id = ? AND store_id = ? AND batch_number = ?'
+    )
+    .get(params.itemId, targetStoreId, batchNum) as any;
+
+  if (existingBatch) {
+    const nextQty = Math.max(0, Math.round(((Number(existingBatch.available_qty) || 0) + delta) * 10000) / 10000);
+    conn
+      .prepare(`
+        UPDATE kb_item_batches SET
+          available_qty = ?,
+          mfg_date = COALESCE(NULLIF(?, ''), mfg_date),
+          expiry_date = COALESCE(NULLIF(?, ''), expiry_date),
+          mrp = CASE WHEN ? > 0 THEN ? ELSE mrp END,
+          purchase_price = CASE WHEN ? > 0 THEN ? ELSE purchase_price END,
+          sale_price = CASE WHEN ? > 0 THEN ? ELSE sale_price END,
+          is_active = 1
+        WHERE batch_id = ?
+      `)
+      .run(
+        nextQty,
+        rawMfg,
+        rawExpiry,
+        params.mrp || 0,
+        params.mrp || 0,
+        params.purchasePrice || 0,
+        params.purchasePrice || 0,
+        params.salePrice || 0,
+        params.salePrice || 0,
+        existingBatch.batch_id
+      );
+  } else if (delta > 0 || rawExpiry || rawMfg || rawBatch) {
+    const initialQty = Math.max(0, delta);
+    conn
+      .prepare(`
+        INSERT INTO kb_item_batches (
+          item_id, store_id, batch_number, mfg_date, expiry_date, mrp, purchase_price, sale_price, available_qty, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `)
+      .run(
+        params.itemId,
+        targetStoreId,
+        batchNum,
+        rawMfg || null,
+        rawExpiry || null,
+        params.mrp || 0,
+        params.purchasePrice || 0,
+        params.salePrice || 0,
+        initialQty
+      );
+  }
+
+  return batchNum;
+}
+
 /**
  * Reconciles every physical item so SUM(store_stock.quantity) === kb_items.item_stock_quantity.
  * Any unallocated delta (for legacy items created before Phase 19) is credited to the Primary Store.

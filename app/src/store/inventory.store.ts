@@ -11,6 +11,7 @@ import {
   StoreStockSummary,
   StoreTransfer,
   StoreTransferInput,
+  UpsertBatchInput,
   WarehouseInventoryRow,
 } from '../types/inventory';
 
@@ -50,6 +51,8 @@ interface InventoryState {
   updateStoreRackBin: (storeId: number, itemId: number, rackBin: string, minStock?: number) => Promise<boolean>;
   reconcileStock: () => Promise<{ reconciledItems: number; totalDeltaAllocated: number } | null>;
   transferStock: (data: StoreTransferInput) => Promise<StoreTransfer | null>;
+  upsertBatch: (data: UpsertBatchInput) => Promise<ItemBatch | null>;
+  deleteBatch: (batchId: number) => Promise<boolean>;
   lookupSerial: (serialNumber: string) => Promise<SerialDetail | null>;
   setSelectedStore: (store: Store | null) => void;
   setActiveTab: (tab: 'warehouses' | 'transfers' | 'batches' | 'serials') => void;
@@ -245,6 +248,31 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     } catch (err: any) {
       console.error('[InventoryStore] lookupSerial error:', err);
       return null;
+    }
+  },
+
+  upsertBatch: async (data: UpsertBatchInput) => {
+    try {
+      const res = await window.api.upsertBatch(data);
+      if (!res.success || !res.batch) throw new Error(res.error || 'Failed to save batch');
+      await get().loadBatches();
+      return res.batch;
+    } catch (err: any) {
+      console.error('[InventoryStore] upsertBatch error:', err);
+      set({ error: err.message || 'Failed to save batch' });
+      return null;
+    }
+  },
+
+  deleteBatch: async (batchId: number) => {
+    try {
+      const res = await window.api.deleteBatch(batchId);
+      if (!res.success) return false;
+      await get().loadBatches();
+      return true;
+    } catch (err: any) {
+      console.error('[InventoryStore] deleteBatch error:', err);
+      return false;
     }
   },
 

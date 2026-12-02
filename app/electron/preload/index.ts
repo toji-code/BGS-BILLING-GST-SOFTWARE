@@ -101,6 +101,8 @@ contextBridge.exposeInMainWorld('api', {
   listStockMovements: (filter?: any) => ipcRenderer.invoke('inventory:listStockMovements', filter),
   reconcileWarehouseStock: () => ipcRenderer.invoke('inventory:reconcileStock'),
   listBatches: (filter?: any) => ipcRenderer.invoke('inventory:listBatches', filter),
+  upsertBatch: (data: any) => ipcRenderer.invoke('inventory:upsertBatch', data),
+  deleteBatch: (batchId: number) => ipcRenderer.invoke('inventory:deleteBatch', batchId),
   listSerials: (filter?: any) => ipcRenderer.invoke('inventory:listSerials', filter),
   lookupSerial: (serialNumber: string) => ipcRenderer.invoke('inventory:lookupSerial', serialNumber),
 

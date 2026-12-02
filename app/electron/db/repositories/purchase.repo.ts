@@ -17,7 +17,7 @@ import {
 } from '../../../src/types/purchase';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { SERIAL_STATUS_IN_STOCK, SERIAL_STATUS_RETURNED } from '../../../src/types/inventory';
-import { applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 
 export class PurchaseRepository {
   private db?: SQLiteConnection;
@@ -204,7 +204,8 @@ export class PurchaseRepository {
           lineitem_taxable_amount, lineitem_cgst_amount, lineitem_sgst_amount,
           lineitem_igst_amount, lineitem_cess_percent, lineitem_cess_amount,
           lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
-          lineitem_batch_number, lineitem_serial_number
+          lineitem_batch_number, lineitem_expiry_date, lineitem_manufacturing_date,
+          lineitem_mrp, lineitem_serial_number, lineitem_store_id
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
@@ -212,14 +213,26 @@ export class PurchaseRepository {
           ?, ?, ?,
           ?, ?, ?,
           ?, ?,
-          ?, ?
+          ?, ?, ?,
+          ?, ?, ?
         )
       `);
 
+      const headerStoreId = input.store_id && input.store_id > 0 ? input.store_id : getPrimaryStoreId(conn);
       for (let i = 0; i < input.line_items.length; i++) {
         const itemInput = input.line_items[i];
         const lineCalc = calc.lines[i];
         const serialsJson = JSON.stringify(itemInput.serial_numbers || []);
+        const rawBatch = (itemInput.batch_number || '').trim();
+        const rawExp = (itemInput.expiry_date || '').trim();
+        const rawMfg = (itemInput.mfg_date || '').trim();
+        const resolvedBatch =
+          rawBatch ||
+          (rawExp ? `EXP-${rawExp.replace(/-/g, '')}` : rawMfg ? `B-${refNumber}-${i + 1}` : '');
+        const lineStoreId =
+          itemInput.lineitem_store_id && itemInput.lineitem_store_id > 0
+            ? itemInput.lineitem_store_id
+            : headerStoreId;
 
         insertLineStmt.run(
           txnId,
@@ -243,8 +256,12 @@ export class PurchaseRepository {
           lineCalc.cessAmount,
           itemInput.hsn_sac_code || '',
           itemInput.conversion_rate || 1.0,
-          itemInput.batch_number || '',
-          serialsJson
+          resolvedBatch,
+          rawExp || null,
+          rawMfg || null,
+          itemInput.mrp || 0,
+          serialsJson,
+          lineStoreId
         );
       }
 
@@ -272,12 +289,13 @@ export class PurchaseRepository {
 
     // RULE 2: Purchase Bill (2) -> Increases stock via store_stock + kb_items + kb_stock_movements
     if (txnType === TXN_TYPE_PURCHASE_BILL) {
-      for (const item of input.line_items) {
+      for (let i = 0; i < input.line_items.length; i++) {
+        const item = input.line_items[i];
         if (!item.item_id) continue;
 
         const totalInwardQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
-        const lineStoreId = (item as any).lineitem_store_id && (item as any).lineitem_store_id > 0
-          ? (item as any).lineitem_store_id
+        const lineStoreId = item.lineitem_store_id && item.lineitem_store_id > 0
+          ? item.lineitem_store_id
           : storeId;
 
         applyWarehouseStockDelta(conn, {
@@ -292,40 +310,18 @@ export class PurchaseRepository {
             input.update_purchase_price && item.priceperunit > 0 ? item.priceperunit : undefined,
         });
 
-        // E. Batch Tracking
-        if (item.batch_number && item.batch_number.trim()) {
-          const batchNum = item.batch_number.trim();
-          const existingBatch = conn
-            .prepare(
-              'SELECT batch_id, available_qty FROM kb_item_batches WHERE item_id = ? AND store_id = ? AND batch_number = ?'
-            )
-            .get(item.item_id, lineStoreId, batchNum) as any;
-
-          if (existingBatch) {
-            conn
-              .prepare(
-                'UPDATE kb_item_batches SET available_qty = available_qty + ?, purchase_price = ? WHERE batch_id = ?'
-              )
-              .run(item.quantity, item.priceperunit, existingBatch.batch_id);
-          } else {
-            conn
-              .prepare(`
-                INSERT INTO kb_item_batches (
-                  item_id, store_id, batch_number, mfg_date, expiry_date, mrp, purchase_price, available_qty, is_active
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
-              `)
-              .run(
-                item.item_id,
-                lineStoreId,
-                batchNum,
-                item.mfg_date || null,
-                item.expiry_date || null,
-                item.mrp || item.priceperunit,
-                item.priceperunit,
-                item.quantity
-              );
-          }
-        }
+        // E. Batch & Expiry Tracking (auto-links even if only expiry/mfg date is supplied)
+        applyBatchStockDelta(conn, {
+          itemId: item.item_id,
+          storeId: lineStoreId,
+          batchNumber: item.batch_number,
+          mfgDate: item.mfg_date,
+          expiryDate: item.expiry_date,
+          mrp: item.mrp || item.priceperunit,
+          purchasePrice: item.priceperunit,
+          quantityDelta: totalInwardQty,
+          fallbackRef: `${refNumber || txnId}-${i + 1}`,
+        });
 
         // F. Serial / IMEI Tracking
         if (item.serial_numbers && item.serial_numbers.length > 0) {
@@ -356,8 +352,8 @@ export class PurchaseRepository {
         if (!item.item_id) continue;
 
         const totalOutQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
-        const lineStoreId = (item as any).lineitem_store_id && (item as any).lineitem_store_id > 0
-          ? (item as any).lineitem_store_id
+        const lineStoreId = item.lineitem_store_id && item.lineitem_store_id > 0
+          ? item.lineitem_store_id
           : storeId;
 
         applyWarehouseStockDelta(conn, {
@@ -376,7 +372,7 @@ export class PurchaseRepository {
             .prepare(
               'UPDATE kb_item_batches SET available_qty = MAX(0, available_qty - ?) WHERE item_id = ? AND store_id = ? AND batch_number = ?'
             )
-            .run(item.quantity, item.item_id, lineStoreId, item.batch_number.trim());
+            .run(totalOutQty, item.item_id, lineStoreId, item.batch_number.trim());
         }
 
         // Serials marked RETURNED
@@ -454,7 +450,9 @@ export class PurchaseRepository {
         cess_per_unit: li.cess_per_unit,
         hsn_sac_code: li.hsn_sac_code || '',
         conversion_rate: li.conversion_rate || 1.0,
+        lineitem_store_id: li.lineitem_store_id || source.store_id || 1,
         batch_number: li.batch_number,
+        mfg_date: li.mfg_date,
         expiry_date: li.expiry_date,
         mrp: li.mrp,
         serial_numbers: li.serial_numbers || [],
@@ -474,10 +472,11 @@ export class PurchaseRepository {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
         const totalInwardQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+        const lineStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : storeId;
 
         applyWarehouseStockDelta(conn, {
           itemId: li.item_id,
-          storeId,
+          storeId: lineStoreId,
           quantityDelta: -totalInwardQty,
           movementType: 'ADJUSTMENT',
           referenceTxnId: txn.txn_id,
@@ -490,7 +489,7 @@ export class PurchaseRepository {
             .prepare(
               'UPDATE kb_item_batches SET available_qty = MAX(0, available_qty - ?) WHERE item_id = ? AND store_id = ? AND batch_number = ?'
             )
-            .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
+            .run(totalInwardQty, li.item_id, lineStoreId, li.batch_number.trim());
         }
 
         if (li.serial_numbers && li.serial_numbers.length > 0) {
@@ -511,10 +510,11 @@ export class PurchaseRepository {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
         const totalOutQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+        const lineStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : storeId;
 
         applyWarehouseStockDelta(conn, {
           itemId: li.item_id,
-          storeId,
+          storeId: lineStoreId,
           quantityDelta: totalOutQty,
           movementType: 'ADJUSTMENT',
           referenceTxnId: txn.txn_id,
@@ -527,7 +527,7 @@ export class PurchaseRepository {
             .prepare(
               'UPDATE kb_item_batches SET available_qty = available_qty + ? WHERE item_id = ? AND store_id = ? AND batch_number = ?'
             )
-            .run(li.quantity, li.item_id, storeId, li.batch_number.trim());
+            .run(totalOutQty, li.item_id, lineStoreId, li.batch_number.trim());
         }
       }
 
@@ -653,7 +653,8 @@ export class PurchaseRepository {
           lineitem_taxable_amount, lineitem_cgst_amount, lineitem_sgst_amount,
           lineitem_igst_amount, lineitem_cess_percent, lineitem_cess_amount,
           lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
-          lineitem_batch_number, lineitem_serial_number
+          lineitem_batch_number, lineitem_expiry_date, lineitem_manufacturing_date,
+          lineitem_mrp, lineitem_serial_number, lineitem_store_id
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
@@ -661,14 +662,27 @@ export class PurchaseRepository {
           ?, ?, ?,
           ?, ?, ?,
           ?, ?,
-          ?, ?
+          ?, ?, ?,
+          ?, ?, ?
         )
       `);
 
+      const headerStoreId = input.store_id && input.store_id > 0 ? input.store_id : getPrimaryStoreId(conn);
       for (let i = 0; i < input.line_items.length; i++) {
         const itemInput = input.line_items[i];
         const lineCalc = calc.lines[i];
         const serialsJson = JSON.stringify(itemInput.serial_numbers || []);
+        const rawBatch = (itemInput.batch_number || '').trim();
+        const rawExp = (itemInput.expiry_date || '').trim();
+        const rawMfg = (itemInput.mfg_date || '').trim();
+        const resolvedBatch =
+          rawBatch ||
+          (rawExp ? `EXP-${rawExp.replace(/-/g, '')}` : rawMfg ? `B-${refNumber}-${i + 1}` : '');
+        const lineStoreId =
+          itemInput.lineitem_store_id && itemInput.lineitem_store_id > 0
+            ? itemInput.lineitem_store_id
+            : headerStoreId;
+
         insertLineStmt.run(
           txnId,
           itemInput.item_id || null,
@@ -691,12 +705,16 @@ export class PurchaseRepository {
           lineCalc.cessAmount,
           itemInput.hsn_sac_code || '',
           itemInput.conversion_rate || 1.0,
-          itemInput.batch_number || '',
-          serialsJson
+          resolvedBatch,
+          rawExp || null,
+          rawMfg || null,
+          itemInput.mrp || 0,
+          serialsJson,
+          lineStoreId
         );
       }
 
-      this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId);
+      this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId, refNumber);
 
       return this.getPurchaseTransactionById(txnId)!;
     });
@@ -748,14 +766,18 @@ export class PurchaseRepository {
         SELECT 
           l.*,
           i.item_code,
-          u.unit_name
+          u.unit_name,
+          tc.tax_rate AS master_tax_rate,
+          s_line.store_name AS line_store_name
         FROM kb_lineitems l
         LEFT JOIN kb_items i ON l.item_id = i.item_id
         LEFT JOIN kb_item_units u ON l.lineitem_unit_id = u.unit_id
+        LEFT JOIN kb_tax_code tc ON l.lineitem_tax_id = tc.tax_code_id
+        LEFT JOIN stores s_line ON COALESCE(l.lineitem_store_id, ?) = s_line.store_id
         WHERE l.lineitem_txn_id = ?
         ORDER BY l.lineitem_id ASC
       `)
-      .all(txnId) as any[];
+      .all(row.store_id || 1, txnId) as any[];
 
     let additionalCharges: any[] = [];
     try {
@@ -772,6 +794,13 @@ export class PurchaseRepository {
         }
       } catch {}
 
+      const calcTaxRate =
+        lr.master_tax_rate !== null && lr.master_tax_rate !== undefined
+          ? Number(lr.master_tax_rate)
+          : lr.lineitem_tax_amount && lr.lineitem_taxable_amount
+          ? Math.round((lr.lineitem_tax_amount / lr.lineitem_taxable_amount) * 10000) / 100
+          : 0;
+
       return {
         lineitem_id: lr.lineitem_id,
         lineitem_txn_id: lr.lineitem_txn_id,
@@ -783,7 +812,7 @@ export class PurchaseRepository {
         priceperunit: lr.priceperunit,
         discount_percent: lr.lineitem_discount_percent || 0,
         discount_amount: lr.lineitem_discount_amount || 0,
-        tax_rate: lr.lineitem_tax_amount && lr.lineitem_taxable_amount ? Math.round((lr.lineitem_tax_amount / lr.lineitem_taxable_amount) * 100) : 0,
+        tax_rate: calcTaxRate,
         lineitem_tax_id: lr.lineitem_tax_id,
         lineitem_tax_type: lr.lineitem_tax_type,
         cess_percent: lr.lineitem_cess_percent,
@@ -792,7 +821,12 @@ export class PurchaseRepository {
         unit_name: lr.unit_name,
         lineitem_unit_id: lr.lineitem_unit_id,
         conversion_rate: lr.lineitem_unit_conversion_rate,
-        batch_number: lr.lineitem_batch_number,
+        lineitem_store_id: lr.lineitem_store_id || row.store_id || 1,
+        store_name: lr.line_store_name || row.store_name || 'Main Warehouse / Store',
+        batch_number: lr.lineitem_batch_number || '',
+        mfg_date: lr.lineitem_manufacturing_date || '',
+        expiry_date: lr.lineitem_expiry_date || '',
+        mrp: lr.lineitem_mrp || 0,
         serial_numbers: serials,
         total_amount: lr.total_amount,
         lineitem_tax_amount: lr.lineitem_tax_amount,

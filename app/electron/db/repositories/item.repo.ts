@@ -11,8 +11,10 @@ import {
   UnitConversion,
 } from '../../../src/types/item';
 import {
+  applyBatchStockDelta,
   applyWarehouseStockDelta,
   getPrimaryStoreId,
+  recomputeItemGlobalStockFromWarehouses,
 } from './stock-sync';
 
 export class ItemRepository {
@@ -100,17 +102,17 @@ export class ItemRepository {
              t.tax_rate,
              m.conversion_rate,
              COALESCE(
-               NULLIF(i.item_location, ''),
                (
                  SELECT s.store_name
                  FROM store_stock ss
                  JOIN stores s ON ss.store_id = s.store_id
-                 WHERE ss.item_id = i.item_id
-                 ORDER BY ss.quantity DESC, s.is_default DESC
+                 WHERE ss.item_id = i.item_id AND s.is_active = 1
+                 ORDER BY ss.quantity DESC, s.is_default DESC, s.store_id ASC
                  LIMIT 1
                ),
-               (SELECT s.store_name FROM stores s WHERE s.is_default = 1 LIMIT 1),
-               'Main Warehouse'
+               NULLIF(i.item_location, ''),
+               (SELECT s.store_name FROM stores s WHERE s.is_active = 1 ORDER BY s.is_default DESC, s.store_id ASC LIMIT 1),
+               'Main Warehouse / Store'
              ) AS godown_name,
              (
                SELECT COALESCE(NULLIF(n.full_name, ''), NULLIF(tx.txn_description, ''))
@@ -172,17 +174,17 @@ export class ItemRepository {
              t.tax_rate,
              m.conversion_rate,
              COALESCE(
-               NULLIF(i.item_location, ''),
                (
                  SELECT s.store_name
                  FROM store_stock ss
                  JOIN stores s ON ss.store_id = s.store_id
-                 WHERE ss.item_id = i.item_id
-                 ORDER BY ss.quantity DESC, s.is_default DESC
+                 WHERE ss.item_id = i.item_id AND s.is_active = 1
+                 ORDER BY ss.quantity DESC, s.is_default DESC, s.store_id ASC
                  LIMIT 1
                ),
-               (SELECT s.store_name FROM stores s WHERE s.is_default = 1 LIMIT 1),
-               'Main Warehouse'
+               NULLIF(i.item_location, ''),
+               (SELECT s.store_name FROM stores s WHERE s.is_active = 1 ORDER BY s.is_default DESC, s.store_id ASC LIMIT 1),
+               'Main Warehouse / Store'
              ) AS godown_name,
              (
                SELECT COALESCE(NULLIF(n.full_name, ''), NULLIF(tx.txn_description, ''))
@@ -211,15 +213,13 @@ export class ItemRepository {
   public createItem(data: ItemInput): Item {
     const conn = this.getConn();
 
-    let stockQty = data.item_stock_quantity || 0.0;
-    let stockValue = data.item_stock_value || 0.0;
+    const openingSplits = Array.isArray(data.opening_batches)
+      ? data.opening_batches.filter((b) => b && b.store_id > 0)
+      : [];
 
-    if (data.opening_stock_quantity && data.opening_stock_quantity > 0) {
-      stockQty = data.opening_stock_quantity;
-      const rate = data.opening_stock_price && data.opening_stock_price > 0
-        ? data.opening_stock_price
-        : (data.item_purchase_unit_price || data.item_sale_unit_price || 0.0);
-      stockValue = stockQty * rate;
+    let stockQty = data.opening_stock_quantity || data.item_stock_quantity || 0.0;
+    if (openingSplits.length > 0) {
+      stockQty = openingSplits.reduce((sum, s) => sum + (Number(s.quantity) || 0), 0);
     }
 
     const isPhysical = (data.item_type ?? 1) === 1;
@@ -232,6 +232,12 @@ export class ItemRepository {
       const targetStoreId = data.opening_store_id && data.opening_store_id > 0
         ? data.opening_store_id
         : getPrimaryStoreId(conn);
+
+      const primaryStoreRow = conn
+        .prepare('SELECT store_name FROM stores WHERE store_id = ?')
+        .get(targetStoreId) as { store_name?: string } | undefined;
+
+      const resolvedLocation = (data.primary_rack_bin || data.item_location || '').trim() || primaryStoreRow?.store_name || '';
 
       const res = conn.prepare(`
         INSERT INTO kb_items (
@@ -258,28 +264,74 @@ export class ItemRepository {
         data.item_wholesale_price || 0.0,
         data.item_min_wholesale_qty || 0.0,
         data.item_min_stock_quantity || 0.0,
-        data.opening_stock_quantity || 0.0,
-        data.opening_stock_price || 0.0,
-        data.item_location || ''
+        stockQty,
+        data.opening_stock_price || effectivePurchasePrice || 0.0,
+        resolvedLocation
       );
 
       const itemId = res.lastInsertRowid;
 
-      // Single-Source-of-Truth: route initial/opening stock through store_stock
+      // Single-Source-of-Truth: route initial/opening stock & batches through store_stock + kb_item_batches
       if (isPhysical) {
-        applyWarehouseStockDelta(conn, {
-          itemId,
-          storeId: targetStoreId,
-          quantityDelta: stockQty,
-          movementType: 'OPENING_STOCK',
-          referenceNumber: `ITEM-${itemId}`,
-          notes: stockQty > 0 ? 'Opening stock initialized on item creation' : 'Item registered in primary godown',
-          rackBinLocation: data.item_location || '',
-          overridePurchaseUnitPrice:
-            data.opening_stock_price && data.opening_stock_price > 0
-              ? data.opening_stock_price
-              : undefined,
-        });
+        if (openingSplits.length > 0) {
+          for (let i = 0; i < openingSplits.length; i++) {
+            const split = openingSplits[i];
+            const qty = Number(split.quantity) || 0;
+            applyWarehouseStockDelta(conn, {
+              itemId,
+              storeId: split.store_id,
+              quantityDelta: qty,
+              movementType: 'OPENING_STOCK',
+              referenceNumber: `ITEM-${itemId}`,
+              notes: qty > 0 ? 'Opening warehouse stock allocation on creation' : 'Warehouse linked on creation',
+              rackBinLocation: split.rack_bin_location || data.primary_rack_bin || '',
+              overridePurchaseUnitPrice:
+                data.opening_stock_price && data.opening_stock_price > 0
+                  ? data.opening_stock_price
+                  : undefined,
+            });
+            applyBatchStockDelta(conn, {
+              itemId,
+              storeId: split.store_id,
+              batchNumber: split.batch_number,
+              mfgDate: split.mfg_date,
+              expiryDate: split.expiry_date,
+              mrp: split.mrp || data.item_mrp || 0,
+              purchasePrice: data.opening_stock_price || effectivePurchasePrice || 0,
+              salePrice: data.item_sale_unit_price || 0,
+              quantityDelta: qty,
+              fallbackRef: `OPEN-${itemId}-${i + 1}`,
+            });
+          }
+        } else {
+          applyWarehouseStockDelta(conn, {
+            itemId,
+            storeId: targetStoreId,
+            quantityDelta: stockQty,
+            movementType: 'OPENING_STOCK',
+            referenceNumber: `ITEM-${itemId}`,
+            notes: stockQty > 0 ? 'Opening stock initialized on item creation' : 'Item registered in selected warehouse',
+            rackBinLocation: data.primary_rack_bin ?? data.item_location ?? '',
+            overridePurchaseUnitPrice:
+              data.opening_stock_price && data.opening_stock_price > 0
+                ? data.opening_stock_price
+                : undefined,
+          });
+          if (stockQty > 0 || data.opening_batch_number || data.opening_expiry_date || data.opening_mfg_date) {
+            applyBatchStockDelta(conn, {
+              itemId,
+              storeId: targetStoreId,
+              batchNumber: data.opening_batch_number,
+              mfgDate: data.opening_mfg_date,
+              expiryDate: data.opening_expiry_date,
+              mrp: data.item_mrp || 0,
+              purchasePrice: data.opening_stock_price || effectivePurchasePrice || 0,
+              salePrice: data.item_sale_unit_price || 0,
+              quantityDelta: stockQty,
+              fallbackRef: `OPEN-${itemId}`,
+            });
+          }
+        }
       }
 
       // Handle unit conversion mapping if secondary unit is present
@@ -298,6 +350,13 @@ export class ItemRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      const targetStoreId = data.opening_store_id && data.opening_store_id > 0 ? data.opening_store_id : null;
+      const storeRow = targetStoreId
+        ? (conn.prepare('SELECT store_name FROM stores WHERE store_id = ?').get(targetStoreId) as { store_name?: string } | undefined)
+        : undefined;
+
+      const resolvedLocation = (data.item_location || '').trim() || storeRow?.store_name || '';
+
       conn.prepare(`
         UPDATE kb_items SET
           item_name = ?,
@@ -334,9 +393,36 @@ export class ItemRepository {
         data.item_wholesale_price || 0.0,
         data.item_min_wholesale_qty || 0.0,
         data.item_min_stock_quantity || 0.0,
-        data.item_location || '',
+        resolvedLocation,
         id
       );
+
+      // Link / update selected warehouse allocation & rack/bin without losing existing stock
+      if ((data.item_type ?? 1) === 1 && targetStoreId) {
+        const existingStoreStock = conn
+          .prepare('SELECT id, rack_bin_location FROM store_stock WHERE store_id = ? AND item_id = ?')
+          .get(targetStoreId, id) as { id?: number; rack_bin_location?: string } | undefined;
+
+        const nextRack =
+          data.primary_rack_bin !== undefined
+            ? data.primary_rack_bin
+            : existingStoreStock?.rack_bin_location || '';
+
+        if (existingStoreStock?.id) {
+          conn
+            .prepare('UPDATE store_stock SET rack_bin_location = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(nextRack, existingStoreStock.id);
+        } else {
+          conn
+            .prepare('INSERT INTO store_stock (store_id, item_id, quantity, rack_bin_location, updated_at) VALUES (?, ?, 0, ?, CURRENT_TIMESTAMP)')
+            .run(targetStoreId, id, nextRack);
+        }
+      }
+
+      // Always keep kb_items.item_stock_quantity & item_stock_value synced with store_stock & updated purchase price
+      if ((data.item_type ?? 1) === 1) {
+        recomputeItemGlobalStockFromWarehouses(conn, id);
+      }
 
       // Upsert unit conversion mapping
       if (data.secondary_unit_id && data.conversion_rate && data.conversion_rate > 0) {
@@ -404,6 +490,21 @@ export class ItemRepository {
         referenceNumber: `ADJ-${adjRes.lastInsertRowid}`,
         notes: data.adjustment_reason || `Manual ${data.adjustment_type} adjustment`,
       });
+
+      if (data.batch_number || data.expiry_date || data.mfg_date) {
+        applyBatchStockDelta(conn, {
+          itemId: data.item_id,
+          storeId: targetStoreId,
+          batchNumber: data.batch_number,
+          mfgDate: data.mfg_date,
+          expiryDate: data.expiry_date,
+          mrp: currentItem.item_mrp || 0,
+          purchasePrice: rate,
+          salePrice: currentItem.item_sale_unit_price || 0,
+          quantityDelta: qtyDelta,
+          fallbackRef: `ADJ-${adjRes.lastInsertRowid}`,
+        });
+      }
 
       const updatedItem = this.getItemById(data.item_id)!;
       const adjustmentRecord = conn.prepare('SELECT * FROM kb_item_adjustments WHERE adjustment_id = ?').get(adjRes.lastInsertRowid) as StockAdjustment;
@@ -497,10 +598,14 @@ export class ItemRepository {
         li.item_id,
         li.item_name,
         li.quantity,
+        COALESCE(li.lineitem_free_quantity, 0) AS lineitem_free_quantity,
         li.priceperunit,
         li.total_amount,
         li.lineitem_tax_amount,
         li.lineitem_discount_amount,
+        COALESCE(li.lineitem_batch_number, '') AS batch_number,
+        COALESCE(li.lineitem_expiry_date, '') AS expiry_date,
+        COALESCE(s.store_name, 'Main Warehouse / Store') AS store_name,
         t.txn_id,
         t.txn_type,
         t.txn_ref_number_char,
@@ -513,7 +618,11 @@ export class ItemRepository {
       FROM kb_lineitems li
       JOIN kb_transactions t ON li.lineitem_txn_id = t.txn_id
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-      WHERE (li.item_id = ? OR (li.item_name = ? AND ? != ''))
+      LEFT JOIN stores s ON COALESCE(li.lineitem_store_id, t.store_id, 1) = s.store_id
+      WHERE (
+          li.item_id = ?
+          OR (li.item_id IS NULL AND LOWER(TRIM(li.item_name)) = LOWER(TRIM(?)) AND ? != '')
+        )
         AND t.txn_status != 4
       ORDER BY t.txn_date DESC, t.txn_id DESC
     `).all(itemId, safeName, safeName);

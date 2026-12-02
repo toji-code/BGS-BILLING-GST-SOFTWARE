@@ -57,6 +57,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [quantity, setQuantity] = useState<string>('1');
   const [unitPrice, setUnitPrice] = useState<string>('0');
+  const [batchNumber, setBatchNumber] = useState<string>('');
+  const [expiryDate, setExpiryDate] = useState<string>('');
   const [reason, setReason] = useState<string>(PRESET_REASONS[0]);
   const [customReason, setCustomReason] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -72,6 +74,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
     if (item) {
       setUnitPrice(item.item_purchase_unit_price ? String(item.item_purchase_unit_price) : '0');
       setQuantity('1');
+      setBatchNumber('');
+      setExpiryDate('');
       setFormError(null);
       const defStore = item.warehouse_breakdown?.[0]?.store_id || stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1;
       setSelectedStoreId(defStore);
@@ -85,7 +89,7 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const totalValuationImpact = numQty * numPrice;
   const currentStock = item.item_stock_quantity || 0;
   const storeStockEntry = item.warehouse_breakdown?.find((b) => b.store_id === selectedStoreId);
-  const storeCurrentQty = storeStockEntry?.quantity ?? (selectedStoreId === 1 ? currentStock : 0);
+  const storeCurrentQty = storeStockEntry?.quantity ?? 0;
   const newProjectedStock =
     adjustmentType === 'add' ? currentStock + numQty : currentStock - numQty;
   const newStoreProjected =
@@ -114,6 +118,8 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
       adjustment_reason: finalReason,
       reason: finalReason,
       notes: notes.trim() || undefined,
+      batch_number: batchNumber.trim() || undefined,
+      expiry_date: expiryDate.trim() || undefined,
     };
 
     const success = await adjustStock(payload);
@@ -373,6 +379,34 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
               />
             </div>
           )}
+
+          {/* Optional Batch & Expiry Tracking */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                Batch No. (Optional)
+              </label>
+              <input
+                type="text"
+                value={batchNumber}
+                onChange={(e) => setBatchNumber(e.target.value)}
+                placeholder="e.g. B-2026-01"
+                className="w-full bg-secondary/30 border border-border rounded-xl px-3 py-2 text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-muted-foreground mb-1">
+                Expiry Date (Optional)
+              </label>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="w-full bg-secondary/30 border border-border rounded-xl px-3 py-2 text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
 
           {/* Notes */}
           <div>

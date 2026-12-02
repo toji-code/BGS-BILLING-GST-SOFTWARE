@@ -193,7 +193,7 @@ export const PartyRatesModal: React.FC<PartyRatesModalProps> = ({ isOpen, onClos
                     <tr key={r.item_id} className="hover:bg-muted/50">
                       <td className="py-2 px-3 font-medium">{r.item_name}</td>
                       <td className="py-2 px-3 text-right font-mono text-muted-foreground">
-                        ₹{Number(r.sales_price).toFixed(2)}
+                        ₹{Number(r.item_sale_unit_price ?? r.sales_price ?? 0).toFixed(2)}
                       </td>
                       <td className="py-2 px-3 text-right font-mono font-bold text-primary">
                         ₹{Number(r.custom_rate).toFixed(2)}

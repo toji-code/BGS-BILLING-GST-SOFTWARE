@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { InventoryRepository } from '../db/repositories/inventory.repo';
-import { BatchFilter, SerialFilter, StockMovementFilter, StoreInput, StoreTransferInput } from '../../src/types/inventory';
+import { BatchFilter, SerialFilter, StockMovementFilter, StoreInput, StoreTransferInput, UpsertBatchInput } from '../../src/types/inventory';
 
 export function registerInventoryIPC(): void {
   const invRepo = new InventoryRepository();
@@ -121,6 +121,26 @@ export function registerInventoryIPC(): void {
     } catch (err: any) {
       console.error('[IPC] inventory:listBatches error:', err);
       throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:upsertBatch', async (_event, input: UpsertBatchInput) => {
+    try {
+      const batch = invRepo.upsertItemBatch(input);
+      return { success: true, batch };
+    } catch (err: any) {
+      console.error('[IPC] inventory:upsertBatch error:', err);
+      return { success: false, error: err.message || 'Failed to save batch' };
+    }
+  });
+
+  ipcMain.handle('inventory:deleteBatch', async (_event, batchId: number) => {
+    try {
+      const success = invRepo.deleteItemBatch(batchId);
+      return { success };
+    } catch (err: any) {
+      console.error('[IPC] inventory:deleteBatch error:', err);
+      return { success: false, error: err.message || 'Failed to delete batch' };
     }
   });
 

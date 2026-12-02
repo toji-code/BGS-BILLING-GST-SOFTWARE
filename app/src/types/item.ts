@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+export const OpeningBatchSplitSchema = z.object({
+  store_id: z.number().min(1),
+  quantity: z.number().min(0).default(0),
+  rack_bin_location: z.string().optional().default(''),
+  batch_number: z.string().optional().default(''),
+  mfg_date: z.string().optional().default(''),
+  expiry_date: z.string().optional().default(''),
+  mrp: z.number().optional(),
+});
+
+export type OpeningBatchSplit = z.infer<typeof OpeningBatchSplitSchema>;
+
 export const ItemSchema = z.object({
   item_id: z.number().optional(),
   id: z.number().optional(),
@@ -23,8 +35,13 @@ export const ItemSchema = z.object({
   item_stock_value: z.number().default(0.0),
   opening_stock_quantity: z.number().default(0.0),
   opening_stock_price: z.number().default(0.0),
-  item_location: z.string().optional(), // Rack/Shelf/Bin
-  opening_store_id: z.number().optional(), // Target Godown for initial opening stock
+  item_location: z.string().optional(), // Rack/Shelf/Bin or Primary Warehouse summary
+  opening_store_id: z.number().optional(), // Target Godown for initial/primary warehouse assignment
+  primary_rack_bin: z.string().optional(), // Rack/Bin inside primary/selected warehouse
+  opening_batch_number: z.string().optional(),
+  opening_mfg_date: z.string().optional(),
+  opening_expiry_date: z.string().optional(),
+  opening_batches: z.array(OpeningBatchSplitSchema).optional(),
   item_is_active: z.number().default(1),
   item_date_created: z.string().optional(),
   item_date_modified: z.string().optional(),
@@ -94,6 +111,9 @@ export const StockAdjustmentSchema = z.object({
   reason: z.string().optional(),
   adjustment_date: z.string().optional(),
   notes: z.string().optional(),
+  batch_number: z.string().optional(),
+  mfg_date: z.string().optional(),
+  expiry_date: z.string().optional(),
   created_at: z.string().optional(),
 });
 

@@ -21,7 +21,7 @@ import {
   TXN_TYPE_SALE_RETURN,
 } from '../../../src/types/transaction';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
-import { applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 
 export class SalesRepository {
   private db?: SQLiteConnection;
@@ -182,14 +182,14 @@ export class SalesRepository {
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
           lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
-          lineitem_store_id
+          lineitem_store_id, lineitem_batch_number, lineitem_expiry_date, lineitem_mrp
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?
+          ?, ?, ?, ?
         )
       `);
 
@@ -220,7 +220,10 @@ export class SalesRepository {
           itemInput.cess_per_unit || 0,
           itemInput.hsn_sac_code || '',
           itemInput.conversion_rate || 1.0,
-          itemInput.lineitem_store_id || headerStoreId
+          itemInput.lineitem_store_id || headerStoreId,
+          itemInput.batch_number || '',
+          itemInput.expiry_date || null,
+          itemInput.mrp || 0
         );
       }
 
@@ -286,6 +289,14 @@ export class SalesRepository {
               referenceNumber: refNumber,
               notes: txnType === TXN_TYPE_POS_SALE ? `POS Bill ${refNumber || txnId}` : `Sale Invoice ${refNumber || txnId}`,
             });
+            if (li.batch_number && li.batch_number.trim()) {
+              applyBatchStockDelta(conn, {
+                itemId: li.item_id,
+                storeId: targetStoreId,
+                batchNumber: li.batch_number,
+                quantityDelta: -totalQty,
+              });
+            }
           }
         }
       }
@@ -489,14 +500,14 @@ export class SalesRepository {
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
           lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
-          lineitem_store_id
+          lineitem_store_id, lineitem_batch_number, lineitem_expiry_date, lineitem_mrp
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?
+          ?, ?, ?, ?
         )
       `);
 
@@ -526,7 +537,10 @@ export class SalesRepository {
           itemInput.cess_per_unit || 0,
           itemInput.hsn_sac_code || '',
           itemInput.conversion_rate || 1.0,
-          itemInput.lineitem_store_id || headerStoreId
+          itemInput.lineitem_store_id || headerStoreId,
+          itemInput.batch_number || '',
+          itemInput.expiry_date || null,
+          itemInput.mrp || 0
         );
       }
 
@@ -734,6 +748,9 @@ export class SalesRepository {
         hsn_sac_code: l.lineitem_hsn_sac_code || '',
         item_code: l.item_code || '',
         conversion_rate: l.lineitem_unit_conversion_rate || 1.0,
+        lineitem_store_id: l.lineitem_store_id || row.store_id || 1,
+        batch_number: l.lineitem_batch_number || '',
+        expiry_date: l.lineitem_expiry_date || '',
         mrp: l.lineitem_mrp || 0,
         serial_numbers: [],
       })),

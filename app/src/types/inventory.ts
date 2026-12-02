@@ -169,6 +169,22 @@ export interface BatchFilter {
   search?: string;
 }
 
+export const UpsertBatchSchema = z.object({
+  batch_id: z.number().optional(),
+  item_id: z.number().min(1, 'Item is required'),
+  store_id: z.number().min(1, 'Warehouse is required'),
+  batch_number: z.string().min(1, 'Batch number is required'),
+  mfg_date: z.string().nullable().optional(),
+  expiry_date: z.string().nullable().optional(),
+  mrp: z.number().optional().default(0),
+  purchase_price: z.number().optional().default(0),
+  sale_price: z.number().optional().default(0),
+  available_qty: z.number().min(0).default(0),
+  sync_store_stock: z.boolean().optional().default(false),
+});
+
+export type UpsertBatchInput = z.input<typeof UpsertBatchSchema>;
+
 // ====================================================================
 // Serial & IMEI Tracking
 // ====================================================================

@@ -24,6 +24,7 @@ export const BulkUpdateItemsModal: React.FC<BulkUpdateItemsModalProps> = ({
 }) => {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | undefined>(undefined);
+  const [selectedTaxId, setSelectedTaxId] = useState<number | undefined>(undefined);
   const [selectedTaxRate, setSelectedTaxRate] = useState<number | undefined>(undefined);
   const [priceAdjType, setPriceAdjType] = useState<'NONE' | 'PERCENT_INCREASE' | 'PERCENT_DECREASE' | 'FLAT_SET'>('NONE');
   const [priceAdjValue, setPriceAdjValue] = useState<number>(0);
@@ -55,6 +56,7 @@ export const BulkUpdateItemsModal: React.FC<BulkUpdateItemsModalProps> = ({
 
     if (
       selectedCategoryId === undefined &&
+      selectedTaxId === undefined &&
       selectedTaxRate === undefined &&
       priceAdjType === 'NONE'
     ) {
@@ -72,7 +74,9 @@ export const BulkUpdateItemsModal: React.FC<BulkUpdateItemsModalProps> = ({
         payload.category_id = selectedCategoryId;
       }
 
-      if (selectedTaxRate !== undefined) {
+      if (selectedTaxId !== undefined) {
+        payload.tax_code_id = selectedTaxId;
+      } else if (selectedTaxRate !== undefined) {
         payload.tax_rate = selectedTaxRate;
       }
 
@@ -195,18 +199,33 @@ export const BulkUpdateItemsModal: React.FC<BulkUpdateItemsModalProps> = ({
               <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Percent className="w-4 h-4 text-primary" /> Update Tax Slab (GST %)
               </h3>
-              <select
-                value={selectedTaxRate ?? ''}
-                onChange={(e) => setSelectedTaxRate(e.target.value ? Number(e.target.value) : undefined)}
-                className="w-full text-xs px-2.5 py-1.5 border border-border rounded-md bg-background text-foreground"
-              >
-                <option value="">-- Leave Unchanged --</option>
-                <option value="0">0% (Exempt / Nil)</option>
-                <option value="5">5% GST</option>
-                <option value="12">12% GST</option>
-                <option value="18">18% GST</option>
-                <option value="28">28% GST</option>
-              </select>
+              {taxes.length > 0 ? (
+                <select
+                  value={selectedTaxId ?? ''}
+                  onChange={(e) => setSelectedTaxId(e.target.value ? Number(e.target.value) : undefined)}
+                  className="w-full text-xs px-2.5 py-1.5 border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  {taxes.map((t) => (
+                    <option key={t.tax_code_id} value={t.tax_code_id}>
+                      {t.tax_code_name} ({t.tax_rate}%)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={selectedTaxRate ?? ''}
+                  onChange={(e) => setSelectedTaxRate(e.target.value ? Number(e.target.value) : undefined)}
+                  className="w-full text-xs px-2.5 py-1.5 border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="">-- Leave Unchanged --</option>
+                  <option value="0">0% (Exempt / Nil)</option>
+                  <option value="5">5% GST</option>
+                  <option value="12">12% GST</option>
+                  <option value="18">18% GST</option>
+                  <option value="28">28% GST</option>
+                </select>
+              )}
             </div>
 
             <div className="bg-secondary/40 p-3 rounded-lg border border-border space-y-3">

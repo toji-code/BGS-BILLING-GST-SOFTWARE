@@ -17,11 +17,16 @@ import {
   Printer,
   Warehouse,
   ArrowLeftRight,
+  Boxes,
+  History,
+  Clock,
+  ShieldCheck,
 } from 'lucide-react';
 import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { useItemStore } from '../../store/item.store';
 import { useInventoryStore } from '../../store/inventory.store';
+import { useTaxStore } from '../../store/tax.store';
 import { useUIStore } from '../../store/ui.store';
 import { Item } from '../../types/item';
 import { AdjustStockModal } from './AdjustStockModal';
@@ -37,10 +42,14 @@ interface ItemTxnRecord {
   item_id: number;
   item_name: string;
   quantity: number;
+  lineitem_free_quantity?: number;
   priceperunit: number;
   total_amount: number;
   lineitem_tax_amount: number;
   lineitem_discount_amount: number;
+  batch_number?: string;
+  expiry_date?: string;
+  store_name?: string;
   txn_id: number;
   txn_type: number;
   txn_ref_number_char: string;
@@ -51,6 +60,8 @@ interface ItemTxnRecord {
   party_name: string;
   party_phone: string;
 }
+
+type DetailTab = 'transactions' | 'warehouses' | 'batches';
 
 function getTxnLabel(txnType: number): string {
   switch (txnType) {
@@ -78,37 +89,41 @@ function getTxnLabel(txnType: number): string {
 
 export const ItemsView: React.FC = () => {
   const { openEditableTransaction, setCurrentRoute } = useUIStore();
-  const { openTransferModal, loadStores } = useInventoryStore();
+  const { taxCodes, loadTaxCodes } = useTaxStore();
+  const {
+    stores,
+    batches,
+    stockMovements,
+    openTransferModal,
+    loadStores,
+    loadBatches,
+    loadStockMovements,
+    upsertBatch,
+    deleteBatch,
+  } = useInventoryStore();
+
   const [barcodeModalItem, setBarcodeModalItem] = useState<Item | null>(null);
   const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
   const [isBulkUpdateOpen, setIsBulkUpdateOpen] = useState(false);
   const [isPartyRatesOpen, setIsPartyRatesOpen] = useState(false);
+
+  const [storeFilter, setStoreFilter] = useState<number>(0);
+  const [detailTab, setDetailTab] = useState<DetailTab>('transactions');
   const [itemHistory, setItemHistory] = useState<ItemTxnRecord[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | 'SALES' | 'PURCHASES'>('ALL');
   const itemRowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const handleItemSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (items.length === 0) return;
-    const selectedId = selectedItem?.item_id || selectedItem?.id;
-    const currentIdx = items.findIndex((it) => (it.item_id || it.id) === selectedId);
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
-      selectItem(items[nextIdx]);
-      itemRowRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      const prevIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
-      selectItem(items[prevIdx]);
-      itemRowRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const target = currentIdx >= 0 ? items[currentIdx] : items[0];
-      if (target) selectItem(target);
-    }
-  };
+  // Quick Add Batch modal inside Items -> Batches tab
+  const [isQuickBatchOpen, setIsQuickBatchOpen] = useState(false);
+  const [quickBatchForm, setQuickBatchForm] = useState({
+    store_id: 1,
+    batch_number: '',
+    mfg_date: '',
+    expiry_date: '',
+    available_qty: 0,
+    sync_store_stock: true,
+  });
 
   const {
     items,
@@ -138,30 +153,81 @@ export const ItemsView: React.FC = () => {
     loadUnits();
     loadUnitConversions();
     loadStats();
-  }, [loadItems, loadCategories, loadUnits, loadUnitConversions, loadStats]);
+    loadStores();
+    loadTaxCodes();
+  }, [loadItems, loadCategories, loadUnits, loadUnitConversions, loadStats, loadStores, loadTaxCodes]);
+
+  const visibleItems = useMemo(() => {
+    if (!storeFilter || storeFilter <= 0) return items;
+    return items.filter((it) => {
+      if (it.item_type !== 1) return false;
+      const wb = it.warehouse_breakdown?.find((b) => b.store_id === storeFilter);
+      return Boolean(wb && Math.abs(wb.quantity) > 0.0001);
+    });
+  }, [items, storeFilter]);
+
+  const selectedItemId = Number(selectedItem?.item_id || selectedItem?.id || 0);
 
   useEffect(() => {
-    const fetchHistory = () => {
-      const id = selectedItem?.item_id || selectedItem?.id || 0;
-      if (selectedItem && id) {
+    const fetchDetailData = () => {
+      if (selectedItem && selectedItemId) {
         setIsLoadingHistory(true);
-        getItemHistory(id, selectedItem.item_name)
-          .then((data) => setItemHistory(data || []))
-          .finally(() => setIsLoadingHistory(false));
+        Promise.all([
+          getItemHistory(selectedItemId, selectedItem.item_name).then((data) => setItemHistory(data || [])),
+          loadBatches({ item_id: selectedItemId }),
+          loadStockMovements({ item_id: selectedItemId, limit: 150 }),
+        ]).finally(() => setIsLoadingHistory(false));
       } else {
         setItemHistory([]);
       }
     };
 
-    fetchHistory();
+    fetchDetailData();
     const onDataChanged = () => {
       loadItems();
       loadStats();
-      fetchHistory();
+      loadStores();
+      fetchDetailData();
     };
     window.addEventListener('bgs:data-changed', onDataChanged);
     return () => window.removeEventListener('bgs:data-changed', onDataChanged);
-  }, [selectedItem, getItemHistory, loadItems, loadStats]);
+  }, [selectedItem, selectedItemId, getItemHistory, loadItems, loadStats, loadStores, loadBatches, loadStockMovements]);
+
+  const itemBatches = useMemo(() => {
+    if (!selectedItemId) return [];
+    return batches.filter((b) => b.item_id === selectedItemId);
+  }, [batches, selectedItemId]);
+
+  const itemMovements = useMemo(() => {
+    if (!selectedItemId) return [];
+    return stockMovements.filter((m) => m.item_id === selectedItemId);
+  }, [stockMovements, selectedItemId]);
+
+  const expiringOrExpiredCount = useMemo(
+    () => itemBatches.filter((b) => b.expiry_status === 'expired' || b.expiry_status === 'expiring_soon').length,
+    [itemBatches]
+  );
+
+  const handleItemSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (visibleItems.length === 0) return;
+    const currentIdx = visibleItems.findIndex((it) => (it.item_id || it.id) === selectedItemId);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % visibleItems.length;
+      selectItem(visibleItems[nextIdx]);
+      itemRowRefs.current[nextIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prevIdx = currentIdx <= 0 ? visibleItems.length - 1 : currentIdx - 1;
+      selectItem(visibleItems[prevIdx]);
+      itemRowRefs.current[prevIdx]?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = currentIdx >= 0 ? visibleItems[currentIdx] : visibleItems[0];
+      if (target) selectItem(target);
+    }
+  };
 
   const filteredHistory = useMemo(() => {
     if (historyFilter === 'SALES') {
@@ -177,8 +243,8 @@ export const ItemsView: React.FC = () => {
     let soldQty = 0;
     let purchasedQty = 0;
     for (const h of itemHistory) {
-      if (h.txn_type === 1 || h.txn_type === 101) soldQty += h.quantity || 0;
-      else if (h.txn_type === 2) purchasedQty += h.quantity || 0;
+      if (h.txn_type === 1 || h.txn_type === 101) soldQty += (h.quantity || 0) + (h.lineitem_free_quantity || 0);
+      else if (h.txn_type === 2) purchasedQty += (h.quantity || 0) + (h.lineitem_free_quantity || 0);
     }
     return { soldQty, purchasedQty };
   }, [itemHistory]);
@@ -201,20 +267,48 @@ export const ItemsView: React.FC = () => {
     return `${secondaryQty.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${item.secondary_unit_name}`;
   };
 
+  const handleSaveQuickBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedItemId) return;
+    const rawB = quickBatchForm.batch_number.trim();
+    const batchNum =
+      rawB ||
+      (quickBatchForm.expiry_date
+        ? `EXP-${quickBatchForm.expiry_date.replace(/-/g, '')}`
+        : `B-${selectedItemId}-${Date.now().toString().slice(-4)}`);
+
+    const res = await upsertBatch({
+      item_id: selectedItemId,
+      store_id: quickBatchForm.store_id || stores[0]?.store_id || 1,
+      batch_number: batchNum,
+      mfg_date: quickBatchForm.mfg_date || undefined,
+      expiry_date: quickBatchForm.expiry_date || undefined,
+      mrp: selectedItem?.item_mrp || 0,
+      purchase_price: selectedItem?.item_purchase_unit_price || 0,
+      sale_price: selectedItem?.item_sale_unit_price || 0,
+      available_qty: Math.max(0, Number(quickBatchForm.available_qty) || 0),
+      sync_store_stock: quickBatchForm.sync_store_stock,
+    });
+    if (res) {
+      setIsQuickBatchOpen(false);
+      await Promise.all([loadItems(), loadStats(), loadBatches({ item_id: selectedItemId }), loadStockMovements({ item_id: selectedItemId })]);
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+    }
+  };
+
   return (
     <div className="h-full flex flex-col bg-background overflow-hidden">
-      {/* Compact Top Header & Mini KPI Strip (Freeing Vertical Space like Parties Page) */}
+      {/* Top Header & Compact KPI Pills */}
       <div className="px-6 py-2.5 border-b border-border bg-card/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
           <Package className="w-5 h-5 text-primary" />
-          <h1 className="text-lg font-bold text-foreground">Items & Inventory</h1>
+          <h1 className="text-lg font-bold text-foreground">Items &amp; Inventory</h1>
           <Badge variant="outline" className="ml-1 font-mono">
             {stats?.totalItems ?? items.length} Items
           </Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Compact Stock Valuation Pill */}
           <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs">
             <Layers className="w-3.5 h-3.5 text-emerald-500" />
             <div>
@@ -225,7 +319,6 @@ export const ItemsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Compact Low Stock Pill */}
           <button
             type="button"
             onClick={() => setFilter({ low_stock: !filter.low_stock })}
@@ -248,9 +341,14 @@ export const ItemsView: React.FC = () => {
             onClick={() => {
               loadItems();
               loadStats();
+              loadStores();
+              if (selectedItemId) {
+                loadBatches({ item_id: selectedItemId });
+                loadStockMovements({ item_id: selectedItemId });
+              }
             }}
             className="h-8 px-2.5"
-            title="Refresh Items"
+            title="Refresh Items & Warehouses"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </Button>
@@ -265,25 +363,27 @@ export const ItemsView: React.FC = () => {
                   title: 'INVENTORY & STOCK VALUATION REPORT',
                   dateRange: `Generated on ${new Date().toLocaleDateString('en-IN')}`,
                   summaryCards: [
-                    { label: 'Total SKUs', value: `${items.length}` },
+                    { label: 'Total SKUs', value: `${visibleItems.length}` },
                     {
                       label: 'Total Stock Value',
-                      value: `₹${(stats?.totalStockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                      value: `₹${visibleItems.reduce((s, it) => s + Number(it.item_stock_value || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
                     },
                     { label: 'Low Stock Alerts', value: `${stats?.lowStockCount || 0}` },
                   ],
                   columns: [
                     { key: 'name', label: 'Item Name' },
                     { key: 'hsn', label: 'HSN/SAC', isMono: true },
+                    { key: 'warehouse', label: 'Warehouses' },
                     { key: 'mrp', label: 'MRP (₹)', align: 'right', isCurrency: true },
                     { key: 'sale', label: 'Sale Price', align: 'right', isCurrency: true },
                     { key: 'purchase', label: 'Purch. Price', align: 'right', isCurrency: true },
                     { key: 'stock', label: 'Stock Qty', align: 'right', isMono: true },
                     { key: 'value', label: 'Stock Value (₹)', align: 'right', isCurrency: true },
                   ],
-                  rows: items.map((it) => ({
+                  rows: visibleItems.map((it) => ({
                     name: it.item_name,
                     hsn: it.item_hsn_sac_code || '—',
+                    warehouse: it.godown_name || 'Main Warehouse',
                     mrp: Number(it.item_mrp || 0).toFixed(2),
                     sale: Number(it.item_sale_unit_price || 0).toFixed(2),
                     purchase: Number(it.item_purchase_unit_price || 0).toFixed(2),
@@ -292,7 +392,7 @@ export const ItemsView: React.FC = () => {
                   })),
                   totalsRow: {
                     name: 'TOTAL INVENTORY VALUATION',
-                    value: `₹${(stats?.totalStockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                    value: `₹${visibleItems.reduce((s, it) => s + Number(it.item_stock_value || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
                   },
                 },
               })
@@ -331,11 +431,10 @@ export const ItemsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Split-Pane Container (Matching Parties Page Layout) */}
+      {/* Main Split-Pane Container */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Master List: Scrolling Item Catalog */}
+        {/* Left Master List: Item Catalog + Warehouse & Category Filters */}
         <div className="w-80 md:w-96 border-r border-border flex flex-col bg-card/20 shrink-0">
-          {/* Search & Filters */}
           <div className="p-3 border-b border-border space-y-2">
             <div className="relative">
               <Search className="w-4 h-4 absolute left-2.5 top-2 text-muted-foreground" />
@@ -349,84 +448,100 @@ export const ItemsView: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <div className="grid grid-cols-3 gap-1 p-1 bg-secondary rounded-md text-[11px] font-medium text-center flex-1">
-                <button
-                  type="button"
-                  onClick={() => setFilter({ type: 0, low_stock: false })}
-                  className={`py-1 rounded ${
-                    (!filter.type || filter.type === 0) && !filter.low_stock
-                      ? 'bg-card text-foreground font-semibold shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilter({ type: 1, low_stock: false })}
-                  className={`py-1 rounded ${
-                    filter.type === 1 && !filter.low_stock
-                      ? 'bg-card text-foreground font-semibold shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Products
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilter({ type: 2, low_stock: false })}
-                  className={`py-1 rounded ${
-                    filter.type === 2 && !filter.low_stock
-                      ? 'bg-card text-foreground font-semibold shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Services
-                </button>
-              </div>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-secondary rounded-md text-[11px] font-medium text-center">
+              <button
+                type="button"
+                onClick={() => setFilter({ type: 0, low_stock: false })}
+                className={`py-1 rounded ${
+                  (!filter.type || filter.type === 0) && !filter.low_stock
+                    ? 'bg-card text-foreground font-semibold shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter({ type: 1, low_stock: false })}
+                className={`py-1 rounded ${
+                  filter.type === 1 && !filter.low_stock
+                    ? 'bg-card text-foreground font-semibold shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Products
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter({ type: 2, low_stock: false })}
+                className={`py-1 rounded ${
+                  filter.type === 2 && !filter.low_stock
+                    ? 'bg-card text-foreground font-semibold shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Services
+              </button>
+            </div>
 
+            <div className="grid grid-cols-2 gap-1.5">
               <select
                 value={filter.category_id || 0}
                 onChange={(e) => setFilter({ category_id: Number(e.target.value) })}
-                className="w-28 py-1.5 px-2 rounded-md bg-secondary border border-border text-[11px] text-foreground outline-none"
+                className="w-full py-1.5 px-2 rounded-md bg-secondary border border-border text-[11px] text-foreground outline-none"
                 title="Filter by category"
               >
-                <option value={0}>All Cat.</option>
+                <option value={0}>All Categories</option>
                 {categories.map((c) => (
                   <option key={c.category_id} value={c.category_id}>
                     {c.category_name}
                   </option>
                 ))}
               </select>
+
+              <select
+                value={storeFilter}
+                onChange={(e) => setStoreFilter(Number(e.target.value) || 0)}
+                className="w-full py-1.5 px-2 rounded-md bg-secondary border border-border text-[11px] text-foreground outline-none"
+                title="Filter by warehouse"
+              >
+                <option value={0}>All Warehouses</option>
+                {stores.map((s) => (
+                  <option key={s.store_id} value={s.store_id}>
+                    {s.store_name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Left Column Header Labels (including MRP, without Status) */}
           <div className="px-3 py-1.5 bg-secondary/40 border-b border-border/70 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-            <span>Item / MRP</span>
-            <span>Stock Qty</span>
+            <span>Item / Pricing ({visibleItems.length})</span>
+            <span>{storeFilter > 0 ? 'Warehouse Qty' : 'Total Stock'}</span>
           </div>
 
-          {/* Scrolling Items List */}
           <div className="flex-1 overflow-y-auto divide-y divide-border/50">
-            {isLoading && items.length === 0 ? (
+            {isLoading && visibleItems.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">Loading items...</div>
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
               <div className="p-8 text-center space-y-3">
                 <Package className="w-8 h-8 text-muted-foreground/40 mx-auto" />
-                <p className="text-xs text-muted-foreground">No items found</p>
+                <p className="text-xs text-muted-foreground">No items match the selected filter</p>
                 <Button size="sm" variant="outline" onClick={() => openCreateModal()}>
-                  + Add First Item
+                  Add First Item
                 </Button>
               </div>
             ) : (
-              items.map((item, iIdx) => {
+              visibleItems.map((item, iIdx) => {
                 const itemId = item.item_id || item.id || 0;
-                const isSelected = (selectedItem?.item_id || selectedItem?.id) === itemId;
+                const isSelected = selectedItemId === itemId;
+                const displayQty =
+                  storeFilter > 0
+                    ? item.warehouse_breakdown?.find((b) => b.store_id === storeFilter)?.quantity ?? 0
+                    : item.item_stock_quantity;
                 const isLow =
                   item.item_type === 1 &&
-                  item.item_stock_quantity <= (item.item_min_stock_quantity || 0) &&
+                  displayQty <= (item.item_min_stock_quantity || 0) &&
                   (item.item_min_stock_quantity || 0) > 0;
 
                 return (
@@ -455,11 +570,17 @@ export const ItemsView: React.FC = () => {
                           {item.item_type === 1 ? 'Product' : 'Service'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-muted-foreground font-mono truncate flex items-center gap-2">
+                      <div className="text-[11px] text-muted-foreground font-mono truncate flex items-center gap-1.5">
                         <span>MRP: ₹{Number(item.item_mrp || 0).toLocaleString('en-IN')}</span>
                         <span>•</span>
                         <span>Sale: ₹{Number(item.item_sale_unit_price || 0).toLocaleString('en-IN')}</span>
                       </div>
+                      {item.item_type === 1 && item.godown_name && (
+                        <div className="text-[10px] text-muted-foreground/80 truncate mt-0.5 flex items-center gap-1">
+                          <Warehouse className="w-2.5 h-2.5 text-primary/70 shrink-0" />
+                          <span className="truncate">{item.godown_name}</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="text-right shrink-0">
@@ -469,12 +590,12 @@ export const ItemsView: React.FC = () => {
                             className={`text-xs font-mono font-bold block ${
                               isLow
                                 ? 'text-amber-500'
-                                : item.item_stock_quantity > 0
+                                : displayQty > 0
                                   ? 'text-emerald-500'
                                   : 'text-rose-500'
                             }`}
                           >
-                            {item.item_stock_quantity} {item.base_unit_name || 'PCS'}
+                            {displayQty} {item.base_unit_short_name || item.base_unit_name || 'PCS'}
                           </span>
                           {item.item_code && (
                             <span className="text-[10px] font-mono text-muted-foreground/70 block">
@@ -493,12 +614,12 @@ export const ItemsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Details & Item Transaction History Pane */}
+        {/* Right Details, Warehouses, Batches & Transaction Ledger */}
         <div className="flex-1 flex flex-col bg-background overflow-hidden">
           {selectedItem ? (
             <div className="flex-1 flex flex-col overflow-hidden">
-              {/* Top ~1/3 Compact Item Specifications Card */}
-              <div className="px-5 py-3 border-b border-border bg-card/30 shrink-0 max-h-[38%] overflow-y-auto space-y-2.5">
+              {/* Top Specifications & Pricing Summary */}
+              <div className="px-5 py-3.5 border-b border-border bg-card/30 shrink-0 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -517,16 +638,21 @@ export const ItemsView: React.FC = () => {
                           {selectedItem.item_code}
                         </span>
                       )}
+                      {expiringOrExpiredCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 border border-amber-500/30">
+                          <AlertTriangle className="w-3 h-3" /> {expiringOrExpiredCount} Batch Alert
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground mt-1">
                       <span>HSN / SAC: <strong className="font-mono text-foreground">{selectedItem.item_hsn_sac_code || 'N/A'}</strong></span>
                       <span>Tax Slab: <strong className="font-mono text-foreground">{selectedItem.tax_rate ?? 0}% ({selectedItem.item_tax_type === 2 ? 'Inclusive' : 'Exclusive'})</strong></span>
                       <span>Base Unit: <strong className="text-foreground">{selectedItem.base_unit_name || 'PCS'}</strong></span>
-                      {selectedItem.item_location && (
+                      {selectedItem.item_type === 1 && (
                         <span className="flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-primary" />
-                          {selectedItem.item_location}
+                          <strong className="text-foreground">{selectedItem.godown_name || 'Main Warehouse / Store'}</strong>
                         </span>
                       )}
                     </div>
@@ -576,7 +702,7 @@ export const ItemsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Compact 5-Column Pricing & Inventory Specs Row */}
+                {/* 5-Column Balanced Pricing & Stock Valuation Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                   <div className="px-3 py-2 rounded-lg bg-secondary/40 border border-border">
                     <span className="text-[10px] text-muted-foreground block">MRP</span>
@@ -612,7 +738,7 @@ export const ItemsView: React.FC = () => {
                   </div>
 
                   <div className="px-3 py-2 rounded-lg bg-secondary/40 border border-border">
-                    <span className="text-[10px] text-muted-foreground block">Stock Qty & Value</span>
+                    <span className="text-[10px] text-muted-foreground block">Stock Qty &amp; Value</span>
                     {selectedItem.item_type === 1 ? (
                       <>
                         <span
@@ -620,13 +746,10 @@ export const ItemsView: React.FC = () => {
                             selectedItem.item_stock_quantity > 0 ? 'text-emerald-500' : 'text-rose-500'
                           }`}
                         >
-                          {selectedItem.item_stock_quantity} {selectedItem.base_unit_name || 'PCS'}
+                          {selectedItem.item_stock_quantity} {selectedItem.base_unit_short_name || selectedItem.base_unit_name || 'PCS'}
                         </span>
                         <span className="text-[10px] text-muted-foreground font-mono">
-                          Val ₹{Number(
-                            selectedItem.item_stock_value ||
-                              selectedItem.item_stock_quantity * selectedItem.item_purchase_unit_price
-                          ).toLocaleString('en-IN')}
+                          Val ₹{Number(selectedItem.item_stock_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           {getSecondaryUnitDisplay(selectedItem) ? ` • ${getSecondaryUnitDisplay(selectedItem)}` : ''}
                         </span>
                       </>
@@ -636,115 +759,79 @@ export const ItemsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Per-Godown / Warehouse Stock Breakdown Card */}
-                {selectedItem.item_type === 1 && (
-                  <div className="rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <Warehouse className="w-3.5 h-3.5 text-primary" />
-                        <span>Godown / Warehouse Stock Breakdown</span>
-                        <Badge variant="outline" className="text-[10px] font-mono">
-                          {(selectedItem.warehouse_breakdown || []).length || 1} Locations
-                        </Badge>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          loadStores();
-                          const defaultFrom =
-                            selectedItem.warehouse_breakdown?.find((b) => b.quantity > 0)?.store_id ||
-                            selectedItem.warehouse_breakdown?.[0]?.store_id ||
-                            1;
-                          openTransferModal({
-                            fromStoreId: defaultFrom,
-                            itemId: selectedItem.item_id || selectedItem.id,
-                          });
-                          setCurrentRoute('warehouses');
-                        }}
-                        className="h-6 px-2 text-[11px] gap-1"
-                      >
-                        <ArrowLeftRight className="w-3 h-3 text-primary" />
-                        Transfer Stock
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {(selectedItem.warehouse_breakdown && selectedItem.warehouse_breakdown.length > 0
-                        ? selectedItem.warehouse_breakdown
-                        : [
-                            {
-                              store_id: 1,
-                              store_name: selectedItem.godown_name || 'Main Warehouse / Store',
-                              store_code: 'MAIN',
-                              quantity: selectedItem.item_stock_quantity || 0,
-                              rack_bin_location: selectedItem.item_location || '',
-                            },
-                          ]
-                      ).map((wb) => (
-                        <div
-                          key={wb.store_id}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border/80 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-foreground truncate">{wb.store_name}</div>
-                            <div className="text-[10px] text-muted-foreground font-mono truncate">
-                              {wb.store_code}
-                              {wb.rack_bin_location ? ` • Rack: ${wb.rack_bin_location}` : ''}
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div
-                              className={`font-mono font-bold ${
-                                wb.quantity > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
-                              }`}
-                            >
-                              {wb.quantity} {selectedItem.base_unit_short_name || 'PCS'}
-                            </div>
-                            <div className="text-[10px] font-mono text-muted-foreground">
-                              ₹{Math.round(wb.quantity * (selectedItem.item_purchase_unit_price || 0)).toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom ~2/3 Dedicated Item Transaction Ledger */}
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 border-b border-border bg-card/20 shrink-0">
-                  <div className="flex items-center gap-2 text-xs font-bold text-primary">
-                    <FileText className="w-4 h-4" />
-                    <span>Item Transactions</span>
-                    <Badge variant="outline" className="text-[10px] font-mono">
-                      Sold: {historySummary.soldQty} • Inward: {historySummary.purchasedQty}
-                    </Badge>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center bg-secondary/60 p-0.5 rounded-lg border border-border text-[10px] font-semibold">
-                      {(['ALL', 'SALES', 'PURCHASES'] as const).map((tab) => (
+                {/* Unified Sub-Tabs */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="inline-flex items-center gap-1 bg-secondary/60 p-1 rounded-xl border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('transactions')}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                        detailTab === 'transactions'
+                          ? 'bg-card text-primary shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Transactions ({itemHistory.length})
+                    </button>
+                    {selectedItem.item_type === 1 && (
+                      <>
                         <button
-                          key={tab}
                           type="button"
-                          onClick={() => setHistoryFilter(tab)}
-                          className={`px-2 py-0.5 rounded transition-colors ${
-                            historyFilter === tab
+                          onClick={() => setDetailTab('warehouses')}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                            detailTab === 'warehouses'
                               ? 'bg-card text-primary shadow-xs'
                               : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
-                          {tab === 'ALL' ? `All (${itemHistory.length})` : tab === 'SALES' ? 'Sales' : 'Purchases'}
+                          <Warehouse className="w-3.5 h-3.5" />
+                          Warehouses &amp; Stock Audit ({stores.length})
                         </button>
-                      ))}
-                    </div>
-                    <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                      Click any row to open invoice / bill
-                    </span>
+                        <button
+                          type="button"
+                          onClick={() => setDetailTab('batches')}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                            detailTab === 'batches'
+                              ? 'bg-card text-primary shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <Boxes className="w-3.5 h-3.5" />
+                          Batches &amp; Expiry ({itemBatches.length})
+                        </button>
+                      </>
+                    )}
                   </div>
-                </div>
 
+                  {detailTab === 'transactions' && (
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-[10px] font-mono">
+                        Sold: {historySummary.soldQty} • Purchased: {historySummary.purchasedQty}
+                      </Badge>
+                      <div className="inline-flex items-center bg-secondary/60 p-0.5 rounded-lg border border-border text-[10px] font-semibold">
+                        {(['ALL', 'SALES', 'PURCHASES'] as const).map((tab) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            onClick={() => setHistoryFilter(tab)}
+                            className={`px-2 py-0.5 rounded transition-colors ${
+                              historyFilter === tab
+                                ? 'bg-card text-primary shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {tab === 'ALL' ? 'All' : tab === 'SALES' ? 'Sales' : 'Purchases'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* TAB 1: ITEM TRANSACTIONS (SALES, PURCHASES, RETURNS) */}
+              {detailTab === 'transactions' && (
                 <div className="flex-1 overflow-y-auto p-4">
                   {isLoadingHistory ? (
                     <div className="py-12 text-center text-xs text-muted-foreground">
@@ -755,7 +842,7 @@ export const ItemsView: React.FC = () => {
                       <Package className="w-8 h-8 text-muted-foreground/40 mx-auto" />
                       <h3 className="text-xs font-semibold text-foreground">No Transactions Found</h3>
                       <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                        Bills, purchase invoices, and orders containing {selectedItem.item_name} will appear here.
+                        Bills, purchase invoices, returns, and orders containing {selectedItem.item_name} will appear here.
                       </p>
                     </div>
                   ) : (
@@ -766,6 +853,8 @@ export const ItemsView: React.FC = () => {
                             <th className="py-2.5 px-3">Date</th>
                             <th className="py-2.5 px-3">Type</th>
                             <th className="py-2.5 px-3 font-mono">Reference ID</th>
+                            <th className="py-2.5 px-3">Warehouse</th>
+                            <th className="py-2.5 px-3">Batch / Exp</th>
                             <th className="py-2.5 px-3">Party Name</th>
                             <th className="py-2.5 px-3 text-right font-mono">Qty</th>
                             <th className="py-2.5 px-3 text-right font-mono">Price / Unit</th>
@@ -776,6 +865,7 @@ export const ItemsView: React.FC = () => {
                           {filteredHistory.map((h) => {
                             const isSale = h.txn_type === 1 || h.txn_type === 101;
                             const isPurchase = h.txn_type === 2;
+                            const totalQty = (h.quantity || 0) + (h.lineitem_free_quantity || 0);
                             return (
                               <tr
                                 key={`${h.txn_id}-${h.lineitem_id}`}
@@ -800,7 +890,15 @@ export const ItemsView: React.FC = () => {
                                     <ExternalLink className="w-3 h-3 opacity-50 group-hover:opacity-100 text-primary" />
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 text-foreground truncate max-w-xs">
+                                <td className="py-2.5 px-3 text-muted-foreground truncate max-w-[130px]">
+                                  {h.store_name || 'Main Warehouse'}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                                  {h.batch_number || h.expiry_date
+                                    ? `${h.batch_number || 'Auto'}${h.expiry_date ? ` (${String(h.expiry_date).slice(0, 10)})` : ''}`
+                                    : '—'}
+                                </td>
+                                <td className="py-2.5 px-3 text-foreground truncate max-w-[160px]">
                                   {h.party_name || 'Cash / Direct'}
                                 </td>
                                 <td
@@ -808,7 +906,7 @@ export const ItemsView: React.FC = () => {
                                     isSale ? 'text-rose-500' : isPurchase ? 'text-emerald-500' : 'text-foreground'
                                   }`}
                                 >
-                                  {isSale ? `-${h.quantity}` : isPurchase ? `+${h.quantity}` : h.quantity}
+                                  {isSale ? `-${totalQty}` : isPurchase ? `+${totalQty}` : totalQty}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono text-muted-foreground">
                                   ₹{Number(h.priceperunit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -824,19 +922,382 @@ export const ItemsView: React.FC = () => {
                     </div>
                   )}
                 </div>
-              </div>
+              )}
+
+              {/* TAB 2: WAREHOUSES BREAKDOWN & IMMUTABLE STOCK MOVEMENTS AUDIT */}
+              {detailTab === 'warehouses' && selectedItem.item_type === 1 && (
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Warehouse Stock Allocation Matrix
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openAdjustStockModal(selectedItem)}
+                        className="h-7 px-2.5 text-xs gap-1"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
+                        Adjust Stock
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          loadStores();
+                          const defaultFrom =
+                            selectedItem.warehouse_breakdown?.find((b) => b.quantity > 0)?.store_id ||
+                            selectedItem.warehouse_breakdown?.[0]?.store_id ||
+                            1;
+                          openTransferModal({
+                            fromStoreId: defaultFrom,
+                            itemId: selectedItemId,
+                          });
+                          setCurrentRoute('warehouses');
+                        }}
+                        className="h-7 px-2.5 text-xs gap-1"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-primary" />
+                        Transfer Between Warehouses
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {stores.map((s) => {
+                      const wb = selectedItem.warehouse_breakdown?.find((b) => b.store_id === s.store_id);
+                      const qty = wb?.quantity ?? 0;
+                      const val = qty * (selectedItem.item_purchase_unit_price || 0);
+                      return (
+                        <div
+                          key={s.store_id}
+                          className="p-3.5 rounded-xl border border-border bg-card flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-xs text-foreground truncate">{s.store_name}</span>
+                              {s.is_default === 1 && (
+                                <Badge variant="secondary" className="text-[9px] py-0">
+                                  Default
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground font-mono truncate mt-0.5">
+                              {s.store_code}
+                              {wb?.rack_bin_location ? ` • Rack: ${wb.rack_bin_location}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div
+                              className={`text-sm font-mono font-bold ${
+                                qty > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
+                              }`}
+                            >
+                              {qty} {selectedItem.base_unit_short_name || 'PCS'}
+                            </div>
+                            <div className="text-[10px] font-mono text-muted-foreground">
+                              ₹{val.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Immutable Stock Movements Ledger for Item */}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      <History className="w-3.5 h-3.5 text-primary" />
+                      <span>Stock Movement Audit Ledger ({itemMovements.length})</span>
+                    </div>
+                    <div className="border border-border rounded-xl overflow-hidden bg-card">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                          <tr>
+                            <th className="py-2.5 px-3">Timestamp</th>
+                            <th className="py-2.5 px-3">Warehouse</th>
+                            <th className="py-2.5 px-3">Movement Type</th>
+                            <th className="py-2.5 px-3">Reference</th>
+                            <th className="py-2.5 px-3 text-right font-mono">Delta</th>
+                            <th className="py-2.5 px-3 text-right font-mono">Warehouse Bal.</th>
+                            <th className="py-2.5 px-3">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {itemMovements.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-8 text-center text-muted-foreground">
+                                No stock movement entries recorded yet for this item.
+                              </td>
+                            </tr>
+                          ) : (
+                            itemMovements.map((m) => (
+                              <tr key={m.movement_id} className="hover:bg-secondary/30">
+                                <td className="py-2 px-3 font-mono text-muted-foreground whitespace-nowrap">
+                                  {String(m.created_at).slice(0, 16).replace('T', ' ')}
+                                </td>
+                                <td className="py-2 px-3 font-medium text-foreground">{m.store_name}</td>
+                                <td className="py-2 px-3">
+                                  <Badge variant="outline" className="text-[10px] font-mono">
+                                    {m.movement_type}
+                                  </Badge>
+                                </td>
+                                <td className="py-2 px-3 font-mono text-primary">{m.reference_number || '—'}</td>
+                                <td
+                                  className={`py-2 px-3 text-right font-mono font-bold ${
+                                    m.quantity_delta >= 0 ? 'text-emerald-600' : 'text-rose-500'
+                                  }`}
+                                >
+                                  {m.quantity_delta > 0 ? `+${m.quantity_delta}` : m.quantity_delta}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-semibold text-foreground">
+                                  {m.balance_after}
+                                </td>
+                                <td className="py-2 px-3 text-muted-foreground truncate max-w-xs">{m.notes}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: BATCHES & EXPIRY DATES PER WAREHOUSE */}
+              {detailTab === 'batches' && selectedItem.item_type === 1 && (
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Batches &amp; Expiry Tracker Across Warehouses
+                      </h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Synced automatically with Purchase Bills, Stock Adjustments, Transfers, and Inventory &rarr; Batch &amp; Serial Tracker
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setQuickBatchForm({
+                            store_id:
+                              selectedItem.warehouse_breakdown?.[0]?.store_id ||
+                              stores.find((s) => s.is_default)?.store_id ||
+                              stores[0]?.store_id ||
+                              1,
+                            batch_number: '',
+                            mfg_date: '',
+                            expiry_date: '',
+                            available_qty: 0,
+                            sync_store_stock: true,
+                          });
+                          setIsQuickBatchOpen(true);
+                        }}
+                        className="h-7 px-2.5 text-xs gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-primary" />
+                        Add Batch / Expiry
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentRoute('batch-serial')}
+                        className="h-7 px-2.5 text-xs gap-1"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-primary" />
+                        Open Batch Tracker
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="border border-border rounded-xl overflow-hidden bg-card">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-secondary/60 text-muted-foreground uppercase text-[10px] font-semibold border-b border-border">
+                        <tr>
+                          <th className="py-2.5 px-3">Batch #</th>
+                          <th className="py-2.5 px-3">Warehouse</th>
+                          <th className="py-2.5 px-3">MFG Date</th>
+                          <th className="py-2.5 px-3">Expiry Date</th>
+                          <th className="py-2.5 px-3 text-center">Status</th>
+                          <th className="py-2.5 px-3 text-right font-mono">MRP</th>
+                          <th className="py-2.5 px-3 text-right font-mono">Purchase ₹</th>
+                          <th className="py-2.5 px-3 text-right font-mono">Avail Qty</th>
+                          <th className="py-2.5 px-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {itemBatches.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="py-10 text-center text-muted-foreground">
+                              <Boxes className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                              No batches recorded for {selectedItem.item_name}. Add a batch above or enter Batch / Expiry on Purchase Bills.
+                            </td>
+                          </tr>
+                        ) : (
+                          itemBatches.map((b) => (
+                            <tr key={b.batch_id} className="hover:bg-secondary/30">
+                              <td className="py-2.5 px-3 font-mono font-bold text-foreground">{b.batch_number}</td>
+                              <td className="py-2.5 px-3 font-medium text-foreground">{b.store_name || 'Main Warehouse'}</td>
+                              <td className="py-2.5 px-3 font-mono text-muted-foreground">{b.mfg_date || '—'}</td>
+                              <td className="py-2.5 px-3 font-mono text-muted-foreground">{b.expiry_date || '—'}</td>
+                              <td className="py-2.5 px-3 text-center">
+                                {b.expiry_status === 'expired' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-500">
+                                    <AlertTriangle className="w-3 h-3" /> Expired
+                                  </span>
+                                ) : b.expiry_status === 'expiring_soon' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-500">
+                                    <Clock className="w-3 h-3" /> {b.days_to_expiry}d left
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-500">
+                                    <ShieldCheck className="w-3 h-3" /> Healthy
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono">₹{(b.mrp || 0).toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono">₹{(b.purchase_price || 0).toFixed(2)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">{b.available_qty}</td>
+                              <td className="py-2.5 px-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteBatch(b.batch_id);
+                                    loadBatches({ item_id: selectedItemId });
+                                  }}
+                                  className="p-1 text-muted-foreground hover:text-rose-500 rounded"
+                                  title="Remove Batch"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
               <Package className="w-12 h-12 text-muted-foreground/30" />
               <h3 className="text-sm font-semibold text-foreground">Select an Item</h3>
               <p className="text-xs text-muted-foreground max-w-xs">
-                Choose an item from the catalog on the left to view MRP, pricing, stock valuation, and full transaction history.
+                Choose an item from the catalog on the left to view MRP, warehouse allocations, batches, expiry status, and full transaction history.
               </p>
             </div>
           )}
         </div>
       </div>
+
+      {/* Quick Add Batch Modal (Backdrop-Dismissible) */}
+      {isQuickBatchOpen && selectedItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsQuickBatchOpen(false);
+          }}
+        >
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-border bg-secondary/30 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Add Batch / Expiry Date</h3>
+                <p className="text-[11px] text-muted-foreground">{selectedItem.item_name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickBatchOpen(false)}
+                className="text-muted-foreground hover:text-foreground text-sm"
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleSaveQuickBatch} className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Warehouse *</label>
+                <select
+                  value={quickBatchForm.store_id}
+                  onChange={(e) => setQuickBatchForm({ ...quickBatchForm, store_id: Number(e.target.value) || 1 })}
+                  className="w-full h-9 px-2.5 rounded-lg bg-background border border-border"
+                >
+                  {stores.map((s) => (
+                    <option key={s.store_id} value={s.store_id}>
+                      {s.store_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Batch Number</label>
+                  <input
+                    type="text"
+                    placeholder="Auto if Expiry set"
+                    value={quickBatchForm.batch_number}
+                    onChange={(e) => setQuickBatchForm({ ...quickBatchForm, batch_number: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Quantity *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={quickBatchForm.available_qty || ''}
+                    onChange={(e) =>
+                      setQuickBatchForm({ ...quickBatchForm, available_qty: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg bg-background border border-border font-mono text-right"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">MFG Date</label>
+                  <input
+                    type="date"
+                    value={quickBatchForm.mfg_date}
+                    onChange={(e) => setQuickBatchForm({ ...quickBatchForm, mfg_date: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={quickBatchForm.expiry_date}
+                    onChange={(e) => setQuickBatchForm({ ...quickBatchForm, expiry_date: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-muted-foreground cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={quickBatchForm.sync_store_stock}
+                  onChange={(e) => setQuickBatchForm({ ...quickBatchForm, sync_store_stock: e.target.checked })}
+                />
+                <span>Also add quantity to Warehouse Stock</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <Button type="button" variant="outline" size="sm" onClick={() => setIsQuickBatchOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm">
+                  Save Batch
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <AdjustStockModal />
@@ -850,10 +1311,11 @@ export const ItemsView: React.FC = () => {
         onClose={() => setIsBulkUpdateOpen(false)}
         items={items}
         categories={categories}
-        taxes={[]}
+        taxes={taxCodes}
         onUpdated={() => {
           loadItems();
           loadStats();
+          window.dispatchEvent(new CustomEvent('bgs:data-changed'));
         }}
       />
       <PartyRatesModal

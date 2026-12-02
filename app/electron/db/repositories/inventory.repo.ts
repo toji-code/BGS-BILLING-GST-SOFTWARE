@@ -18,11 +18,13 @@ import {
   StoreTransfer,
   StoreTransferInput,
   StoreTransferSchema,
+  UpsertBatchInput,
+  UpsertBatchSchema,
   WarehouseInventoryRow,
 } from '../../../src/types/inventory';
 import { TXN_TYPE_STOCK_TRANSFER } from '../../../src/types/transaction';
 import { round2 } from '../../../src/utils/gst-calculator';
-import { applyWarehouseStockDelta, reconcileAllWarehouseStock } from './stock-sync';
+import { applyWarehouseStockDelta, applyBatchStockDelta, reconcileAllWarehouseStock } from './stock-sync';
 
 export class InventoryRepository {
   private db?: SQLiteConnection;
@@ -61,20 +63,25 @@ export class InventoryRepository {
     const input = StoreSchema.parse(rawInput);
     const conn = this.getConn();
 
-    const res = conn
-      .prepare(`
-        INSERT INTO stores (store_name, store_code, address, phone, is_default, is_active)
-        VALUES (?, ?, ?, ?, ?, 1)
-      `)
-      .run(
-        input.store_name,
-        input.store_code.toUpperCase(),
-        input.address || '',
-        input.phone || '',
-        input.is_default || 0
-      );
+    const storeId = conn.transaction(() => {
+      if (input.is_default === 1) {
+        conn.prepare('UPDATE stores SET is_default = 0').run();
+      }
+      const res = conn
+        .prepare(`
+          INSERT INTO stores (store_name, store_code, address, phone, is_default, is_active)
+          VALUES (?, ?, ?, ?, ?, 1)
+        `)
+        .run(
+          input.store_name,
+          input.store_code.toUpperCase(),
+          input.address || '',
+          input.phone || '',
+          input.is_default || 0
+        );
+      return res.lastInsertRowid;
+    });
 
-    const storeId = res.lastInsertRowid;
     return this.getStoreById(storeId)!;
   }
 
@@ -83,24 +90,29 @@ export class InventoryRepository {
     const current = this.getStoreById(id);
     if (!current) throw new Error(`Store ${id} not found`);
 
-    conn
-      .prepare(`
-        UPDATE stores SET
-          store_name = COALESCE(?, store_name),
-          store_code = COALESCE(?, store_code),
-          address = COALESCE(?, address),
-          phone = COALESCE(?, phone),
-          is_default = COALESCE(?, is_default)
-        WHERE store_id = ?
-      `)
-      .run(
-        input.store_name ?? null,
-        input.store_code ? input.store_code.toUpperCase() : null,
-        input.address ?? null,
-        input.phone ?? null,
-        input.is_default ?? null,
-        id
-      );
+    conn.transaction(() => {
+      if (input.is_default === 1) {
+        conn.prepare('UPDATE stores SET is_default = 0 WHERE store_id != ?').run(id);
+      }
+      conn
+        .prepare(`
+          UPDATE stores SET
+            store_name = COALESCE(?, store_name),
+            store_code = COALESCE(?, store_code),
+            address = COALESCE(?, address),
+            phone = COALESCE(?, phone),
+            is_default = COALESCE(?, is_default)
+          WHERE store_id = ?
+        `)
+        .run(
+          input.store_name ?? null,
+          input.store_code ? input.store_code.toUpperCase() : null,
+          input.address ?? null,
+          input.phone ?? null,
+          input.is_default ?? null,
+          id
+        );
+    });
 
     return this.getStoreById(id)!;
   }
@@ -657,6 +669,106 @@ export class InventoryRepository {
     }
 
     return batches;
+  }
+
+  public upsertItemBatch(rawInput: UpsertBatchInput): ItemBatch {
+    const input = UpsertBatchSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      let targetBatchId = input.batch_id;
+      const cleanBatch = input.batch_number.trim();
+
+      if (targetBatchId) {
+        const prev = conn
+          .prepare('SELECT * FROM kb_item_batches WHERE batch_id = ?')
+          .get(targetBatchId) as any;
+        if (!prev) throw new Error(`Batch #${targetBatchId} not found`);
+
+        conn
+          .prepare(`
+            UPDATE kb_item_batches SET
+              store_id = ?,
+              batch_number = ?,
+              mfg_date = ?,
+              expiry_date = ?,
+              mrp = ?,
+              purchase_price = ?,
+              sale_price = ?,
+              available_qty = ?,
+              is_active = 1
+            WHERE batch_id = ?
+          `)
+          .run(
+            input.store_id,
+            cleanBatch,
+            input.mfg_date || null,
+            input.expiry_date || null,
+            input.mrp || 0,
+            input.purchase_price || 0,
+            input.sale_price || 0,
+            input.available_qty,
+            targetBatchId
+          );
+
+        if (input.sync_store_stock) {
+          const qtyDiff = round2(input.available_qty - (Number(prev.available_qty) || 0));
+          if (Math.abs(qtyDiff) > 0.0001) {
+            applyWarehouseStockDelta(conn, {
+              itemId: input.item_id,
+              storeId: input.store_id,
+              quantityDelta: qtyDiff,
+              movementType: 'ADJUSTMENT',
+              referenceNumber: `BATCH-${cleanBatch}`,
+              notes: `Batch ${cleanBatch} quantity updated`,
+            });
+          }
+        }
+      } else {
+        const existing = conn
+          .prepare('SELECT batch_id, available_qty FROM kb_item_batches WHERE item_id = ? AND store_id = ? AND batch_number = ?')
+          .get(input.item_id, input.store_id, cleanBatch) as any;
+
+        applyBatchStockDelta(conn, {
+          itemId: input.item_id,
+          storeId: input.store_id,
+          batchNumber: cleanBatch,
+          mfgDate: input.mfg_date,
+          expiryDate: input.expiry_date,
+          mrp: input.mrp || 0,
+          purchasePrice: input.purchase_price || 0,
+          salePrice: input.sale_price || 0,
+          quantityDelta: input.available_qty,
+        });
+
+        if (input.sync_store_stock && input.available_qty > 0) {
+          applyWarehouseStockDelta(conn, {
+            itemId: input.item_id,
+            storeId: input.store_id,
+            quantityDelta: input.available_qty,
+            movementType: 'ADJUSTMENT',
+            referenceNumber: `BATCH-${cleanBatch}`,
+            notes: `Added stock under Batch ${cleanBatch}`,
+          });
+        }
+
+        const inserted = conn
+          .prepare('SELECT batch_id FROM kb_item_batches WHERE item_id = ? AND store_id = ? AND batch_number = ?')
+          .get(input.item_id, input.store_id, cleanBatch) as any;
+        targetBatchId = existing?.batch_id || inserted?.batch_id;
+      }
+
+      const list = this.listBatches({ item_id: input.item_id });
+      const found = list.find((b) => b.batch_id === targetBatchId) || list[0];
+      if (!found) throw new Error('Failed to save batch');
+      return found;
+    });
+  }
+
+  public deleteItemBatch(batchId: number): boolean {
+    const conn = this.getConn();
+    const res = conn.prepare('UPDATE kb_item_batches SET is_active = 0 WHERE batch_id = ?').run(batchId);
+    return res.changes > 0;
   }
 
   // ====================================================================
