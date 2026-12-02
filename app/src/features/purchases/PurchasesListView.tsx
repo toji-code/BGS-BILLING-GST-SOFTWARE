@@ -43,6 +43,8 @@ import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrin
 import { PrintPreviewTarget } from '../../types/print';
 import { useUIStore } from '../../store/ui.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   TransactionFilterBar,
   StandardDatePreset,
@@ -57,6 +59,7 @@ type PurchaseSortCol = 'ref' | 'date' | 'supplier' | 'supplierInv' | 'warehouse'
 export const PurchasesListView: React.FC = () => {
   const { currentRoute, setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { activeCompany } = useCompanyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
   const {
     transactions,
     stats,
@@ -148,10 +151,46 @@ export const PurchasesListView: React.FC = () => {
   };
 
   const handleShareRowWhatsApp = (txn: PurchaseTransaction) => {
-    const text = encodeURIComponent(
-      `Hello ${txn.supplier_name || 'Supplier'},\nReference: Purchase Bill #${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\nFrom: ${activeCompany?.name || 'Our Company'}`
-    );
-    window.open(`https://wa.me/?text=${text}`, '_blank');
+    const docLabel =
+      txn.txn_type === TXN_TYPE_PURCHASE_ORDER
+        ? 'Purchase Order'
+        : txn.txn_type === TXN_TYPE_PURCHASE_RETURN
+          ? 'Debit Note / Purchase Return'
+          : 'Purchase Bill';
+
+    openWhatsAppShare({
+      documentType:
+        txn.txn_type === TXN_TYPE_PURCHASE_ORDER
+          ? 'PURCHASE_ORDER'
+          : txn.txn_type === TXN_TYPE_PURCHASE_RETURN
+            ? 'DEBIT_NOTE'
+            : 'PURCHASE_BILL',
+      title: `Share ${docLabel} ${txn.txn_ref_number_char}`,
+      refNumber: txn.txn_ref_number_char,
+      date: txn.txn_date,
+      amount: txn.txn_total_amount,
+      balanceDue: txn.txn_balance_amount,
+      defaultPartyId: txn.txn_name_id || null,
+      defaultPartyName: txn.supplier_name || 'Supplier',
+      defaultPhone: txn.supplier_phone || '',
+      defaultMessage: `Hello ${txn.supplier_name || 'Supplier'},\n\nReference: ${docLabel} #${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${Number(txn.txn_total_amount || 0).toFixed(2)}\nBalance Due: ₹${Number(txn.txn_balance_amount || 0).toFixed(2)}\n\nFrom: ${activeCompany?.name || 'Our Company'}`,
+      pdfHtmlBuilder: async () => {
+        const full = (await window.api.getPurchaseTransaction(txn.txn_id)) || txn;
+        return buildInvoiceAttachmentHtml({
+          transaction: {
+            ...full,
+            party_name: full.supplier_name || 'Supplier',
+            party_phone: full.supplier_phone || '',
+          },
+          companyName: activeCompany?.name || 'My Business',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        });
+      },
+      pdfFileName: txn.txn_ref_number_char,
+    });
   };
 
   const handleShareRowEmail = (txn: PurchaseTransaction) => {

@@ -12,7 +12,11 @@ import {
   RefreshCw,
   Search,
   X,
+  MessageSquare,
 } from 'lucide-react';
+import { useCompanyStore } from '../../store/company.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   DatePreset,
   useReportsStore,
@@ -121,6 +125,8 @@ function kpiToneClass(tone?: ReportKpiItem['tone']): string {
 }
 
 export const ReportsView: React.FC = () => {
+  const { activeCompany } = useCompanyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
   const {
     category,
     report,
@@ -483,6 +489,41 @@ export const ReportsView: React.FC = () => {
     }
   };
 
+  const handleShareWhatsApp = () => {
+    const compName = activeCompany?.name || 'Our Business';
+    const rangeLabel = isAllTime
+      ? 'All Time'
+      : `${formatDisplayDate(startDate)} to ${formatDisplayDate(endDate)}`;
+    const printable = buildPrintableReport();
+    const summaryText = printable?.summaryCards
+      ?.map((c) => `• ${c.label}: ${c.value}`)
+      .join('\n');
+
+    openWhatsAppShare({
+      documentType: 'REPORT',
+      title: `Share Report — ${activeCatalogItem.label}`,
+      refNumber: activeCatalogItem.label.replace(/\s+/g, '_'),
+      defaultMessage: `*${activeCatalogItem.label}* — ${compName}\nPeriod: ${rangeLabel}${summaryText ? `\n\n${summaryText}` : ''}`,
+      pdfHtmlBuilder: () => {
+        if (printable) {
+          return buildGenericReportAttachmentHtml({
+            title: printable.title,
+            subtitle: `${printable.subtitle || ''}${printable.dateRange ? ` (${printable.dateRange})` : ''}`.trim(),
+            companyName: compName,
+            companyPhone: (activeCompany as any)?.phone || '',
+            companyGstin: (activeCompany as any)?.gstin || '',
+            summaryPairs: printable.summaryCards?.map((c) => ({ label: c.label, value: c.value })),
+            columns: printable.columns.map((c) => ({ key: c.key, label: c.label, align: c.align })),
+            rows: printable.rows,
+          });
+        }
+        const dom = document.getElementById('reports-printable-area');
+        return `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>${activeCatalogItem.label}</title><style>@page{size:A4 portrait;margin:10mm;}body{font-family:Inter,sans-serif;font-size:12px;color:#0f172a;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;}</style></head><body><h2>${compName} — ${activeCatalogItem.label}</h2><p>${rangeLabel}</p>${dom ? dom.innerHTML : ''}</body></html>`;
+      },
+      pdfFileName: `${report}_${startDate}_${endDate}`,
+    });
+  };
+
   const handlePrint = () => {
     const printable = buildPrintableReport();
     if (printable) {
@@ -685,6 +726,15 @@ export const ReportsView: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Save PDF</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleShareWhatsApp}
+                className="h-8 gap-1.5 text-xs text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
               </Button>
               <Button size="sm" onClick={handlePrint} className="h-8 gap-1.5 text-xs">
                 <Printer className="w-3.5 h-3.5" />

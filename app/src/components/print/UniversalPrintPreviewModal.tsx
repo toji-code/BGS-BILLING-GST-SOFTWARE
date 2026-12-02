@@ -11,6 +11,7 @@ import {
   Copy,
   Sparkles,
   FileSpreadsheet,
+  MessageSquare,
 } from 'lucide-react';
 import {
   PaperSizeRegular,
@@ -26,6 +27,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useBankingStore } from '../../store/banking.store';
 import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { RegularInvoiceTemplate } from './RegularInvoiceTemplate';
 import { ThermalReceiptTemplate } from './ThermalReceiptTemplate';
 import { VoucherPrintTemplate } from './VoucherPrintTemplate';
@@ -48,6 +50,7 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
   const { accounts, loadAccounts } = useBankingStore();
   const { parties, loadParties } = usePartyStore();
   const { items: catalogItems, loadItems } = useItemStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const [mode, setMode] = useState<'regular' | 'thermal'>('regular');
   const [regularTheme, setRegularTheme] = useState<RegularThemeId>(config.regularTheme);
@@ -251,6 +254,101 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
     }
   };
 
+  const handleShareWhatsApp = () => {
+    const html = getBuiltHtml();
+    const isThermalMode = isInvoiceTarget && mode === 'thermal';
+    const rawPaper = isThermalMode ? thermalWidth : paperSize;
+    const selectedPaper: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' =
+      rawPaper === 'custom' ? 'A4' : rawPaper;
+    const compName = activeCompany?.name || 'Our Business';
+
+    if (target.kind === 'sale' || target.kind === 'purchase') {
+      const txn: any = target.transaction;
+      const partyName =
+        target.kind === 'sale'
+          ? txn.customer_name || 'Customer'
+          : txn.supplier_name || 'Supplier';
+      const partyPhone =
+        target.kind === 'sale' ? txn.customer_phone || '' : txn.supplier_phone || '';
+      const refNum = txn.txn_ref_number_char || 'Document';
+      const totalAmt = Number(txn.txn_total_amount || 0);
+      const balDue = Number(txn.txn_balance_amount || 0);
+      const label = target.kind === 'sale' ? 'Invoice / Bill' : 'Purchase Bill';
+
+      openWhatsAppShare({
+        documentType: target.kind === 'sale' ? 'SALE_INVOICE' : 'PURCHASE_BILL',
+        title: `Share ${label} ${refNum}`,
+        refNumber: refNum,
+        date: txn.txn_date,
+        amount: totalAmt,
+        balanceDue: balDue,
+        defaultPartyId: txn.txn_name_id || null,
+        defaultPartyName: partyName,
+        defaultPhone: partyPhone,
+        defaultMessage: `Hello ${partyName},\n\nPlease find your ${label.toLowerCase()} details from ${compName}:\n• Document #: ${refNum}\n• Date: ${String(txn.txn_date || '').slice(0, 10)}\n• Total Amount: ₹${totalAmt.toFixed(2)}${balDue > 0 ? `\n• Balance Due: ₹${balDue.toFixed(2)}` : ''}\n\nThank you for your business!`,
+        pdfHtml: html,
+        pdfFileName: refNum,
+        paperSize: selectedPaper,
+        isThermal: isThermalMode,
+        includeUpiQrOption: target.kind === 'sale',
+        upiAmount: balDue > 0 ? balDue : totalAmt,
+      });
+      return;
+    }
+
+    if (target.kind === 'voucher') {
+      const pay = target.voucher.payment;
+      const exp = target.voucher.expense;
+      if (pay) {
+        const isIn = target.voucher.kind === 'payment_in';
+        const refNum = pay.txn_ref_number_char || 'Receipt';
+        openWhatsAppShare({
+          documentType: isIn ? 'PAYMENT_IN' : 'PAYMENT_OUT',
+          title: `Share ${isIn ? 'Payment Receipt' : 'Payment Voucher'} ${refNum}`,
+          refNumber: refNum,
+          date: pay.txn_date,
+          amount: pay.total_amount,
+          defaultPartyId: pay.party_id || null,
+          defaultPartyName: pay.party_name,
+          defaultPhone: pay.party_phone || '',
+          defaultMessage: `Hello ${pay.party_name},\n\n${isIn ? 'Payment Receipt' : 'Payment Voucher'} from ${compName}:\n• Voucher #: ${refNum}\n• Date: ${String(pay.txn_date || '').slice(0, 10)}\n• Amount: ₹${Number(pay.total_amount || 0).toFixed(2)}\n• Mode: ${pay.payment_mode}\n\nThank you!`,
+          pdfHtml: html,
+          pdfFileName: refNum,
+          paperSize,
+        });
+        return;
+      }
+      if (exp) {
+        const refNum = exp.txn_ref_number_char || 'EXP';
+        openWhatsAppShare({
+          documentType: 'EXPENSE',
+          title: `Share Expense Voucher ${refNum}`,
+          refNumber: refNum,
+          date: exp.txn_date,
+          amount: exp.amount,
+          defaultPartyName: exp.vendor_name || exp.category_name,
+          defaultMessage: `Expense Voucher from ${compName}:\n• Voucher #: ${refNum}\n• Date: ${String(exp.txn_date || '').slice(0, 10)}\n• Category: ${exp.category_name}\n• Amount: ₹${Number(exp.amount || 0).toFixed(2)}${exp.vendor_name ? `\n• Paid To: ${exp.vendor_name}` : ''}`,
+          pdfHtml: html,
+          pdfFileName: refNum,
+          paperSize,
+        });
+        return;
+      }
+    }
+
+    if (target.kind === 'report') {
+      openWhatsAppShare({
+        documentType: 'REPORT',
+        title: `Share ${target.report.title}`,
+        refNumber: target.report.title,
+        defaultMessage: `*${target.report.title}* — ${compName}${target.report.dateRange ? `\nPeriod: ${target.report.dateRange}` : ''}${target.report.subtitle ? `\n${target.report.subtitle}` : ''}`,
+        pdfHtml: html,
+        pdfFileName: target.report.title.replace(/\s+/g, '_'),
+        paperSize,
+      });
+    }
+  };
+
   const copyCount = isInvoiceTarget && mode === 'regular' ? Math.max(1, Math.min(3, copies)) : 1;
 
   return (
@@ -398,6 +496,15 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
                 ))}
               </select>
             )}
+
+            <button
+              onClick={handleShareWhatsApp}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-all shadow-sm"
+              title="Share PDF & message via WhatsApp"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              WhatsApp
+            </button>
 
             <button
               onClick={handleExportPdf}

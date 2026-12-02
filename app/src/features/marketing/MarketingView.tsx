@@ -98,7 +98,14 @@ export const MarketingView: React.FC = () => {
   const { accounts: bankAccounts, loadAccounts } = useBankingStore();
   const { config: printConfig, loadConfig: loadPrintConfig } = usePrintStore();
 
-  const [activeTab, setActiveTab] = useState<MarketingTab>('studio');
+  const [activeTab, setActiveTab] = useState<MarketingTab>(() => {
+    const pending = (window as any).__bgsPendingMarketingTab as MarketingTab | undefined;
+    if (pending) {
+      delete (window as any).__bgsPendingMarketingTab;
+      return pending;
+    }
+    return 'studio';
+  });
   const [toast, setToast] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(
     null
   );
@@ -258,6 +265,14 @@ export const MarketingView: React.FC = () => {
     const unsubStatus = window.api.onWhatsAppStatusChanged?.((next) => {
       setWaState(next);
     });
+    const onOpenMarketingTab = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: MarketingTab }>).detail;
+      if (detail?.tab) {
+        delete (window as any).__bgsPendingMarketingTab;
+        setActiveTab(detail.tab);
+      }
+    };
+    window.addEventListener('bgs:open-marketing-tab', onOpenMarketingTab);
     const unsubBulk = window.api.onWhatsAppBulkProgress?.((prog) => {
       setBulkProgress(prog);
       const lastLog = prog.lastLog;
@@ -293,6 +308,7 @@ export const MarketingView: React.FC = () => {
     return () => {
       unsubStatus?.();
       unsubBulk?.();
+      window.removeEventListener('bgs:open-marketing-tab', onOpenMarketingTab);
     };
   }, [
     fetchCompanies,

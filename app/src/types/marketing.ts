@@ -20,7 +20,10 @@ export type MarketingMessageType =
   | 'PROMO_POSTER'
   | 'INVOICE_PDF'
   | 'PAYMENT_REMINDER'
-  | 'PAYMENT_RECEIPT';
+  | 'PAYMENT_RECEIPT'
+  | 'LEDGER_STATEMENT'
+  | 'REPORT_PDF'
+  | 'TRANSFER_CHALLAN';
 
 export interface WhatsAppMediaPayload {
   base64Data: string; // Base64 without data URL prefix (or full data URL, sanitized in service)
@@ -45,11 +48,14 @@ export interface WhatsAppBulkRecipient {
   phoneNumber: string;
   balance?: number;
   renderedMessage: string;
+  refNumber?: string;
 }
 
 export interface WhatsAppSendBulkRequest {
   campaignTitle: string;
   category?: string;
+  messageType?: MarketingMessageType;
+  refNumber?: string;
   messageTemplate: string;
   posterConfigJson?: string;
   recipients: WhatsAppBulkRecipient[];

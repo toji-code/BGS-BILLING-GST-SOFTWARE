@@ -25,6 +25,7 @@ import {
   UserPlus,
   Warehouse,
   X,
+  MessageSquare,
 } from 'lucide-react';
 import { usePOSStore } from '../../store/pos.store';
 import { useItemStore } from '../../store/item.store';
@@ -32,6 +33,8 @@ import { usePartyStore } from '../../store/party.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { Item } from '../../types/item';
 import { Party } from '../../types/party';
 import { Modal } from '../../components/ui/modal';
@@ -1494,7 +1497,7 @@ export const POSBillingView: React.FC = () => {
               <div className="text-center text-[10px] text-slate-500 pt-1">Thank you for your business!</div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={handleThermalPrint}
@@ -1506,12 +1509,53 @@ export const POSBillingView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  const compName = activeCompany?.name || 'Our Store';
+                  useWhatsAppShareStore.getState().openWhatsAppShare({
+                    documentType: 'POS_RECEIPT',
+                    title: `Share POS Bill ${lastCompletedTxn.txn_ref_number_char}`,
+                    refNumber: lastCompletedTxn.txn_ref_number_char,
+                    date: lastCompletedTxn.txn_date,
+                    amount: lastCompletedTxn.txn_total_amount,
+                    balanceDue: lastCompletedTxn.txn_balance_amount,
+                    defaultPartyId: lastCompletedTxn.txn_name_id || null,
+                    defaultPartyName: lastCompletedTxn.customer_name || 'Walk-in Customer',
+                    defaultPhone: lastCompletedTxn.customer_phone || '',
+                    defaultMessage: `Hello ${lastCompletedTxn.customer_name || 'Customer'},\n\nThank you for shopping at ${compName}!\n• POS Bill #: ${lastCompletedTxn.txn_ref_number_char}\n• Date: ${lastCompletedTxn.txn_date}\n• Total: ₹${Number(lastCompletedTxn.txn_total_amount || 0).toFixed(2)}\n• Paid (${lastCompletedTxn.payment_type_name || 'Cash'}): ₹${Number(lastCompletedTxn.txn_cash_amount || 0).toFixed(2)}${Number(lastCompletedTxn.txn_balance_amount || 0) > 0 ? `\n• Balance Due: ₹${Number(lastCompletedTxn.txn_balance_amount).toFixed(2)}` : ''}`,
+                    pdfHtmlBuilder: () =>
+                      buildInvoiceAttachmentHtml({
+                        transaction: {
+                          ...lastCompletedTxn,
+                          party_name: lastCompletedTxn.customer_name || 'Walk-in Customer',
+                          party_phone: lastCompletedTxn.customer_phone || '',
+                        },
+                        companyName: compName,
+                        companyPhone: (activeCompany as any)?.phone || '',
+                        companyGstin: (activeCompany as any)?.gstin || '',
+                        companyAddress: (activeCompany as any)?.address || '',
+                        companyState: (activeCompany as any)?.state || '',
+                      }),
+                    pdfFileName: lastCompletedTxn.txn_ref_number_char,
+                    includeUpiQrOption: true,
+                    upiAmount:
+                      Number(lastCompletedTxn.txn_balance_amount || 0) > 0
+                        ? lastCompletedTxn.txn_balance_amount
+                        : lastCompletedTxn.txn_total_amount,
+                  });
+                }}
+                className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setPrintModalForceMode('regular');
                   setShowFullPrintModal(true);
                 }}
                 className="py-2.5 px-3 rounded-xl border border-border bg-secondary text-foreground text-xs font-bold"
               >
-                A4 / Thermal Preview
+                A4 Preview
               </button>
             </div>
             <button

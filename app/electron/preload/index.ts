@@ -342,6 +342,7 @@ contextBridge.exposeInMainWorld('api', {
   logoutWhatsApp: () => ipcRenderer.invoke('whatsapp:logout'),
   sendWhatsAppMessage: (payload: any) => ipcRenderer.invoke('whatsapp:send-message', payload),
   sendWhatsAppInvoicePdf: (payload: any) => ipcRenderer.invoke('whatsapp:send-invoice-pdf', payload),
+  renderWhatsAppPdfBase64: (payload: any) => ipcRenderer.invoke('whatsapp:render-html-pdf-base64', payload),
   sendWhatsAppBulk: (payload: any) => ipcRenderer.invoke('whatsapp:send-bulk', payload),
   pauseWhatsAppBulk: () => ipcRenderer.invoke('whatsapp:bulk-pause'),
   resumeWhatsAppBulk: () => ipcRenderer.invoke('whatsapp:bulk-resume'),

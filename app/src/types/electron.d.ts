@@ -572,6 +572,19 @@ export interface ElectronAPI {
   logoutWhatsApp: () => Promise<{ success: boolean; state?: any; error?: string }>;
   sendWhatsAppMessage: (payload: any) => Promise<{ success: boolean; logId?: number; sanitizedPhone?: string; error?: string }>;
   sendWhatsAppInvoicePdf: (payload: any) => Promise<{ success: boolean; error?: string; pdfPath?: string }>;
+  renderWhatsAppPdfBase64: (payload: {
+    htmlContent: string;
+    fileName: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+  }) => Promise<{
+    success: boolean;
+    base64Data?: string;
+    mimeType: 'application/pdf';
+    filename: string;
+    sizeBytes?: number;
+    error?: string;
+  }>;
   sendWhatsAppBulk: (payload: any) => Promise<{ success: boolean; jobId?: string; campaignId?: number; error?: string }>;
   pauseWhatsAppBulk: () => Promise<{ success: boolean }>;
   resumeWhatsAppBulk: () => Promise<{ success: boolean }>;

@@ -43,6 +43,8 @@ import {
 } from '../../types/transaction';
 import { SaleInvoiceFormView } from './SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from './InvoicePrintPreviewModal';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { PrintPreviewTarget } from '../../types/print';
 import { Badge } from '../../components/ui/badge';
@@ -61,6 +63,7 @@ type SalesSortCol = 'ref' | 'date' | 'customer' | 'total' | 'received' | 'balanc
 export const SalesListView: React.FC = () => {
   const { currentRoute, setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { activeCompany } = useCompanyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
   const {
     transactions,
     stats,
@@ -173,10 +176,60 @@ export const SalesListView: React.FC = () => {
   };
 
   const handleShareRowWhatsApp = (txn: SalesTransaction) => {
-    const text = encodeURIComponent(
-      `Hello ${txn.customer_name || 'Customer'},\nHere are your bill details from ${activeCompany?.name || 'our store'}:\nInvoice #: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nAmount Received: ₹${txn.txn_cash_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\nThank you for your business!`
-    );
-    window.open(`https://wa.me/${txn.customer_phone ? txn.customer_phone.replace(/[^0-9]/g, '') : ''}?text=${text}`, '_blank');
+    const docLabel =
+      txn.txn_type === TXN_TYPE_ESTIMATE
+        ? 'Estimate / Quotation'
+        : txn.txn_type === TXN_TYPE_PROFORMA_INVOICE
+          ? 'Proforma Invoice'
+          : txn.txn_type === TXN_TYPE_SALE_ORDER
+            ? 'Sale Order'
+            : txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN
+              ? 'Delivery Challan'
+              : txn.txn_type === TXN_TYPE_SALE_RETURN
+                ? 'Credit Note'
+                : 'Tax Invoice';
+
+    openWhatsAppShare({
+      documentType:
+        txn.txn_type === TXN_TYPE_ESTIMATE
+          ? 'ESTIMATE'
+          : txn.txn_type === TXN_TYPE_PROFORMA_INVOICE
+            ? 'PROFORMA'
+            : txn.txn_type === TXN_TYPE_SALE_ORDER
+              ? 'SALE_ORDER'
+              : txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN
+                ? 'DELIVERY_CHALLAN'
+                : txn.txn_type === TXN_TYPE_SALE_RETURN
+                  ? 'CREDIT_NOTE'
+                  : 'SALE_INVOICE',
+      title: `Share ${docLabel} ${txn.txn_ref_number_char}`,
+      refNumber: txn.txn_ref_number_char,
+      date: txn.txn_date,
+      amount: txn.txn_total_amount,
+      balanceDue: txn.txn_balance_amount,
+      defaultPartyId: txn.txn_name_id || null,
+      defaultPartyName: txn.customer_name || 'Customer',
+      defaultPhone: txn.customer_phone || '',
+      defaultMessage: `Hello ${txn.customer_name || 'Customer'},\n\nHere are your ${docLabel.toLowerCase()} details from ${activeCompany?.name || 'our store'}:\n• Document #: ${txn.txn_ref_number_char}\n• Date: ${txn.txn_date}\n• Total Amount: ₹${Number(txn.txn_total_amount || 0).toFixed(2)}\n• Amount Received: ₹${Number(txn.txn_cash_amount || 0).toFixed(2)}\n• Balance Due: ₹${Number(txn.txn_balance_amount || 0).toFixed(2)}\n\nThank you for your business!`,
+      pdfHtmlBuilder: async () => {
+        const full = (await window.api.getSalesTransaction(txn.txn_id)) || txn;
+        return buildInvoiceAttachmentHtml({
+          transaction: {
+            ...full,
+            party_name: full.customer_name || 'Customer',
+            party_phone: full.customer_phone || '',
+          },
+          companyName: activeCompany?.name || 'My Business',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        });
+      },
+      pdfFileName: txn.txn_ref_number_char,
+      includeUpiQrOption: true,
+      upiAmount: Number(txn.txn_balance_amount || 0) > 0 ? txn.txn_balance_amount : txn.txn_total_amount,
+    });
   };
 
   const handleShareRowEmail = (txn: SalesTransaction) => {

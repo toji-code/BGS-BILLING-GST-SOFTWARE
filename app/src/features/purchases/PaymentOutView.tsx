@@ -9,6 +9,7 @@ import {
   Clock,
   Link2,
   Printer,
+  MessageSquare,
 } from 'lucide-react';
 import { usePaymentStore } from '../../store/payment.store';
 import { PaymentTransaction } from '../../types/payment';
@@ -18,6 +19,8 @@ import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildPaymentReceiptAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -48,6 +51,7 @@ export const PaymentOutView: React.FC = () => {
   const { accounts, loadAccounts } = useBankingStore();
   const { activeCompany } = useCompanyStore();
   const { setCurrentRoute, setAnalyticsMode } = useUIStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [searchTerm, setSearchTerm] = useState('');
@@ -559,6 +563,48 @@ export const PaymentOutView: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() =>
+                            openWhatsAppShare({
+                              documentType: 'PAYMENT_OUT',
+                              title: `Share Payment Voucher ${r.txn_ref_number_char}`,
+                              refNumber: r.txn_ref_number_char,
+                              date: r.txn_date,
+                              amount: r.total_amount,
+                              defaultPartyId: r.party_id,
+                              defaultPartyName: r.party_name,
+                              defaultPhone: r.party_phone || '',
+                              defaultMessage: `Hello ${r.party_name},\n\nPayment voucher details from ${activeCompany?.name || 'Our Business'}:\n• Voucher #: ${r.txn_ref_number_char}\n• Date: ${r.txn_date}\n• Amount Paid: ₹${Number(r.total_amount || 0).toFixed(2)}\n• Payment Mode: ${r.payment_mode}\n\nThank you!`,
+                              pdfHtmlBuilder: () =>
+                                buildPaymentReceiptAttachmentHtml({
+                                  payment: {
+                                    txn_id: r.txn_id,
+                                    txn_ref_number_char: r.txn_ref_number_char,
+                                    txn_type: TXN_TYPE_PAYMENT_OUT,
+                                    txn_date: r.txn_date,
+                                    party_id: r.party_id,
+                                    party_name: r.party_name,
+                                    party_phone: r.party_phone || '',
+                                    total_amount: r.total_amount,
+                                    payment_mode: r.payment_mode,
+                                    reference_number: r.reference_number || r.cheque_number || '',
+                                    party_balance: Number(
+                                      parties.find((p) => p.name_id === r.party_id)?.amount || 0
+                                    ),
+                                  },
+                                  companyName: activeCompany?.name || 'My Business',
+                                  companyPhone: (activeCompany as any)?.phone || '',
+                                  companyGstin: (activeCompany as any)?.gstin || '',
+                                  companyAddress: (activeCompany as any)?.address || '',
+                                }),
+                              pdfFileName: r.txn_ref_number_char,
+                            })
+                          }
+                          className="p-1.5 hover:bg-emerald-500/15 text-emerald-600 rounded-lg transition"
+                          title="Share Payment Voucher via WhatsApp"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           onClick={() =>
                             setPrintTarget({

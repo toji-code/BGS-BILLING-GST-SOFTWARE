@@ -32,6 +32,8 @@ import { LockScreenOverlay } from './LockScreenOverlay';
 import { AddEditPartyModal } from '../../features/parties/AddEditPartyModal';
 import { AddEditItemModal } from '../../features/items/AddEditItemModal';
 import { GlobalTransactionEditorModal } from '../common/GlobalTransactionEditorModal';
+import { UniversalWhatsAppShareModal } from '../common/UniversalWhatsAppShareModal';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -288,11 +290,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     const unsubRemoteSync = window.api?.onSyncRemoteApplied?.(() => {
       window.dispatchEvent(new CustomEvent('bgs:data-changed'));
     });
+    const unsubWaStatus = useWhatsAppShareStore.getState().initWaStatusTracking();
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('click', handleGlobalFeatureClick, true);
       unsubRemoteSync?.();
+      unsubWaStatus?.();
     };
   }, [fetchCompanies, fetchDbHealth, setSearchOpen, setCreateModalOpen, setCurrentRoute]);
 
@@ -348,6 +352,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <AddEditPartyModal />
       <AddEditItemModal />
       <GlobalTransactionEditorModal />
+      <UniversalWhatsAppShareModal />
     </div>
   );
 };

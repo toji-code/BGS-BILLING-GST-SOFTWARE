@@ -16,6 +16,8 @@ import {
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useSalesStore } from '../../store/sales.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   SalesTransaction,
   TXN_STATUS_CANCELLED,
@@ -45,6 +47,7 @@ export const POSSalesListView: React.FC = () => {
   const { setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { activeCompany } = useCompanyStore();
   const { cancelTransaction } = useSalesStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
@@ -213,13 +216,36 @@ export const POSSalesListView: React.FC = () => {
   };
 
   const handleShareRowWhatsApp = (txn: SalesTransaction) => {
-    const text = encodeURIComponent(
-      `Hello ${txn.customer_name || 'Customer'},\nHere are your POS bill details from ${activeCompany?.name || 'our store'}:\nReference ID: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nAmount Received: ₹${txn.txn_cash_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\nThank you for shopping with us!`
-    );
-    window.open(
-      `https://wa.me/${txn.customer_phone ? txn.customer_phone.replace(/[^0-9]/g, '') : ''}?text=${text}`,
-      '_blank'
-    );
+    openWhatsAppShare({
+      documentType: 'POS_RECEIPT',
+      title: `Share POS Bill ${txn.txn_ref_number_char}`,
+      refNumber: txn.txn_ref_number_char,
+      date: txn.txn_date,
+      amount: txn.txn_total_amount,
+      balanceDue: txn.txn_balance_amount,
+      defaultPartyId: txn.txn_name_id || null,
+      defaultPartyName: txn.customer_name || 'Walk-in Customer',
+      defaultPhone: txn.customer_phone || '',
+      defaultMessage: `Hello ${txn.customer_name || 'Customer'},\n\nHere are your POS bill details from ${activeCompany?.name || 'our store'}:\n• Receipt #: ${txn.txn_ref_number_char}\n• Date: ${txn.txn_date}\n• Total Amount: ₹${Number(txn.txn_total_amount || 0).toFixed(2)}\n• Amount Received: ₹${Number(txn.txn_cash_amount || 0).toFixed(2)}${Number(txn.txn_balance_amount || 0) > 0 ? `\n• Balance Due: ₹${Number(txn.txn_balance_amount).toFixed(2)}` : ''}\n\nThank you for shopping with us!`,
+      pdfHtmlBuilder: async () => {
+        const full = (await window.api.getSalesTransaction(txn.txn_id)) || txn;
+        return buildInvoiceAttachmentHtml({
+          transaction: {
+            ...full,
+            party_name: full.customer_name || 'Walk-in Customer',
+            party_phone: full.customer_phone || '',
+          },
+          companyName: activeCompany?.name || 'My Business',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        });
+      },
+      pdfFileName: txn.txn_ref_number_char,
+      includeUpiQrOption: true,
+      upiAmount: Number(txn.txn_balance_amount || 0) > 0 ? txn.txn_balance_amount : txn.txn_total_amount,
+    });
   };
 
   const handleShareRowEmail = (txn: SalesTransaction) => {

@@ -8,6 +8,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../db/repositories/marketing.repo';
 import { WhatsAppService } from '../services/whatsapp.service';
+import { ActivityLoggerService } from '../services/activity-logger.service';
 
 export function registerWhatsAppIPC(): void {
   const repo = new MarketingRepository();
@@ -50,9 +51,18 @@ export function registerWhatsAppIPC(): void {
     phoneNumber: string;
     message: string;
     refNumber: string;
-    messageType?: 'INVOICE_PDF' | 'PAYMENT_RECEIPT';
+    messageType?: WhatsAppSendSingleRequest['messageType'];
   }) => {
     return WhatsAppService.sendInvoicePdf(payload);
+  });
+
+  ipcMain.handle('whatsapp:render-html-pdf-base64', async (_, payload: {
+    htmlContent: string;
+    fileName: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+  }) => {
+    return WhatsAppService.renderHtmlPdfBase64(payload);
   });
 
   ipcMain.handle('whatsapp:send-bulk', async (_, payload: WhatsAppSendBulkRequest) => {
@@ -77,7 +87,7 @@ export function registerWhatsAppIPC(): void {
     message: string;
     partyId?: number | null;
     partyName: string;
-    messageType?: 'PROMO_POSTER' | 'INVOICE_PDF' | 'PAYMENT_REMINDER' | 'PAYMENT_RECEIPT';
+    messageType?: WhatsAppSendSingleRequest['messageType'];
     refNumber?: string;
   }) => {
     const sanitized = sanitizePhoneForWhatsApp(payload.phoneNumber);
@@ -95,6 +105,17 @@ export function registerWhatsAppIPC(): void {
       messagePreview: payload.message,
       status: 'WA_FALLBACK',
     });
+    try {
+      ActivityLoggerService.log({
+        actionType: 'EXPORT',
+        moduleName: 'WhatsApp',
+        description: `Opened wa.me share for ${payload.partyName} (+${sanitized})${payload.refNumber ? ` [${payload.refNumber}]` : ''}`,
+        entityType: 'whatsapp',
+        entityId: payload.partyId ?? null,
+      });
+    } catch {
+      // ignore if no active DB
+    }
     return { success: true, url, sanitizedPhone: sanitized };
   });
 

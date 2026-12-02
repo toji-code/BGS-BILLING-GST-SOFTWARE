@@ -22,7 +22,10 @@ import {
   ShieldCheck,
   Search,
   X,
+  MessageSquare,
 } from 'lucide-react';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { useLedgerStore } from '../../store/ledger.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
@@ -510,6 +513,88 @@ export const AccountingView: React.FC = () => {
     };
   };
 
+  const handleShareActiveTabWhatsApp = () => {
+    const p = buildPrintableForActiveTab();
+    const compName = activeCompany?.name || 'Our Business';
+    const reportData = p.kind === 'report' ? p.report : null;
+    if (!reportData) return;
+    const summaryText = reportData.summaryCards
+      ?.map((c) => `• ${c.label}: ${c.value}`)
+      .join('\n');
+
+    useWhatsAppShareStore.getState().openWhatsAppShare({
+      documentType: 'REPORT',
+      title: `Share Accounting Statement — ${reportData.title}`,
+      refNumber: reportData.title.replace(/\s+/g, '_'),
+      defaultMessage: `*${reportData.title}* — ${compName}${reportData.dateRange ? `\nPeriod: ${reportData.dateRange}` : ''}${summaryText ? `\n\n${summaryText}` : ''}`,
+      pdfHtmlBuilder: () =>
+        buildGenericReportAttachmentHtml({
+          title: reportData.title,
+          subtitle: `${reportData.subtitle || ''}${reportData.dateRange ? ` (${reportData.dateRange})` : ''}`.trim(),
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          summaryPairs: reportData.summaryCards?.map((c) => ({ label: c.label, value: c.value })),
+          columns: reportData.columns.map((c) => ({ key: c.key, label: c.label, align: c.align })),
+          rows: reportData.rows,
+        }),
+      pdfFileName: `Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`,
+    });
+  };
+
+  const handleShareVoucherWhatsApp = async (row: DayBookItem) => {
+    const compName = activeCompany?.name || 'Our Business';
+    const entry = row.entry_id ? await getJournalEntry(row.entry_id) : null;
+    const lines = entry?.lines || [];
+    const rowAmt = Math.max(Number(row.debit_amount || 0), Number(row.credit_amount || 0));
+    const rowDesc = row.particulars_summary || row.notes || 'Ledger Entry';
+    useWhatsAppShareStore.getState().openWhatsAppShare({
+      documentType: 'ACCOUNTING_VOUCHER',
+      title: `Share Voucher ${row.voucher_number}`,
+      refNumber: row.voucher_number,
+      date: row.entry_date,
+      amount: rowAmt,
+      defaultPartyName: row.party_name || 'Accounting Contact',
+      defaultMessage: `Accounting Voucher from ${compName}:\n• Ref #: ${row.voucher_number}\n• Type: ${row.voucher_type}\n• Date: ${row.entry_date}\n• Party / Narration: ${row.party_name || rowDesc}\n• Amount: ${fmtINR(rowAmt)}`,
+      pdfHtmlBuilder: () =>
+        buildGenericReportAttachmentHtml({
+          title: `ACCOUNTING VOUCHER — ${row.voucher_number}`,
+          subtitle: `${row.voucher_type} | Date: ${row.entry_date}`,
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          summaryPairs: [
+            { label: 'Voucher Ref', value: row.voucher_number },
+            { label: 'Party / Narration', value: row.party_name || rowDesc || '—' },
+            { label: 'Total Amount', value: fmtINR(rowAmt) },
+          ],
+          columns: [
+            { key: 'account', label: 'Account Head' },
+            { key: 'narration', label: 'Narration' },
+            { key: 'debit', label: 'Debit (₹)', align: 'right' },
+            { key: 'credit', label: 'Credit (₹)', align: 'right' },
+          ],
+          rows:
+            lines.length > 0
+              ? lines.map((ln) => ({
+                  account: `${ln.account_code || ''} ${ln.account_name || ''}`.trim(),
+                  narration: ln.narration || rowDesc || '—',
+                  debit: ln.debit_amount > 0 ? fmtINR(ln.debit_amount) : '—',
+                  credit: ln.credit_amount > 0 ? fmtINR(ln.credit_amount) : '—',
+                }))
+              : [
+                  {
+                    account: row.party_name || 'Voucher Entry',
+                    narration: rowDesc || String(row.voucher_type),
+                    debit: fmtINR(row.debit_amount || rowAmt),
+                    credit: fmtINR(row.credit_amount || rowAmt),
+                  },
+                ],
+        }),
+      pdfFileName: row.voucher_number,
+    });
+  };
+
   const handleExportExcel = () => {
     const p = buildPrintableForActiveTab();
     if (p.kind !== 'report') return;
@@ -598,6 +683,15 @@ export const AccountingView: React.FC = () => {
           >
             <Printer className="w-3.5 h-3.5 text-primary" />
             PDF / Print
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleShareActiveTabWhatsApp}
+            className="h-8 text-xs gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            WhatsApp
           </Button>
           <Button variant="outline" size="sm" onClick={handleExportTallyXml} className="h-8 text-xs gap-1">
             <FileCode2 className="w-3.5 h-3.5 text-amber-600" />
@@ -932,6 +1026,17 @@ export const AccountingView: React.FC = () => {
                                   >
                                     <Printer className="w-3.5 h-3.5 text-emerald-600" />
                                     Print Voucher
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      closeMenu();
+                                      void handleShareVoucherWhatsApp(row);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2 text-emerald-600"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    Share via WhatsApp
                                   </button>
                                   {row.entry_id && (
                                     <>

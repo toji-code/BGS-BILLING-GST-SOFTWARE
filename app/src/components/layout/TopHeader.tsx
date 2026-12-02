@@ -16,10 +16,12 @@ import {
   Keyboard,
   CalendarRange,
   LogOut,
+  MessageSquare,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
@@ -32,6 +34,7 @@ export const TopHeader: React.FC = () => {
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
   const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin, canAccessRoute } = useAuthStore();
+  const { waStatus } = useWhatsAppShareStore();
   const canManageCompanies = canRoleManageCompanies(currentUser?.role);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -330,6 +333,41 @@ export const TopHeader: React.FC = () => {
             </button>
           );
         })()}
+
+        {/* Phase 26 Live WhatsApp Status Pill */}
+        {canAccessRoute('marketing') && (
+          <button
+            type="button"
+            onClick={() => {
+              (window as any).__bgsPendingMarketingTab = 'connect';
+              window.dispatchEvent(new CustomEvent('bgs:open-marketing-tab', { detail: { tab: 'connect' } }));
+              setCurrentRoute('marketing');
+            }}
+            title={
+              waStatus.status === 'CONNECTED'
+                ? `WhatsApp Connected: +${waStatus.phoneNumber} (Click to manage)`
+                : 'WhatsApp Not Linked — Click to scan QR code'
+            }
+            className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all hover:opacity-90 ${
+              waStatus.status === 'CONNECTED'
+                ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100'
+                : waStatus.status === 'QR_READY' || waStatus.status === 'CONNECTING'
+                  ? 'border-amber-400/40 bg-amber-500/20 text-amber-100'
+                  : 'border-white/15 bg-white/5 text-slate-300'
+            }`}
+          >
+            <MessageSquare className="w-3 h-3" />
+            <span>
+              {waStatus.status === 'CONNECTED'
+                ? `WA +${waStatus.phoneNumber || 'Linked'}`
+                : waStatus.status === 'QR_READY'
+                  ? 'Scan WA QR'
+                  : waStatus.status === 'CONNECTING'
+                    ? 'WA Connecting'
+                    : 'WA Offline'}
+            </span>
+          </button>
+        )}
 
         {/* User Role Switcher Dropdown */}
         <div className="relative">

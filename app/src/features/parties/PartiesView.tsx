@@ -23,12 +23,18 @@ import {
   ShieldCheck,
   User,
   Users,
+  MessageSquare,
 } from 'lucide-react';
+import { useCompanyStore } from '../../store/company.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 
 export const PartiesView: React.FC = () => {
   const { openEditableTransaction } = useUIStore();
+  const { activeCompany } = useCompanyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
   const {
     parties,
     selectedParty,
@@ -443,6 +449,65 @@ export const PartiesView: React.FC = () => {
                     >
                       <Printer className="w-3 h-3" />
                       Statement
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const bal = Number(selectedParty.amount || 0);
+                        const absBal = Math.abs(bal);
+                        const compName = activeCompany?.name || 'Our Business';
+                        const isRec = bal >= 0;
+                        openWhatsAppShare({
+                          documentType: absBal > 0 && isRec ? 'PARTY_REMINDER' : 'PARTY_STATEMENT',
+                          title:
+                            absBal > 0 && isRec
+                              ? `WhatsApp Balance Reminder — ${selectedParty.full_name}`
+                              : `Share Party Statement — ${selectedParty.full_name}`,
+                          refNumber: `${selectedParty.full_name.replace(/\s+/g, '_')}_Statement`,
+                          amount: absBal,
+                          balanceDue: isRec ? absBal : 0,
+                          defaultPartyId: selectedParty.name_id,
+                          defaultPartyName: selectedParty.full_name,
+                          defaultPhone: selectedParty.phone_number || '',
+                          defaultMessage:
+                            absBal > 0 && isRec
+                              ? `Dear ${selectedParty.full_name},\n\nFriendly payment reminder from ${compName}.\nYour current outstanding balance is ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.\n\nPlease find your ledger statement attached. Thank you!`
+                              : `Hello ${selectedParty.full_name},\n\nPlease find attached your Party Ledger Statement from ${compName}.\nClosing Balance: ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${isRec ? '(Receivable)' : '(Payable)'}.\n\nThank you for your association!`,
+                          pdfHtmlBuilder: () =>
+                            buildGenericReportAttachmentHtml({
+                              title: `PARTY LEDGER STATEMENT — ${selectedParty.full_name}`,
+                              subtitle: `Entries: ${partyTransactions.length} | Closing Balance: ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${isRec ? '(Receivable)' : '(Payable)'}`,
+                              companyName: compName,
+                              companyPhone: (activeCompany as any)?.phone || '',
+                              companyGstin: (activeCompany as any)?.gstin || '',
+                              columns: [
+                                { key: 'date', label: 'Date' },
+                                { key: 'ref', label: 'Ref No' },
+                                { key: 'type', label: 'Type' },
+                                { key: 'debit', label: 'Debit (₹)', align: 'right' },
+                                { key: 'credit', label: 'Credit (₹)', align: 'right' },
+                                { key: 'balance', label: 'Running Bal (₹)', align: 'right' },
+                              ],
+                              rows: partyTransactions.map((tx) => ({
+                                date: tx.date,
+                                ref: tx.voucher_number || '—',
+                                type: tx.voucher_type || String(tx.txn_type || ''),
+                                debit: tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                                credit: tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                                balance: `₹${tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                              })),
+                            }),
+                          pdfFileName: `Statement_${selectedParty.full_name.replace(/\s+/g, '_')}`,
+                          includeUpiQrOption: isRec && absBal > 0,
+                          upiAmount: isRec ? absBal : 0,
+                        });
+                      }}
+                      className="h-7 px-2.5 text-[11px] gap-1 text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10"
+                      title="Send Statement or Payment Reminder on WhatsApp"
+                    >
+                      <MessageSquare className="w-3 h-3" />
+                      WhatsApp
                     </Button>
                     <Button
                       variant="outline"

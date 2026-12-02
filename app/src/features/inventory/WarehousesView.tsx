@@ -21,8 +21,12 @@ import {
   FileSpreadsheet,
   ArrowRight,
   Package,
+  MessageSquare,
 } from 'lucide-react';
 import { useInventoryStore } from '../../store/inventory.store';
+import { useCompanyStore } from '../../store/company.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { useItemStore } from '../../store/item.store';
 import { Store, StoreTransfer, StoreTransferInput, WarehouseInventoryRow } from '../../types/inventory';
 import { Item } from '../../types/item';
@@ -69,6 +73,8 @@ export const WarehousesView: React.FC = () => {
   } = useInventoryStore();
 
   const { items, loadItems } = useItemStore();
+  const { activeCompany } = useCompanyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   // Master-detail state: null selectedStoreId => Consolidated ("All Warehouses")
   const [selectedStoreId, setSelectedStoreId] = useState<number | null>(null);
@@ -324,6 +330,110 @@ export const WarehousesView: React.FC = () => {
       });
       showToast(`Created warehouse "${storeName.trim()}"`);
     }
+  };
+
+  const handleShareTransferChallanWhatsApp = async (transferId: number) => {
+    const full = await window.api.getStoreTransferById(transferId);
+    if (!full) return;
+    const compName = activeCompany?.name || 'Our Business';
+    openWhatsAppShare({
+      documentType: 'STOCK_TRANSFER',
+      title: `Share Transfer Challan ${full.transfer_number}`,
+      refNumber: full.transfer_number,
+      date: full.transfer_date,
+      defaultMessage: `*STOCK TRANSFER CHALLAN: ${full.transfer_number}* (${compName})\n• From: ${full.from_store_name}\n• To: ${full.to_store_name}\n• Date: ${full.transfer_date}\n• Items: ${full.items_count} SKUs | Total Qty: ${full.total_quantity}`,
+      pdfHtmlBuilder: () =>
+        buildGenericReportAttachmentHtml({
+          title: `STOCK TRANSFER CHALLAN — ${full.transfer_number}`,
+          subtitle: `${full.from_store_name} → ${full.to_store_name} | Date: ${full.transfer_date}`,
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          summaryPairs: [
+            { label: 'Source Warehouse', value: full.from_store_name },
+            { label: 'Destination Warehouse', value: full.to_store_name },
+            { label: 'Distinct SKUs', value: String(full.items_count) },
+            { label: 'Total Quantity', value: String(full.total_quantity) },
+          ],
+          columns: [
+            { key: 'sr', label: '#', align: 'center' },
+            { key: 'item_code', label: 'SKU / Code' },
+            { key: 'item_name', label: 'Item Description' },
+            { key: 'batch_number', label: 'Batch No.' },
+            { key: 'quantity', label: 'Transferred Qty', align: 'right' },
+          ],
+          rows: (full.items || []).map((it, idx) => ({
+            sr: idx + 1,
+            item_code: it.item_code || '—',
+            item_name: it.item_name,
+            batch_number: it.batch_number || '—',
+            quantity: it.quantity,
+          })),
+        }),
+      pdfFileName: full.transfer_number,
+    });
+  };
+
+  const handleShareActiveWarehouseTabWhatsApp = () => {
+    const scopeLabel = selectedStore ? `${selectedStore.store_name} (${selectedStore.store_code})` : 'All Warehouses (Consolidated)';
+    const compName = activeCompany?.name || 'Our Business';
+    const title =
+      detailTab === 'inventory'
+        ? `Godown Stock Inventory — ${scopeLabel}`
+        : detailTab === 'movements'
+          ? `Stock Movement Audit Log — ${scopeLabel}`
+          : `Inter-Warehouse Stock Transfers — ${scopeLabel}`;
+
+    openWhatsAppShare({
+      documentType: 'REPORT',
+      title: `Share ${title}`,
+      refNumber: title.replace(/\s+/g, '_'),
+      defaultMessage: `*${title}* — ${compName}\nGenerated: ${new Date().toISOString().split('T')[0]}`,
+      pdfHtmlBuilder: () =>
+        buildGenericReportAttachmentHtml({
+          title,
+          subtitle: scopeLabel,
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          columns:
+            detailTab === 'inventory'
+              ? [
+                  { key: 'item_name', label: 'Item Name' },
+                  { key: 'store_name', label: 'Godown' },
+                  { key: 'quantity', label: 'Qty', align: 'right' },
+                  { key: 'stock_value', label: 'Stock Value (₹)', align: 'right' },
+                ]
+              : [
+                  { key: 'date', label: 'Date' },
+                  { key: 'ref', label: 'Ref #' },
+                  { key: 'summary', label: 'Details' },
+                  { key: 'qty', label: 'Qty', align: 'right' },
+                ],
+          rows:
+            detailTab === 'inventory'
+              ? invSort.sortedItems.map((r) => ({
+                  item_name: r.item_name,
+                  store_name: r.store_name,
+                  quantity: `${r.quantity} ${r.unit_short_name}`,
+                  stock_value: `₹${Number(r.stock_value || 0).toFixed(2)}`,
+                }))
+              : detailTab === 'transfers'
+                ? filteredTransfers.map((t) => ({
+                    date: t.transfer_date,
+                    ref: t.transfer_number,
+                    summary: `${t.from_store_name} → ${t.to_store_name}`,
+                    qty: t.total_quantity,
+                  }))
+                : filteredMovements.map((m: any) => ({
+                    date: String(m.movement_date || m.created_at || '').slice(0, 10),
+                    ref: m.reference_number || m.movement_type || '—',
+                    summary: `${m.item_name || ''} (${m.store_name || ''})`,
+                    qty: m.quantity_delta ?? m.quantity ?? 0,
+                  })),
+        }),
+      pdfFileName: `Warehouse_${detailTab}_${new Date().toISOString().split('T')[0]}`,
+    });
   };
 
   const openTransferChallanPrint = async (transferId: number) => {
@@ -819,6 +929,15 @@ export const WarehousesView: React.FC = () => {
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                 Excel
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleShareActiveWarehouseTabWhatsApp}
+                className="h-8 text-xs gap-1.5 text-emerald-600 border-emerald-500/40 hover:bg-emerald-500/10"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                WhatsApp
+              </Button>
               <Button variant="outline" size="sm" onClick={handlePrintActiveTab} className="h-8 text-xs gap-1.5">
                 <Printer className="w-3.5 h-3.5 text-primary" />
                 Print
@@ -1034,14 +1153,24 @@ export const WarehousesView: React.FC = () => {
                             </td>
                             <td className="py-2.5 px-4 text-muted-foreground truncate max-w-[200px]">{t.notes || '—'}</td>
                             <td className="py-2.5 px-4 text-right">
-                              <button
-                                type="button"
-                                onClick={() => openTransferChallanPrint(t.transfer_id)}
-                                className="px-2.5 py-1 rounded-md border border-border bg-secondary/40 hover:bg-primary/10 hover:text-primary text-[11px] font-semibold inline-flex items-center gap-1"
-                              >
-                                <Printer className="w-3 h-3" />
-                                Challan
-                              </button>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleShareTransferChallanWhatsApp(t.transfer_id)}
+                                  className="px-2 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 text-[11px] font-semibold inline-flex items-center gap-1"
+                                  title="Share Transfer Challan via WhatsApp"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openTransferChallanPrint(t.transfer_id)}
+                                  className="px-2.5 py-1 rounded-md border border-border bg-secondary/40 hover:bg-primary/10 hover:text-primary text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  Challan
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))

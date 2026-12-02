@@ -16,6 +16,7 @@ import {
   sanitizePhoneForWhatsApp,
 } from '../db/repositories/marketing.repo';
 import { PrintService } from './print.service';
+import { ActivityLoggerService } from './activity-logger.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
@@ -394,6 +395,18 @@ class WhatsAppServiceImpl {
         status: 'SENT',
       });
 
+      try {
+        ActivityLoggerService.log({
+          actionType: 'EXPORT',
+          moduleName: 'WhatsApp',
+          description: `Sent WhatsApp ${req.media?.filename ? `with ${req.media.filename}` : 'message'} to ${req.partyName} (+${sanitized})${req.refNumber ? ` [${req.refNumber}]` : ''}`,
+          entityType: 'whatsapp',
+          entityId: logId,
+        });
+      } catch {
+        // Ignore audit failure if no active DB yet
+      }
+
       return { success: true, logId, sanitizedPhone: sanitized };
     } catch (err: any) {
       const errMsg = err?.message || String(err);
@@ -413,6 +426,64 @@ class WhatsAppServiceImpl {
     }
   }
 
+  public async renderHtmlPdfBase64(params: {
+    htmlContent: string;
+    fileName: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+  }): Promise<{
+    success: boolean;
+    base64Data?: string;
+    mimeType: 'application/pdf';
+    filename: string;
+    sizeBytes?: number;
+    error?: string;
+  }> {
+    const tempDir = path.join(app.getPath('temp'), 'bgs-wa-pdfs');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const safeName = (params.fileName || 'Document').replace(/[<>:"/\\|?*]+/g, '_');
+    const outPath = path.join(tempDir, `${safeName}-${Date.now()}.pdf`);
+
+    try {
+      const pdfRes = await PrintService.exportPdf(params.htmlContent, {
+        outputPath: outPath,
+        paperSize: params.paperSize || 'A4',
+        isThermal: Boolean(params.isThermal),
+      });
+
+      if (!pdfRes.success || !pdfRes.filePath || !fs.existsSync(pdfRes.filePath)) {
+        return {
+          success: false,
+          mimeType: 'application/pdf',
+          filename: `${safeName}.pdf`,
+          error: pdfRes.error || 'Failed to render PDF attachment.',
+        };
+      }
+
+      const pdfBuffer = fs.readFileSync(pdfRes.filePath);
+      return {
+        success: true,
+        base64Data: pdfBuffer.toString('base64'),
+        mimeType: 'application/pdf',
+        filename: `${safeName}.pdf`,
+        sizeBytes: pdfBuffer.length,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        mimeType: 'application/pdf',
+        filename: `${safeName}.pdf`,
+        error: err?.message || String(err),
+      };
+    } finally {
+      try {
+        if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+      } catch {
+        // Ignore temp file cleanup errors
+      }
+    }
+  }
+
   public async sendInvoicePdf(params: {
     htmlContent: string;
     fileName: string;
@@ -423,7 +494,7 @@ class WhatsAppServiceImpl {
     phoneNumber: string;
     message: string;
     refNumber: string;
-    messageType?: 'INVOICE_PDF' | 'PAYMENT_RECEIPT';
+    messageType?: WhatsAppSendSingleRequest['messageType'];
   }): Promise<{ success: boolean; error?: string; pdfPath?: string }> {
     const tempDir = path.join(app.getPath('temp'), 'bgs-wa-pdfs');
     fs.mkdirSync(tempDir, { recursive: true });
@@ -597,14 +668,18 @@ class WhatsAppServiceImpl {
           continue;
         }
 
+        const effectiveMsgType =
+          req.messageType ||
+          (req.category === 'PAYMENT_REMINDER' ? 'PAYMENT_REMINDER' : 'PROMO_POSTER');
+
         const res = await this.sendMessage({
           campaignId,
           partyId: recipient.partyId ?? null,
           partyName: recipient.partyName,
           phoneNumber: sanitized,
           message: recipient.renderedMessage,
-          messageType:
-            req.category === 'PAYMENT_REMINDER' ? 'PAYMENT_REMINDER' : 'PROMO_POSTER',
+          messageType: effectiveMsgType,
+          refNumber: recipient.refNumber || req.refNumber,
           media: req.media || null,
         });
 

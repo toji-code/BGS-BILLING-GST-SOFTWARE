@@ -30,6 +30,8 @@ import { useTaxStore } from '../../store/tax.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   CreateLineItemInput,
   CreateSalesTransactionInput,
@@ -742,13 +744,68 @@ Thank you for your business!`;
   const handleShareWhatsApp = () => {
     setShowShareMenu(false);
     const msg = buildShareSummary();
-    const cleanPhone = (activeDraft.customerPhone || '').replace(/[^0-9]/g, '');
-    let url = `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    if (cleanPhone.length >= 10) {
-      const fullPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-      url = `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
-    }
-    window.open(url, '_blank');
+    const refNum = activeDraft.voucherNumber || 'Draft';
+    const docTxnType = docType;
+    const shareDocType =
+      docTxnType === TXN_TYPE_ESTIMATE
+        ? 'ESTIMATE'
+        : docTxnType === TXN_TYPE_PROFORMA_INVOICE
+          ? 'PROFORMA'
+          : docTxnType === TXN_TYPE_SALE_ORDER
+            ? 'SALE_ORDER'
+            : docTxnType === TXN_TYPE_DELIVERY_CHALLAN
+              ? 'DELIVERY_CHALLAN'
+              : docTxnType === TXN_TYPE_SALE_RETURN
+                ? 'CREDIT_NOTE'
+                : 'SALE_INVOICE';
+
+    useWhatsAppShareStore.getState().openWhatsAppShare({
+      documentType: shareDocType,
+      title: `Share Invoice ${refNum}`,
+      refNumber: refNum,
+      date: activeDraft.txnDate,
+      amount: calculationResult.finalTotal,
+      balanceDue: calculationResult.balanceDue,
+      defaultPartyName: activeDraft.customerName || 'Customer',
+      defaultPhone: activeDraft.customerPhone || '',
+      defaultMessage: msg,
+      pdfHtmlBuilder: () =>
+        buildInvoiceAttachmentHtml({
+          transaction: {
+            txn_ref_number_char: refNum,
+            txn_date: activeDraft.txnDate,
+            party_name: activeDraft.customerName || 'Customer',
+            party_phone: activeDraft.customerPhone || '',
+            party_gstin: activeDraft.customerGstin || '',
+            place_of_supply: activeDraft.placeOfSupply || '',
+            txn_sub_total: calculationResult.subtotalTaxable,
+            txn_tax_amount: calculationResult.totalTax,
+            txn_total_amount: calculationResult.finalTotal,
+            txn_cash_amount: calculationResult.amountReceived,
+            txn_balance_amount: calculationResult.balanceDue,
+            line_items: activeDraft.lineItems
+              .filter((l) => l.item_name)
+              .map((l, idx) => ({
+                item_name: l.item_name,
+                hsn_sac_code: l.hsn_sac_code,
+                unit_name: l.unit_name,
+                quantity: l.quantity,
+                priceperunit: l.priceperunit,
+                discount_amount: calculationResult.lines[idx]?.discountAmount || 0,
+                lineitem_tax_amount: calculationResult.lines[idx]?.taxAmount || 0,
+                total_amount: calculationResult.lines[idx]?.lineTotal || 0,
+              })),
+          },
+          companyName: activeCompany?.name || 'Our Company',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        }),
+      pdfFileName: refNum,
+      includeUpiQrOption: true,
+      upiAmount: calculationResult.balanceDue > 0 ? calculationResult.balanceDue : calculationResult.finalTotal,
+    });
   };
 
   const handleShareEmail = () => {
