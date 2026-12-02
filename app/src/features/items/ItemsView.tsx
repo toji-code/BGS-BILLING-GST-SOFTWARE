@@ -14,7 +14,10 @@ import {
   FileText,
   ExternalLink,
   MapPin,
+  Printer,
 } from 'lucide-react';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { useItemStore } from '../../store/item.store';
 import { useUIStore } from '../../store/ui.store';
 import { Item } from '../../types/item';
@@ -73,6 +76,7 @@ function getTxnLabel(txnType: number): string {
 export const ItemsView: React.FC = () => {
   const { openEditableTransaction } = useUIStore();
   const [barcodeModalItem, setBarcodeModalItem] = useState<Item | null>(null);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
   const [isBulkUpdateOpen, setIsBulkUpdateOpen] = useState(false);
   const [isPartyRatesOpen, setIsPartyRatesOpen] = useState(false);
   const [itemHistory, setItemHistory] = useState<ItemTxnRecord[]>([]);
@@ -245,6 +249,55 @@ export const ItemsView: React.FC = () => {
             title="Refresh Items"
           >
             <RefreshCw className="w-3.5 h-3.5" />
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setPrintTarget({
+                kind: 'report',
+                report: {
+                  title: 'INVENTORY & STOCK VALUATION REPORT',
+                  dateRange: `Generated on ${new Date().toLocaleDateString('en-IN')}`,
+                  summaryCards: [
+                    { label: 'Total SKUs', value: `${items.length}` },
+                    {
+                      label: 'Total Stock Value',
+                      value: `₹${(stats?.totalStockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                    },
+                    { label: 'Low Stock Alerts', value: `${stats?.lowStockCount || 0}` },
+                  ],
+                  columns: [
+                    { key: 'name', label: 'Item Name' },
+                    { key: 'hsn', label: 'HSN/SAC', isMono: true },
+                    { key: 'mrp', label: 'MRP (₹)', align: 'right', isCurrency: true },
+                    { key: 'sale', label: 'Sale Price', align: 'right', isCurrency: true },
+                    { key: 'purchase', label: 'Purch. Price', align: 'right', isCurrency: true },
+                    { key: 'stock', label: 'Stock Qty', align: 'right', isMono: true },
+                    { key: 'value', label: 'Stock Value (₹)', align: 'right', isCurrency: true },
+                  ],
+                  rows: items.map((it) => ({
+                    name: it.item_name,
+                    hsn: it.item_hsn_sac_code || '—',
+                    mrp: Number(it.item_mrp || 0).toFixed(2),
+                    sale: Number(it.item_sale_unit_price || 0).toFixed(2),
+                    purchase: Number(it.item_purchase_unit_price || 0).toFixed(2),
+                    stock: `${it.item_stock_quantity || 0} ${it.base_unit_name || 'PCS'}`,
+                    value: `₹${Number(it.item_stock_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                  })),
+                  totalsRow: {
+                    name: 'TOTAL INVENTORY VALUATION',
+                    value: `₹${(stats?.totalStockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                  },
+                },
+              })
+            }
+            className="h-8 text-xs gap-1"
+            title="Print Stock Valuation Report"
+          >
+            <Printer className="w-3.5 h-3.5 text-primary" />
+            <span>Print Stock</span>
           </Button>
 
           <Button
@@ -729,6 +782,12 @@ export const ItemsView: React.FC = () => {
         isOpen={isPartyRatesOpen}
         onClose={() => setIsPartyRatesOpen(false)}
         items={items}
+      />
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
       />
     </div>
   );

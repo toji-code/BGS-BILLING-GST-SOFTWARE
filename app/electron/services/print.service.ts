@@ -1,0 +1,243 @@
+import { BrowserWindow, dialog, WebContents } from 'electron';
+import fs from 'fs';
+
+export interface NativePrintHtmlOptions {
+  silent?: boolean;
+  deviceName?: string;
+  isThermal?: boolean;
+  paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' | 'custom';
+  orientation?: 'portrait' | 'landscape';
+  copies?: number;
+  marginTopMm?: number;
+  marginBottomMm?: number;
+  marginLeftMm?: number;
+  marginRightMm?: number;
+  thermalHeightMm?: number;
+}
+
+export interface ExportPdfOptions {
+  defaultFileName?: string;
+  outputPath?: string; // When supplied (e.g., automated verification or direct save), skip Save Dialog
+  isThermal?: boolean;
+  paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' | 'custom';
+  orientation?: 'portrait' | 'landscape';
+  marginTopMm?: number;
+  marginBottomMm?: number;
+  marginLeftMm?: number;
+  marginRightMm?: number;
+}
+
+function resolveThermalWidthMm(paperSize?: string): number {
+  if (paperSize === '2inch') return 58;
+  if (paperSize === '4inch') return 104;
+  return 80; // default 3inch (80mm roll)
+}
+
+/**
+ * Resolves Electron WebContents.print pageSize (either standard string or { width, height } in microns).
+ */
+function resolveElectronPrintPageSize(options: NativePrintHtmlOptions):
+  | 'A4'
+  | 'A5'
+  | 'Letter'
+  | { width: number; height: number } {
+  if (options.isThermal || options.paperSize === '2inch' || options.paperSize === '3inch' || options.paperSize === '4inch') {
+    const widthMm = resolveThermalWidthMm(options.paperSize);
+    const heightMm = Math.max(120, Math.min(2000, options.thermalHeightMm || 297));
+    return {
+      width: Math.round(widthMm * 1000),
+      height: Math.round(heightMm * 1000),
+    };
+  }
+  if (options.paperSize === 'A5') return 'A5';
+  if (options.paperSize === 'Letter') return 'Letter';
+  return 'A4';
+}
+
+/**
+ * Resolves Electron WebContents.printToPDF pageSize (standard name or { width, height } in inches).
+ */
+function resolvePdfPageSize(options: ExportPdfOptions):
+  | 'A4'
+  | 'A5'
+  | 'Letter'
+  | { width: number; height: number } {
+  if (options.isThermal || options.paperSize === '2inch' || options.paperSize === '3inch' || options.paperSize === '4inch') {
+    const widthInches = resolveThermalWidthMm(options.paperSize) / 25.4;
+    return {
+      width: Number(widthInches.toFixed(3)),
+      height: 11.69, // continuous thermal roll PDF page length
+    };
+  }
+  if (options.paperSize === 'A5') return 'A5';
+  if (options.paperSize === 'Letter') return 'Letter';
+  return 'A4';
+}
+
+async function createHiddenRenderWindow(htmlContent: string): Promise<BrowserWindow> {
+  const printWindow = new BrowserWindow({
+    show: false,
+    width: 1024,
+    height: 1400,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`;
+  await printWindow.loadURL(dataUrl);
+
+  // Ensure fonts and embedded data: images (logos, signatures, QR codes) finish decoding before print/PDF
+  await printWindow.webContents.executeJavaScript(`
+    (async () => {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      const imgs = Array.from(document.images || []);
+      await Promise.all(imgs.map((img) => {
+        if (img.complete) return Promise.resolve();
+        return new Promise((res) => {
+          img.addEventListener('load', res, { once: true });
+          img.addEventListener('error', res, { once: true });
+          setTimeout(res, 1500);
+        });
+      }));
+      await new Promise((r) => setTimeout(r, 120));
+    })()
+  `);
+
+  return printWindow;
+}
+
+export class PrintService {
+  static async listPrinters(sender: WebContents) {
+    const printers = await sender.getPrintersAsync();
+    return printers;
+  }
+
+  static async printHtml(
+    htmlContent: string,
+    options: NativePrintHtmlOptions = {}
+  ): Promise<{ success: boolean; error?: string }> {
+    let printWindow: BrowserWindow | null = null;
+    try {
+      printWindow = await createHiddenRenderWindow(htmlContent);
+
+      const pageSize = resolveElectronPrintPageSize(options);
+      const isThermal = Boolean(
+        options.isThermal ||
+          options.paperSize === '2inch' ||
+          options.paperSize === '3inch' ||
+          options.paperSize === '4inch'
+      );
+
+      const mmToMicrons = (mm: number) => Math.max(0, Math.round(mm * 1000));
+      const margins = isThermal
+        ? { marginType: 'none' as const }
+        : {
+            marginType: 'custom' as const,
+            top: mmToMicrons(options.marginTopMm ?? 6),
+            bottom: mmToMicrons(options.marginBottomMm ?? 6),
+            left: mmToMicrons(options.marginLeftMm ?? 6),
+            right: mmToMicrons(options.marginRightMm ?? 6),
+          };
+
+      return await new Promise((resolve) => {
+        if (!printWindow) {
+          resolve({ success: false, error: 'Print window failed to initialize' });
+          return;
+        }
+
+        printWindow.webContents.print(
+          {
+            silent: options.silent ?? false,
+            printBackground: true,
+            deviceName: options.deviceName || '',
+            copies: Math.max(1, Math.min(20, options.copies || 1)),
+            landscape: isThermal ? false : options.orientation === 'landscape',
+            pageSize: pageSize as any,
+            margins,
+          },
+          (success, failureReason) => {
+            if (printWindow && !printWindow.isDestroyed()) {
+              printWindow.close();
+            }
+            if (!success) {
+              resolve({ success: false, error: failureReason || 'Print cancelled or failed' });
+            } else {
+              resolve({ success: true });
+            }
+          }
+        );
+      });
+    } catch (err: any) {
+      if (printWindow && !printWindow.isDestroyed()) {
+        printWindow.close();
+      }
+      return { success: false, error: err?.message || 'Print failed' };
+    }
+  }
+
+  static async exportPdf(
+    htmlContent: string,
+    options: ExportPdfOptions = {}
+  ): Promise<{ success: boolean; filePath?: string; byteLength?: number; canceled?: boolean; error?: string }> {
+    let printWindow: BrowserWindow | null = null;
+    try {
+      let targetPath = options.outputPath;
+      if (!targetPath) {
+        const sanitizedName = (options.defaultFileName || 'document')
+          .replace(/[<>:"/\\|?*]+/g, '_')
+          .trim();
+        const saveRes = await dialog.showSaveDialog({
+          title: 'Save Document as PDF',
+          defaultPath: `${sanitizedName || 'document'}.pdf`,
+          filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+        });
+        if (saveRes.canceled || !saveRes.filePath) {
+          return { success: false, canceled: true };
+        }
+        targetPath = saveRes.filePath;
+      }
+
+      printWindow = await createHiddenRenderWindow(htmlContent);
+      const isThermal = Boolean(
+        options.isThermal ||
+          options.paperSize === '2inch' ||
+          options.paperSize === '3inch' ||
+          options.paperSize === '4inch'
+      );
+
+      const mmToInches = (mm: number) => Math.max(0, Number((mm / 25.4).toFixed(3)));
+      const pdfBuffer = await printWindow.webContents.printToPDF({
+        printBackground: true,
+        landscape: isThermal ? false : options.orientation === 'landscape',
+        pageSize: resolvePdfPageSize(options) as any,
+        margins: isThermal
+          ? { top: 0.05, bottom: 0.05, left: 0.05, right: 0.05 }
+          : {
+              top: mmToInches(options.marginTopMm ?? 6),
+              bottom: mmToInches(options.marginBottomMm ?? 6),
+              left: mmToInches(options.marginLeftMm ?? 6),
+              right: mmToInches(options.marginRightMm ?? 6),
+            },
+        preferCSSPageSize: false,
+      });
+
+      fs.writeFileSync(targetPath, pdfBuffer);
+      return {
+        success: true,
+        filePath: targetPath,
+        byteLength: pdfBuffer.byteLength,
+      };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'PDF export failed' };
+    } finally {
+      if (printWindow && !printWindow.isDestroyed()) {
+        printWindow.close();
+      }
+    }
+  }
+}

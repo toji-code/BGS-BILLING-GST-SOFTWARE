@@ -11,11 +11,14 @@ import {
   Check,
   AlertCircle,
   RefreshCw,
+  Printer,
 } from 'lucide-react';
 import { ExpenseTransaction, ExpenseCategory, CreateExpenseInput } from '../../types/payment';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import {
   TransactionFilterBar,
@@ -43,6 +46,7 @@ export const ExpensesView: React.FC = () => {
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
   const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
   const [isAddCatModalOpen, setIsAddCatModalOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -432,7 +436,47 @@ export const ExpensesView: React.FC = () => {
         analyticsTitle="Open Purchase & Expense Analytics Dashboard"
         onExportClick={handleExportXLS}
         exportTitle="Export Expenses to Excel / CSV"
-        onPrintClick={() => window.print()}
+        onPrintClick={() =>
+          setPrintTarget({
+            kind: 'report',
+            report: {
+              title: 'EXPENSES REGISTER',
+              dateRange: `${customStartDate} to ${customEndDate}`,
+              filtersText: selectedCategory !== 'ALL' ? `Category: ${selectedCategory}` : undefined,
+              summaryCards: [
+                { label: 'Total Entries', value: `${sortedExpenses.length}` },
+                {
+                  label: 'Total Expense',
+                  value: `₹${sortedExpenses
+                    .reduce((s, e) => s + (e.amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+              ],
+              columns: [
+                { key: 'date', label: 'Date', isMono: true },
+                { key: 'ref', label: 'Voucher No', isMono: true },
+                { key: 'category', label: 'Category' },
+                { key: 'vendor', label: 'Vendor / Payee' },
+                { key: 'account', label: 'Account' },
+                { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+              ],
+              rows: sortedExpenses.map((e) => ({
+                date: e.txn_date,
+                ref: e.txn_ref_number_char,
+                category: e.category_name,
+                vendor: e.vendor_name || '—',
+                account: e.payment_mode === 'CASH' ? 'Cash in Hand' : e.bank_account_name || 'Bank',
+                amount: `₹${(e.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              })),
+              totalsRow: {
+                vendor: 'TOTAL EXPENSES',
+                amount: `₹${sortedExpenses
+                  .reduce((s, e) => s + (e.amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              },
+            },
+          })
+        }
         printTitle="Print Expenses Register"
       >
         {/* Category Filter Pills (Consistent with Sale & Purchase filter bar) */}
@@ -478,18 +522,19 @@ export const ExpensesView: React.FC = () => {
                 <SortableTh label="Payment Account" sortKey="account" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Description / Notes" sortKey="notes" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Amount (₹)" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" />
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     Loading expenses register...
                   </td>
                 </tr>
               ) : sortedExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     <Receipt className="w-10 h-10 mx-auto mb-2 opacity-30" />
                     <p className="font-semibold text-foreground">No expense records found</p>
                     <p className="text-xs mt-0.5">Click "+ Record Expense" to log your first business expense</p>
@@ -530,6 +575,21 @@ export const ExpensesView: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-500 text-sm">
                       ₹ {(exp.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrintTarget({
+                            kind: 'voucher',
+                            voucher: { kind: 'expense', expense: exp },
+                          })
+                        }
+                        className="p-1.5 hover:bg-primary/10 text-primary rounded-lg transition"
+                        title="Print Expense Voucher"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -802,6 +862,12 @@ export const ExpensesView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };

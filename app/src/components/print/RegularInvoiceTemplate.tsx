@@ -1,0 +1,909 @@
+import React, { useEffect, useState } from 'react';
+import {
+  PrintConfig,
+  RegularThemeId,
+} from '../../types/print';
+import {
+  SalesTransaction,
+  TXN_TYPE_DELIVERY_CHALLAN,
+  TXN_TYPE_ESTIMATE,
+  TXN_TYPE_PROFORMA_INVOICE,
+  TXN_TYPE_SALE_INVOICE,
+  TXN_TYPE_SALE_ORDER,
+  TXN_TYPE_SALE_RETURN,
+} from '../../types/transaction';
+import {
+  PurchaseTransaction,
+  TXN_TYPE_PURCHASE_BILL,
+  TXN_TYPE_PURCHASE_ORDER,
+  TXN_TYPE_PURCHASE_RETURN,
+} from '../../types/purchase';
+import { CompanyMeta } from '../../types/company';
+import { BankAccount } from '../../types/banking';
+import { numberToWordsINR } from '../../utils/gst-calculator';
+import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
+import {
+  buildHsnSummary,
+  computeMrpSavings,
+  formatINR,
+  PrintableLineItemLike,
+  resolveEffectiveUpi,
+} from '../../utils/print-calculations';
+
+interface RegularInvoiceTemplateProps {
+  kind: 'sale' | 'purchase';
+  transaction: SalesTransaction | PurchaseTransaction;
+  config: PrintConfig;
+  company?: CompanyMeta | null;
+  bankAccounts?: BankAccount[];
+  previousPartyBalance?: number;
+  copyLabel?: string;
+  previewOverrideTheme?: RegularThemeId;
+}
+
+function getDocumentTitle(
+  kind: 'sale' | 'purchase',
+  txnType: number,
+  config: PrintConfig
+): string {
+  const c = config.customTitles;
+  if (kind === 'purchase') {
+    if (txnType === TXN_TYPE_PURCHASE_ORDER) return c.purchaseOrder || 'PURCHASE ORDER';
+    if (txnType === TXN_TYPE_PURCHASE_RETURN) return c.debitNote || 'DEBIT NOTE / PURCHASE RETURN';
+    if (txnType === TXN_TYPE_PURCHASE_BILL) return c.purchase || 'PURCHASE BILL';
+    return c.purchase || 'PURCHASE BILL';
+  }
+  switch (txnType) {
+    case TXN_TYPE_ESTIMATE:
+      return c.estimate || 'ESTIMATE / QUOTATION';
+    case TXN_TYPE_PROFORMA_INVOICE:
+      return c.proforma || 'PROFORMA INVOICE';
+    case TXN_TYPE_SALE_ORDER:
+      return c.saleOrder || 'SALE ORDER';
+    case TXN_TYPE_DELIVERY_CHALLAN:
+      return c.deliveryChallan || 'DELIVERY CHALLAN';
+    case TXN_TYPE_SALE_RETURN:
+      return c.creditNote || 'CREDIT NOTE / SALE RETURN';
+    case TXN_TYPE_SALE_INVOICE:
+    default:
+      return c.sale || 'TAX INVOICE';
+  }
+}
+
+export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
+  kind,
+  transaction,
+  config,
+  company,
+  bankAccounts = [],
+  previousPartyBalance,
+  copyLabel,
+  previewOverrideTheme,
+}) => {
+  const theme = previewOverrideTheme || config.regularTheme;
+  const isMono = config.blackAndWhiteMode || theme === 'mono-contrast';
+  const accent = isMono ? '#000000' : config.accentColor || '#1d4ed8';
+  const tintBg = isMono ? '#ffffff' : `${accent}10`;
+  const borderCol = isMono || theme === 'tally' || theme === 'double-border' ? '#1e293b' : '#cbd5e1';
+
+  const isSale = kind === 'sale';
+  const saleTxn = isSale ? (transaction as SalesTransaction) : null;
+  const purchTxn = !isSale ? (transaction as PurchaseTransaction) : null;
+
+  const partyName = isSale
+    ? saleTxn?.customer_name || 'Walk-in Cash Customer'
+    : purchTxn?.supplier_name || 'Cash Supplier';
+  const partyPhone = isSale ? saleTxn?.customer_phone : purchTxn?.supplier_phone;
+  const partyGstin = isSale ? saleTxn?.customer_gstin : purchTxn?.supplier_gstin;
+  const partyAddress = isSale ? saleTxn?.customer_address : purchTxn?.supplier_address;
+
+  const docTitle = getDocumentTitle(kind, transaction.txn_type, config);
+  const lineItems = (transaction.line_items || []) as PrintableLineItemLike[];
+
+  const paidAmount = Number(transaction.txn_cash_amount) || 0;
+  const balanceDue = Number(transaction.txn_balance_amount) || 0;
+  const grandTotal = Number(transaction.txn_total_amount) || 0;
+
+  const isInterState =
+    (Number(transaction.txn_igst_amount) || 0) > 0 &&
+    (Number(transaction.txn_cgst_amount) || 0) === 0;
+
+  const hsnRows = buildHsnSummary(lineItems);
+  const { totalMrpSavings } = computeMrpSavings(lineItems, transaction.txn_discount_amount);
+
+  const subTotalTaxable = lineItems.reduce(
+    (sum, item) => sum + (Number(item.lineitem_taxable_amount) || 0),
+    0
+  );
+  const totalQty = lineItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const totalFreeQty = lineItems.reduce(
+    (sum, item) => sum + (Number(item.lineitem_free_quantity) || 0),
+    0
+  );
+
+  // Resolve UPI ID & Bank
+  const resolvedUpi = resolveEffectiveUpi(config, company, bankAccounts);
+  const shouldShowQr =
+    config.showUpiQr &&
+    isSale &&
+    resolvedUpi.upiId.length > 0 &&
+    (!config.upiQrOnlyWhenBalanceDue || balanceDue > 0);
+
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    if (!shouldShowQr || !resolvedUpi.upiId) {
+      setQrDataUrl('');
+      return;
+    }
+    const upiUrl = generateUpiUrl({
+      upiId: resolvedUpi.upiId,
+      payeeName: resolvedUpi.payeeName,
+      amount: balanceDue > 0 ? balanceDue : undefined,
+      transactionNote: transaction.txn_ref_number_char || 'Invoice Payment',
+    });
+    generateQrDataUrl(upiUrl, { width: 140, margin: 1 }).then((url) => {
+      if (active) setQrDataUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [shouldShowQr, resolvedUpi.upiId, resolvedUpi.payeeName, balanceDue, transaction.txn_ref_number_char]);
+
+  const effectiveBankName =
+    config.bankName || resolvedUpi.bankAccount?.bank_name || resolvedUpi.bankAccount?.account_name || '';
+  const effectiveBankAcc = config.bankAccountNumber || resolvedUpi.bankAccount?.account_number || '';
+  const effectiveIfsc = config.bankIfsc || resolvedUpi.bankAccount?.ifsc_code || '';
+  const effectiveBranch = config.bankBranch || '';
+  const hasBankInfo = Boolean(effectiveBankName || effectiveBankAcc || effectiveIfsc);
+
+  // Typography sizing
+  const baseFontClass =
+    theme === 'compact-half' || config.paperSize === 'A5' || config.textSizeScale === 'small'
+      ? 'text-[10px]'
+      : config.textSizeScale === 'large'
+        ? 'text-[12.5px]'
+        : 'text-[11px]';
+
+  // Empty filler rows when enabled
+  const emptyRowCount = config.expandTableToPage
+    ? Math.max(0, Math.max(config.minEmptyRows, 8) - lineItems.length)
+    : Math.max(0, (config.minEmptyRows || 0) - lineItems.length);
+
+  // Prev balance reminder (strictly separate from Grand Total)
+  const prevBal = previousPartyBalance ?? 0;
+  const showPrevBalanceCard =
+    config.showPreviousBalance &&
+    Boolean(transaction.txn_name_id) &&
+    (previousPartyBalance !== undefined && (prevBal !== 0 || balanceDue > 0));
+  const netClosingBalance = prevBal + balanceDue;
+
+  const isDoubleBorder = theme === 'double-border';
+  const isBoldStrip = theme === 'bold-strip';
+  const isMinimal = theme === 'minimal';
+  const isModern = theme === 'modern';
+  const isTally = theme === 'tally' || theme === 'mono-contrast';
+
+  const outerFrameClass = isDoubleBorder
+    ? 'border-4 border-double border-slate-900 p-4'
+    : isMinimal
+      ? 'p-5'
+      : isModern
+        ? 'border border-slate-200 rounded-lg p-5 shadow-none'
+        : 'border border-slate-800 p-4';
+
+  const logoElement =
+    config.showLogo && config.logoDataUrl ? (
+      <img
+        src={config.logoDataUrl}
+        alt="Business Logo"
+        className="max-h-14 max-w-[110px] object-contain shrink-0"
+      />
+    ) : null;
+
+  return (
+    <div
+      className={`bg-white text-slate-900 font-sans leading-snug ${baseFontClass} ${outerFrameClass}`}
+      style={{
+        width: '100%',
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* Multi-copy & Document Type Strip */}
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
+          {transaction.txn_reverse_charge === 1 ? 'Tax Payable Under Reverse Charge: Yes' : ''}
+        </span>
+        {copyLabel && (
+          <span
+            className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 border rounded-sm"
+            style={{ borderColor: borderCol, color: accent }}
+          >
+            {copyLabel}
+          </span>
+        )}
+      </div>
+
+      {/* HEADER */}
+      {isBoldStrip ? (
+        <div
+          className="rounded-md px-4 py-3 mb-3 flex items-center justify-between text-white"
+          style={{ backgroundColor: accent }}
+        >
+          <div className="flex items-center gap-3">
+            {logoElement && (
+              <div className="bg-white p-1 rounded">{logoElement}</div>
+            )}
+            <div>
+              {config.showCompanyName && (
+                <h1 className="text-lg font-black uppercase tracking-tight leading-tight">
+                  {company?.name || 'My Business Enterprise'}
+                </h1>
+              )}
+              {config.showCompanyAddress && company?.state && (
+                <p className="text-[10px] opacity-90">{company.state}</p>
+              )}
+              <div className="flex flex-wrap gap-3 text-[10px] opacity-95 mt-0.5 font-mono">
+                {config.showCompanyGstin && company?.gstin && <span>GSTIN: {company.gstin}</span>}
+                {config.showCompanyPhone && company?.phone && <span>Ph: {company.phone}</span>}
+              </div>
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-base font-black uppercase tracking-wider">{docTitle}</div>
+            <div className="text-[11px] font-mono font-bold mt-0.5">
+              #{transaction.txn_ref_number_char}
+            </div>
+            <div className="text-[10px] opacity-90">Date: {transaction.txn_date}</div>
+          </div>
+        </div>
+      ) : (
+        <div
+          className={`flex justify-between items-start gap-4 pb-3 mb-3 ${
+            isMinimal ? 'border-b border-slate-200' : 'border-b-2'
+          }`}
+          style={!isMinimal ? { borderColor: accent } : undefined}
+        >
+          <div
+            className={`flex items-start gap-3 flex-1 ${
+              config.logoPosition === 'center' ? 'justify-center text-center flex-col items-center' : ''
+            }`}
+          >
+            {config.logoPosition !== 'right' && logoElement}
+            <div>
+              {config.showCompanyName && (
+                <h1
+                  className="text-lg font-black uppercase tracking-tight leading-tight"
+                  style={{ color: isTally ? '#000000' : accent }}
+                >
+                  {company?.name || 'My Business Enterprise'}
+                </h1>
+              )}
+              {config.showCompanyAddress && company?.state && (
+                <p className="text-slate-600 mt-0.5">State / Origin: {company.state}</p>
+              )}
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 font-mono text-[10px] text-slate-700">
+                {config.showCompanyGstin && company?.gstin && (
+                  <span className="font-semibold text-slate-900">GSTIN: {company.gstin}</span>
+                )}
+                {config.showCompanyPhone && company?.phone && <span>Phone: {company.phone}</span>}
+              </div>
+            </div>
+            {config.logoPosition === 'right' && logoElement}
+          </div>
+
+          <div className="text-right shrink-0">
+            <div
+              className="text-base font-black uppercase tracking-wider"
+              style={{ color: accent }}
+            >
+              {docTitle}
+            </div>
+            <div className="mt-1 space-y-0.5 text-[10.5px]">
+              <div>
+                <span className="text-slate-500">{isSale ? 'Invoice No:' : 'Voucher No:'}</span>{' '}
+                <span className="font-mono font-bold text-slate-900">
+                  {transaction.txn_ref_number_char}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500">Date:</span>{' '}
+                <span className="font-semibold text-slate-900">{transaction.txn_date}</span>
+              </div>
+              {config.showInvoiceTime && transaction.txn_date_created && (
+                <div>
+                  <span className="text-slate-500">Time:</span>{' '}
+                  <span className="font-mono text-slate-700">
+                    {new Date(transaction.txn_date_created).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+              )}
+              {purchTxn?.supplier_invoice_number && (
+                <div>
+                  <span className="text-slate-500">Supplier Inv:</span>{' '}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {purchTxn.supplier_invoice_number}
+                  </span>
+                </div>
+              )}
+              {transaction.txn_due_date && (
+                <div>
+                  <span className="text-slate-500">Due Date:</span>{' '}
+                  <span className="font-semibold text-slate-900">{transaction.txn_due_date}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PARTY & METADATA GRID */}
+      <div
+        className={`grid grid-cols-12 gap-3 mb-3 ${
+          isMinimal
+            ? 'pb-2.5 border-b border-slate-200'
+            : isModern
+              ? 'rounded-md border border-slate-200 p-2.5'
+              : 'border p-2.5'
+        }`}
+        style={
+          !isMinimal
+            ? {
+                borderColor: borderCol,
+                backgroundColor: isModern || theme === 'vyapar' ? tintBg : '#ffffff',
+              }
+            : undefined
+        }
+      >
+        <div className="col-span-7 pr-2 border-r border-slate-300">
+          <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
+            {isSale ? 'Bill To / Customer Details' : 'Supplier / Vendor Details'}
+          </div>
+          <div className="font-bold text-[12px] text-slate-950">{partyName}</div>
+          {config.showPartyAddress && partyAddress && (
+            <p className="text-slate-600 mt-0.5 whitespace-pre-line">{partyAddress}</p>
+          )}
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-[10px]">
+            {config.showPartyPhone && partyPhone && (
+              <span>
+                <span className="text-slate-500">Ph:</span>{' '}
+                <span className="font-mono">{partyPhone}</span>
+              </span>
+            )}
+            {config.showPartyGstin && partyGstin && (
+              <span>
+                <span className="text-slate-500">GSTIN:</span>{' '}
+                <span className="font-mono font-semibold">{partyGstin}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="col-span-5 pl-1 space-y-1 text-[10.5px]">
+          {config.showPlaceOfSupply && (
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Place of Supply:</span>
+              <span className="font-semibold text-right">
+                {transaction.txn_place_of_supply || company?.state || 'Local'}
+              </span>
+            </div>
+          )}
+          {config.showPaymentTerms && (
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Payment Mode:</span>
+              <span className="font-semibold text-right">
+                {transaction.payment_type_name || (balanceDue > 0 ? 'Credit / Partial' : 'Cash')}
+              </span>
+            </div>
+          )}
+          {transaction.converted_from_ref_number && (
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-500">Converted From:</span>
+              <span className="font-mono font-semibold text-right">
+                {transaction.converted_from_ref_number}
+              </span>
+            </div>
+          )}
+          <div className="flex justify-between gap-2">
+            <span className="text-slate-500">Status:</span>
+            <span className="font-bold uppercase text-right">
+              {balanceDue <= 0 ? 'PAID' : paidAmount > 0 ? 'PARTIAL PAID' : 'UNPAID'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ITEMS TABLE */}
+      <table
+        className="w-full border-collapse mb-3"
+        style={{ borderColor: borderCol }}
+      >
+        <thead>
+          <tr
+            className="text-[10px] font-bold uppercase"
+            style={{
+              backgroundColor: isMono
+                ? '#f8fafc'
+                : isBoldStrip || isModern
+                  ? accent
+                  : tintBg,
+              color: isBoldStrip || isModern ? (isMono ? '#000000' : '#ffffff') : '#0f172a',
+              borderTop: `1px solid ${borderCol}`,
+              borderBottom: `1px solid ${borderCol}`,
+            }}
+          >
+            <th className="py-1.5 px-1.5 text-center border-x" style={{ borderColor: borderCol, width: 26 }}>
+              #
+            </th>
+            <th className="py-1.5 px-2 text-left border-r" style={{ borderColor: borderCol }}>
+              Item Description
+            </th>
+            {config.colHsn && (
+              <th className="py-1.5 px-1.5 text-center border-r" style={{ borderColor: borderCol }}>
+                HSN/SAC
+              </th>
+            )}
+            {config.colMrp && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                MRP
+              </th>
+            )}
+            {config.colQty && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                Qty
+              </th>
+            )}
+            {config.colFreeQty && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                Free
+              </th>
+            )}
+            {config.colUnit && (
+              <th className="py-1.5 px-1.5 text-center border-r" style={{ borderColor: borderCol }}>
+                Unit
+              </th>
+            )}
+            <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+              Rate
+            </th>
+            {config.colDiscount && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                Disc
+              </th>
+            )}
+            {config.colTaxPercent && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                GST %
+              </th>
+            )}
+            {config.colTaxAmount && (
+              <th className="py-1.5 px-1.5 text-right border-r" style={{ borderColor: borderCol }}>
+                GST Amt
+              </th>
+            )}
+            <th className="py-1.5 px-2 text-right border-r" style={{ borderColor: borderCol }}>
+              Amount (₹)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lineItems.map((item, idx) => {
+            const hsn = item.hsn_sac_code || item.lineitem_hsn_sac_code || '—';
+            const subMeta: string[] = [];
+            if (config.colBatch && item.batch_number) subMeta.push(`Batch: ${item.batch_number}`);
+            if (config.colExpiry && item.expiry_date) subMeta.push(`Exp: ${item.expiry_date}`);
+            if (item.serial_number) subMeta.push(`S/N: ${item.serial_number}`);
+
+            return (
+              <tr
+                key={idx}
+                className="border-b"
+                style={{
+                  borderColor: isMinimal ? '#e2e8f0' : borderCol,
+                  backgroundColor: theme === 'vyapar' && idx % 2 === 1 && !isMono ? '#f8fafc' : '#ffffff',
+                }}
+              >
+                <td className="py-1.5 px-1.5 text-center font-mono border-x" style={{ borderColor: borderCol }}>
+                  {idx + 1}
+                </td>
+                <td className="py-1.5 px-2 border-r" style={{ borderColor: borderCol }}>
+                  <div className="font-semibold text-slate-900">{item.item_name}</div>
+                  {config.colItemDescription && item.item_code && (
+                    <div className="text-[9.5px] text-slate-500">Code: {item.item_code}</div>
+                  )}
+                  {subMeta.length > 0 && (
+                    <div className="text-[9.5px] font-mono text-slate-600">{subMeta.join(' | ')}</div>
+                  )}
+                </td>
+                {config.colHsn && (
+                  <td className="py-1.5 px-1.5 text-center font-mono border-r" style={{ borderColor: borderCol }}>
+                    {hsn}
+                  </td>
+                )}
+                {config.colMrp && (
+                  <td className="py-1.5 px-1.5 text-right font-mono text-slate-600 border-r" style={{ borderColor: borderCol }}>
+                    {Number(item.mrp) > 0 ? formatINR(item.mrp) : '—'}
+                  </td>
+                )}
+                {config.colQty && (
+                  <td className="py-1.5 px-1.5 text-right font-mono font-semibold border-r" style={{ borderColor: borderCol }}>
+                    {item.quantity}
+                  </td>
+                )}
+                {config.colFreeQty && (
+                  <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                    {item.lineitem_free_quantity || 0}
+                  </td>
+                )}
+                {config.colUnit && (
+                  <td className="py-1.5 px-1.5 text-center text-slate-700 border-r" style={{ borderColor: borderCol }}>
+                    {item.unit_name || 'PCS'}
+                  </td>
+                )}
+                <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                  {formatINR(item.priceperunit)}
+                </td>
+                {config.colDiscount && (
+                  <td className="py-1.5 px-1.5 text-right font-mono text-slate-600 border-r" style={{ borderColor: borderCol }}>
+                    {Number(item.discount_amount) > 0 ? formatINR(item.discount_amount) : '—'}
+                  </td>
+                )}
+                {config.colTaxPercent && (
+                  <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                    {Number(item.tax_rate) > 0 ? `${item.tax_rate}%` : '0%'}
+                  </td>
+                )}
+                {config.colTaxAmount && (
+                  <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                    {formatINR(item.lineitem_tax_amount)}
+                  </td>
+                )}
+                <td className="py-1.5 px-2 text-right font-mono font-bold border-r" style={{ borderColor: borderCol }}>
+                  {formatINR(item.total_amount)}
+                </td>
+              </tr>
+            );
+          })}
+
+          {Array.from({ length: emptyRowCount }).map((_, i) => (
+            <tr key={`empty-${i}`} className="border-b" style={{ borderColor: isMinimal ? '#f1f5f9' : borderCol }}>
+              <td className="py-2 px-1.5 border-x" style={{ borderColor: borderCol }}>&nbsp;</td>
+              <td className="py-2 px-2 border-r" style={{ borderColor: borderCol }}>&nbsp;</td>
+              {config.colHsn && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colMrp && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colQty && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colFreeQty && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colUnit && <td className="border-r" style={{ borderColor: borderCol }} />}
+              <td className="border-r" style={{ borderColor: borderCol }} />
+              {config.colDiscount && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colTaxPercent && <td className="border-r" style={{ borderColor: borderCol }} />}
+              {config.colTaxAmount && <td className="border-r" style={{ borderColor: borderCol }} />}
+              <td className="border-r" style={{ borderColor: borderCol }} />
+            </tr>
+          ))}
+
+          {/* Table Totals Bar */}
+          <tr
+            className="font-bold border-b"
+            style={{ borderColor: borderCol, backgroundColor: isMono ? '#ffffff' : '#f8fafc' }}
+          >
+            <td colSpan={2 + (config.colHsn ? 1 : 0) + (config.colMrp ? 1 : 0)} className="py-1.5 px-2 text-right border-x" style={{ borderColor: borderCol }}>
+              Total ({lineItems.length} Items)
+            </td>
+            {config.colQty && (
+              <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                {totalQty}
+              </td>
+            )}
+            {config.colFreeQty && (
+              <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                {totalFreeQty}
+              </td>
+            )}
+            {config.colUnit && <td className="border-r" style={{ borderColor: borderCol }} />}
+            <td className="border-r" style={{ borderColor: borderCol }} />
+            {config.colDiscount && <td className="border-r" style={{ borderColor: borderCol }} />}
+            {config.colTaxPercent && <td className="border-r" style={{ borderColor: borderCol }} />}
+            {config.colTaxAmount && (
+              <td className="py-1.5 px-1.5 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+                {formatINR(transaction.txn_tax_amount)}
+              </td>
+            )}
+            <td className="py-1.5 px-2 text-right font-mono border-r" style={{ borderColor: borderCol }}>
+              {formatINR(grandTotal)}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* MIDDLE SPLIT: BANK / QR / WORDS (LEFT) + TOTALS & YOU SAVED (RIGHT) */}
+      <div className="grid grid-cols-12 gap-3 mb-3 items-start">
+        {/* Left column: Amount in Words, Bank Details, UPI QR, Previous Balance Reminder */}
+        <div className="col-span-7 space-y-2">
+          {config.showAmountInWords && (
+            <div className="border p-2 rounded-sm" style={{ borderColor: borderCol, backgroundColor: isMono ? '#fff' : '#f8fafc' }}>
+              <span className="text-[9.5px] font-bold uppercase text-slate-500 block">
+                Invoice Amount In Words
+              </span>
+              <span className="font-semibold text-slate-900">
+                {numberToWordsINR(grandTotal)}
+              </span>
+            </div>
+          )}
+
+          {/* Bank Details + Dynamic UPI QR */}
+          {((config.showBankDetails && hasBankInfo) || shouldShowQr) && (
+            <div className="flex items-center justify-between gap-3 border p-2 rounded-sm" style={{ borderColor: borderCol }}>
+              {config.showBankDetails && hasBankInfo && (
+                <div className="text-[10px] space-y-0.5 flex-1">
+                  <div className="font-bold uppercase text-slate-700 text-[9.5px]">Bank Details</div>
+                  {effectiveBankName && <div><span className="text-slate-500">Bank:</span> <span className="font-semibold">{effectiveBankName}</span></div>}
+                  {effectiveBankAcc && <div><span className="text-slate-500">A/C No:</span> <span className="font-mono font-semibold">{effectiveBankAcc}</span></div>}
+                  {effectiveIfsc && <div><span className="text-slate-500">IFSC:</span> <span className="font-mono font-semibold">{effectiveIfsc}</span> {effectiveBranch ? `(${effectiveBranch})` : ''}</div>}
+                  {resolvedUpi.upiId && <div><span className="text-slate-500">UPI ID:</span> <span className="font-mono font-semibold">{resolvedUpi.upiId}</span></div>}
+                </div>
+              )}
+
+              {shouldShowQr && (
+                <div className="flex flex-col items-center text-center shrink-0 pl-2 border-l border-slate-200">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="UPI Payment QR"
+                      className="w-20 h-20 object-contain border border-slate-300 p-0.5 bg-white"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 border border-dashed border-slate-400 flex items-center justify-center text-[9px] text-slate-400">
+                      UPI QR
+                    </div>
+                  )}
+                  <span className="text-[8.5px] font-bold mt-0.5 text-slate-700">
+                    Scan to Pay {balanceDue > 0 ? `₹${formatINR(balanceDue)}` : ''}
+                  </span>
+                  <span className="text-[8px] font-mono text-slate-500 max-w-[96px] truncate">
+                    {resolvedUpi.upiId}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Previous Party Balance Reminder (Strict Accounting Separation) */}
+          {showPrevBalanceCard && (
+            <div
+              className="border p-2 rounded-sm flex items-center justify-between gap-2 text-[10px]"
+              style={{ borderColor: borderCol, backgroundColor: isMono ? '#fff' : '#fffbeb' }}
+            >
+              <div>
+                <div className="font-bold text-slate-800 uppercase text-[9px]">
+                  Party Account Balance Reminder (Separate from Invoice Total)
+                </div>
+                <div className="text-slate-600 mt-0.5">
+                  Prev. Balance: <span className="font-mono font-semibold">₹{formatINR(prevBal)}</span>
+                  {' • '}Current Unpaid: <span className="font-mono font-semibold">₹{formatINR(balanceDue)}</span>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-[9px] uppercase text-slate-500 block">Net Receivable</span>
+                <span className="font-mono font-black text-slate-950">₹{formatINR(netClosingBalance)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right column: Summary Breakdown + You Saved */}
+        <div className="col-span-5 border rounded-sm overflow-hidden" style={{ borderColor: borderCol }}>
+          <div className="p-2 space-y-1 font-mono text-[10.5px]">
+            <div className="flex justify-between">
+              <span className="font-sans text-slate-600">Taxable Value</span>
+              <span>₹{formatINR(subTotalTaxable)}</span>
+            </div>
+
+            {config.showTaxBreakup && (
+              <>
+                {isInterState ? (
+                  <div className="flex justify-between">
+                    <span className="font-sans text-slate-600">IGST</span>
+                    <span>₹{formatINR(transaction.txn_igst_amount)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="font-sans text-slate-600">CGST</span>
+                      <span>₹{formatINR(transaction.txn_cgst_amount)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="font-sans text-slate-600">SGST</span>
+                      <span>₹{formatINR(transaction.txn_sgst_amount)}</span>
+                    </div>
+                  </>
+                )}
+                {(Number(transaction.txn_cess_amount) || 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span className="font-sans text-slate-600">Cess</span>
+                    <span>₹{formatINR(transaction.txn_cess_amount)}</span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {(transaction.additional_charges || []).map((ch, idx) => (
+              <div key={idx} className="flex justify-between">
+                <span className="font-sans text-slate-600">{ch.name}</span>
+                <span>₹{formatINR(ch.totalAmount)}</span>
+              </div>
+            ))}
+
+            {(Number(transaction.txn_discount_amount) || 0) > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span className="font-sans">Bill Discount</span>
+                <span>-₹{formatINR(transaction.txn_discount_amount)}</span>
+              </div>
+            )}
+
+            {Math.abs(Number(transaction.txn_round_off_amount) || 0) > 0.001 && (
+              <div className="flex justify-between text-slate-500">
+                <span className="font-sans">Round Off</span>
+                <span>{formatINR(transaction.txn_round_off_amount)}</span>
+              </div>
+            )}
+          </div>
+
+          <div
+            className="px-2.5 py-2 flex justify-between items-center font-black text-[12.5px] border-t"
+            style={{
+              borderColor: borderCol,
+              backgroundColor: isBoldStrip || isModern ? accent : tintBg,
+              color: isBoldStrip || isModern ? (isMono ? '#000' : '#fff') : '#0f172a',
+            }}
+          >
+            <span>GRAND TOTAL</span>
+            <span className="font-mono">₹{formatINR(grandTotal)}</span>
+          </div>
+
+          {config.showReceivedBalance && (
+            <div className="px-2.5 py-1.5 border-t space-y-0.5 text-[10.5px] font-mono bg-white" style={{ borderColor: borderCol }}>
+              <div className="flex justify-between">
+                <span className="font-sans text-slate-600">{isSale ? 'Received' : 'Paid'}</span>
+                <span className="font-semibold text-emerald-700">₹{formatINR(paidAmount)}</span>
+              </div>
+              <div className="flex justify-between font-bold">
+                <span className="font-sans text-slate-800">Balance Due</span>
+                <span style={{ color: balanceDue > 0 ? '#b91c1c' : '#047857' }}>
+                  ₹{formatINR(balanceDue)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {config.showYouSaved && totalMrpSavings > 0 && (
+            <div
+              className="px-2.5 py-1.5 border-t flex justify-between items-center font-bold text-[10.5px]"
+              style={{
+                borderColor: borderCol,
+                backgroundColor: isMono ? '#ffffff' : '#ecfdf5',
+                color: isMono ? '#000000' : '#065f46',
+              }}
+            >
+              <span>You Saved (on MRP / Disc.)</span>
+              <span className="font-mono">₹{formatINR(totalMrpSavings)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* HSN / SAC STATUTORY TAX SUMMARY TABLE */}
+      {config.showHsnSummary && hsnRows.length > 0 && (
+        <div className="mb-3">
+          <div className="text-[9.5px] font-bold uppercase text-slate-600 mb-1">
+            HSN / SAC Tax Summary
+          </div>
+          <table className="w-full border-collapse text-[9.5px] font-mono" style={{ borderColor: borderCol }}>
+            <thead>
+              <tr className="border-y font-sans font-bold bg-slate-50" style={{ borderColor: borderCol }}>
+                <th className="py-1 px-2 text-left border-x" style={{ borderColor: borderCol }}>HSN / SAC</th>
+                <th className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>Taxable Value</th>
+                {isInterState ? (
+                  <th className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>IGST Amount</th>
+                ) : (
+                  <>
+                    <th className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>CGST</th>
+                    <th className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>SGST</th>
+                  </>
+                )}
+                <th className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>Total Tax</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hsnRows.map((row, idx) => (
+                <tr key={idx} className="border-b" style={{ borderColor: borderCol }}>
+                  <td className="py-1 px-2 border-x" style={{ borderColor: borderCol }}>
+                    {row.hsn} <span className="text-slate-500">({row.taxRate}%)</span>
+                  </td>
+                  <td className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>
+                    ₹{formatINR(row.taxableValue)}
+                  </td>
+                  {isInterState ? (
+                    <td className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>
+                      ₹{formatINR(row.igstAmount)}
+                    </td>
+                  ) : (
+                    <>
+                      <td className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>
+                        ₹{formatINR(row.cgstAmount)}
+                      </td>
+                      <td className="py-1 px-2 text-right border-r" style={{ borderColor: borderCol }}>
+                        ₹{formatINR(row.sgstAmount)}
+                      </td>
+                    </>
+                  )}
+                  <td className="py-1 px-2 text-right font-bold border-r" style={{ borderColor: borderCol }}>
+                    ₹{formatINR(row.totalTaxAmount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* FOOTER: TERMS, DESCRIPTION & SIGNATURES */}
+      <div className="grid grid-cols-12 gap-3 pt-2 border-t items-end" style={{ borderColor: borderCol }}>
+        <div className="col-span-7 space-y-1.5 text-[9.5px] text-slate-600">
+          {config.showDescription && (transaction.txn_notes || saleTxn?.txn_description) && (
+            <div>
+              <span className="font-bold text-slate-800">Notes / Description: </span>
+              <span>{transaction.txn_notes || saleTxn?.txn_description}</span>
+            </div>
+          )}
+          {config.showTerms && (transaction.txn_terms || config.defaultTerms) && (
+            <div>
+              <span className="font-bold text-slate-800 block">Terms & Conditions:</span>
+              <p className="whitespace-pre-line">{transaction.txn_terms || config.defaultTerms}</p>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-4 pt-2 text-[9px] font-semibold text-slate-700">
+            {config.showReceivedBy && <span>Received By: ________________</span>}
+            {config.showDeliveredBy && <span>Delivered By: ________________</span>}
+            {config.showCustomerSignature && <span>Customer Signature: ________________</span>}
+          </div>
+        </div>
+
+        <div className="col-span-5 text-right flex flex-col items-end justify-end">
+          {config.showSignature && (
+            <div className="text-center min-w-[140px]">
+              <div className="text-[9px] font-semibold text-slate-500 mb-1">
+                For {company?.name || 'Business'}
+              </div>
+              {config.signatureDataUrl ? (
+                <img
+                  src={config.signatureDataUrl}
+                  alt="Signature"
+                  className="h-10 mx-auto object-contain mb-1"
+                />
+              ) : (
+                <div className="h-8" />
+              )}
+              <div className="border-t border-slate-500 pt-0.5 text-[9.5px] font-bold text-slate-900">
+                {config.signatureLabel || 'Authorized Signatory'}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {(config.showJurisdiction || config.showComputerGeneratedNote) && (
+        <div className="mt-2 pt-1.5 border-t border-slate-200 flex justify-between text-[8.5px] text-slate-500">
+          <span>{config.showJurisdiction ? config.jurisdictionText : ''}</span>
+          <span>
+            {config.showComputerGeneratedNote ? 'This is a computer-generated invoice.' : ''}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};

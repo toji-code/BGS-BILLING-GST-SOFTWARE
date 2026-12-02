@@ -18,6 +18,8 @@ import {
   AlertCircle,
   Trash2,
   ExternalLink,
+  Printer,
+  Check,
 } from 'lucide-react';
 import { useBankingStore } from '../../store/banking.store';
 import { usePaymentStore } from '../../store/payment.store';
@@ -26,6 +28,10 @@ import { BankAccount, ChequeRecord } from '../../types/banking';
 import { UpiQrCode } from '../../components/common/UpiQrCode';
 import { TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { useUIStore } from '../../store/ui.store';
+import { usePrintStore } from '../../store/print.store';
+import { useCompanyStore } from '../../store/company.store';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 export const CashBankView: React.FC = () => {
@@ -62,9 +68,20 @@ export const CashBankView: React.FC = () => {
 
   const { parties, loadParties } = usePartyStore();
 
-  const { currentRoute } = useUIStore();
+  const { currentRoute, setCurrentRoute } = useUIStore();
+  const { config: printConfig, loadConfig: loadPrintConfig, setBusinessUpi } = usePrintStore();
+  const { activeCompany } = useCompanyStore();
   const [activeTab, setActiveTab] = useState<'accounts' | 'payments' | 'cheques' | 'expenses' | 'loans' | 'assets'>('accounts');
   const [searchTerm, setSearchTerm] = useState('');
+  const [isBusinessUpiOpen, setIsBusinessUpiOpen] = useState(false);
+  const [businessUpiInput, setBusinessUpiInput] = useState('');
+  const [businessUpiPayeeInput, setBusinessUpiPayeeInput] = useState('');
+  const [upiSaveSuccess, setUpiSaveSuccess] = useState(false);
+  const [printPreviewTarget, setPrintPreviewTarget] = useState<PrintPreviewTarget | null>(null);
+
+  useEffect(() => {
+    loadPrintConfig();
+  }, [loadPrintConfig]);
 
   useEffect(() => {
     if (currentRoute === 'banking-banks' || currentRoute === 'banking') {
@@ -77,8 +94,13 @@ export const CashBankView: React.FC = () => {
       setActiveTab('loans');
     } else if (currentRoute === 'banking-assets') {
       setActiveTab('assets');
+    } else if (currentRoute === 'banking-upi') {
+      setActiveTab('accounts');
+      setBusinessUpiInput(printConfig.upiId || '');
+      setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
+      setIsBusinessUpiOpen(true);
     }
-  }, [currentRoute]);
+  }, [currentRoute, printConfig.upiId, printConfig.upiPayeeName, activeCompany?.name]);
 
   // Loans & Assets State
   const [loans, setLoans] = useState<any[]>([]);
@@ -567,6 +589,70 @@ export const CashBankView: React.FC = () => {
             >
               <Plus className="w-3.5 h-3.5" />
               + Add Expense
+            </button>
+            <button
+              onClick={() => {
+                setBusinessUpiInput(printConfig.upiId || '');
+                setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
+                setIsBusinessUpiOpen(true);
+              }}
+              className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-400 border border-indigo-500/30 flex items-center gap-1.5 transition"
+              title="Set Business UPI ID for Invoice QR Codes"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              {printConfig.upiId ? `UPI: ${printConfig.upiId}` : 'Setup Business UPI'}
+            </button>
+            <button
+              onClick={() =>
+                setPrintPreviewTarget({
+                  kind: 'report',
+                  report: {
+                    title: 'CASH & BANK TREASURY SUMMARY',
+                    subtitle: 'All Bank Accounts, UPI Handles & Cash Register Balances',
+                    dateRange: `As of ${new Date().toLocaleDateString('en-IN')}`,
+                    summaryCards: [
+                      {
+                        label: 'Cash-in-Hand',
+                        value: `₹${(cashSummary?.cashInHandBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                      },
+                      {
+                        label: 'Active Accounts',
+                        value: `${accounts.length}`,
+                      },
+                      {
+                        label: 'Business UPI ID',
+                        value: printConfig.upiId || 'Not Set',
+                      },
+                    ],
+                    columns: [
+                      { key: 'name', label: 'Account Name' },
+                      { key: 'bank', label: 'Bank / Type' },
+                      { key: 'acno', label: 'A/C Number', isMono: true },
+                      { key: 'ifsc', label: 'IFSC', isMono: true },
+                      { key: 'upi', label: 'UPI ID', isMono: true },
+                      { key: 'balance', label: 'Balance (₹)', align: 'right', isCurrency: true },
+                    ],
+                    rows: accounts.map((acc) => ({
+                      name: acc.account_name,
+                      bank: acc.bank_name || acc.account_type || 'Cash',
+                      acno: acc.account_number || '—',
+                      ifsc: acc.ifsc_code || '—',
+                      upi: acc.upi_id || '—',
+                      balance: `₹${(acc.current_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                    })),
+                    totalsRow: {
+                      name: 'TOTAL TREASURY BALANCE',
+                      balance: `₹${accounts
+                        .reduce((s, a) => s + (a.current_balance || 0), 0)
+                        .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                    },
+                  },
+                })
+              }
+              className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border flex items-center gap-1.5 transition"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print Statement
             </button>
           </div>
         </div>
@@ -2306,6 +2392,138 @@ export const CashBankView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* MODAL 8: BUSINESS UPI ID SETUP (Synced with Invoice QR Printing) */}
+      {isBusinessUpiOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2.5">
+                <QrCode className="w-5 h-5 text-indigo-500" />
+                <div>
+                  <h3 className="font-bold text-base">Business UPI ID Setup</h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Used to generate dynamic scannable UPI QR codes for unpaid invoice balances
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setIsBusinessUpiOpen(false);
+                  if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
+                }}
+                className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">
+                    Primary Business UPI ID *
+                  </label>
+                  <input
+                    type="text"
+                    value={businessUpiInput}
+                    onChange={(e) => setBusinessUpiInput(e.target.value)}
+                    placeholder="e.g. yourshop@okaxis"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">
+                    Payee Display Name
+                  </label>
+                  <input
+                    type="text"
+                    value={businessUpiPayeeInput}
+                    onChange={(e) => setBusinessUpiPayeeInput(e.target.value)}
+                    placeholder={activeCompany?.name || 'Business Name'}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground"
+                  />
+                </div>
+              </div>
+
+              {accounts.some((a) => a.upi_id && a.upi_id.trim()) && (
+                <div>
+                  <span className="block text-[11px] font-semibold text-muted-foreground mb-1.5">
+                    Quick-pick from existing Bank Accounts:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {accounts
+                      .filter((a) => a.upi_id && a.upi_id.trim())
+                      .map((a) => (
+                        <button
+                          key={a.account_id}
+                          type="button"
+                          onClick={() => {
+                            setBusinessUpiInput(a.upi_id || '');
+                            setBusinessUpiPayeeInput(activeCompany?.name || a.account_name);
+                          }}
+                          className="px-2.5 py-1 rounded-md border border-border bg-secondary/50 hover:bg-secondary text-[11px] font-mono"
+                        >
+                          {a.account_name}: {a.upi_id}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-center pt-2">
+                <UpiQrCode
+                  upiId={businessUpiInput.trim()}
+                  payeeName={businessUpiPayeeInput.trim() || activeCompany?.name || 'Merchant'}
+                  size={150}
+                  showDetails
+                />
+              </div>
+
+              {upiSaveSuccess && (
+                <div className="flex items-center gap-2 text-emerald-500 font-semibold justify-center">
+                  <Check className="w-4 h-4" />
+                  Business UPI ID saved! All printed &amp; thermal bills will use this QR code.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsBusinessUpiOpen(false);
+                    if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
+                  }}
+                  className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground font-semibold"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await setBusinessUpi(businessUpiInput, businessUpiPayeeInput);
+                    const defaultBank = accounts.find((a) => a.account_id > 1 && a.is_default === 1);
+                    if (defaultBank && businessUpiInput.trim() && !defaultBank.upi_id) {
+                      await updateAccount(defaultBank.account_id, { upi_id: businessUpiInput.trim() });
+                    }
+                    setUpiSaveSuccess(true);
+                    setTimeout(() => setUpiSaveSuccess(false), 3000);
+                  }}
+                  className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold"
+                >
+                  Save Business UPI ID
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <UniversalPrintPreviewModal
+        target={printPreviewTarget}
+        isOpen={Boolean(printPreviewTarget)}
+        onClose={() => setPrintPreviewTarget(null)}
+      />
     </div>
   );
 };

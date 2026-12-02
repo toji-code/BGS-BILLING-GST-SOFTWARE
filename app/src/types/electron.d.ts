@@ -374,7 +374,36 @@ export interface ElectronAPI {
 
   // Native Print Bridge APIs
   listPrinters: () => Promise<{ success: boolean; printers: any[]; error?: string }>;
-  printHtml: (htmlContent: string, options?: { silent?: boolean; deviceName?: string; isThermal?: boolean; copies?: number }) => Promise<{ success: boolean; error?: string }>;
+  printHtml: (
+    htmlContent: string,
+    options?: {
+      silent?: boolean;
+      deviceName?: string;
+      isThermal?: boolean;
+      paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' | 'custom';
+      orientation?: 'portrait' | 'landscape';
+      copies?: number;
+      marginTopMm?: number;
+      marginBottomMm?: number;
+      marginLeftMm?: number;
+      marginRightMm?: number;
+      thermalHeightMm?: number;
+    }
+  ) => Promise<{ success: boolean; error?: string }>;
+  exportPdf: (
+    htmlContent: string,
+    options?: {
+      defaultFileName?: string;
+      outputPath?: string;
+      isThermal?: boolean;
+      paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' | 'custom';
+      orientation?: 'portrait' | 'landscape';
+      marginTopMm?: number;
+      marginBottomMm?: number;
+      marginLeftMm?: number;
+      marginRightMm?: number;
+    }
+  ) => Promise<{ success: boolean; filePath?: string; byteLength?: number; canceled?: boolean; error?: string }>;
 
   // Live Google OAuth 2.0 & Drive Backup APIs
   getGoogleCloudStatus: () => Promise<{

@@ -87,6 +87,7 @@ export const App: React.FC = () => {
       case 'banking-cheques':
       case 'banking-loans':
       case 'banking-assets':
+      case 'banking-upi':
         return <CashBankView />;
       case 'warehouses':
         return <WarehousesView />;

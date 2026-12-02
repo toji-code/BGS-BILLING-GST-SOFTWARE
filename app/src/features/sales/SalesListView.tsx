@@ -44,6 +44,8 @@ import {
 } from '../../types/transaction';
 import { SaleInvoiceFormView } from './SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from './InvoicePrintPreviewModal';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import {
@@ -87,6 +89,7 @@ export const SalesListView: React.FC = () => {
   const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
   const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
   const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
+  const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   // Point 15: Map current route from LeftSidebar directly to activeDocType
   useEffect(() => {
@@ -397,7 +400,58 @@ export const SalesListView: React.FC = () => {
         analyticsTitle="Open Sales Analytics Dashboard"
         onExportClick={handleExportXLS}
         exportTitle="Export to Excel / CSV (.xlsx)"
-        onPrintClick={() => window.print()}
+        onPrintClick={() =>
+          setRegisterPrintTarget({
+            kind: 'report',
+            report: {
+              title: 'SALES TRANSACTIONS REGISTER',
+              dateRange: `${customStartDate} to ${customEndDate}`,
+              summaryCards: [
+                { label: 'Bills Count', value: `${sortedAndFilteredTxns.length}` },
+                {
+                  label: 'Total Amount',
+                  value: `₹${sortedAndFilteredTxns
+                    .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+                {
+                  label: 'Balance Due',
+                  value: `₹${sortedAndFilteredTxns
+                    .reduce((s, t) => s + (t.txn_balance_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+              ],
+              columns: [
+                { key: 'date', label: 'Date', isMono: true },
+                { key: 'ref', label: 'Invoice #', isMono: true },
+                { key: 'customer', label: 'Customer Name' },
+                { key: 'total', label: 'Total (₹)', align: 'right', isCurrency: true },
+                { key: 'received', label: 'Received (₹)', align: 'right', isCurrency: true },
+                { key: 'balance', label: 'Balance (₹)', align: 'right', isCurrency: true },
+              ],
+              rows: sortedAndFilteredTxns.map((t) => ({
+                date: t.txn_date,
+                ref: t.txn_ref_number_char,
+                customer: t.customer_name || 'Walk-in Cash',
+                total: `₹${(t.txn_total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                received: `₹${(t.txn_cash_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                balance: `₹${(t.txn_balance_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              })),
+              totalsRow: {
+                customer: 'TOTAL',
+                total: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                received: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_cash_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                balance: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_balance_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              },
+            },
+          })
+        }
         printTitle="Print Sales Register"
       >
         {/* Status Filter Pills */}
@@ -664,6 +718,12 @@ export const SalesListView: React.FC = () => {
         isOpen={isPrintModalOpen}
         onClose={closePrintModal}
         transaction={printingTransaction}
+      />
+
+      <UniversalPrintPreviewModal
+        target={registerPrintTarget}
+        isOpen={Boolean(registerPrintTarget)}
+        onClose={() => setRegisterPrintTarget(null)}
       />
     </div>
   );

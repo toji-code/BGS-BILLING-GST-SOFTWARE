@@ -25,6 +25,7 @@ export type AppRoute =
   | 'banking-cheques'
   | 'banking-loans'
   | 'banking-assets'
+  | 'banking-upi'
   | 'warehouses'
   | 'batch-serial'
   | 'manufacturing'

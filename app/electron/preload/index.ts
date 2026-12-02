@@ -247,6 +247,7 @@ contextBridge.exposeInMainWorld('api', {
   // Native Print Bridge APIs
   listPrinters: () => ipcRenderer.invoke('print:listPrinters'),
   printHtml: (htmlContent: string, options?: any) => ipcRenderer.invoke('print:html', htmlContent, options),
+  exportPdf: (htmlContent: string, options?: any) => ipcRenderer.invoke('print:exportPdf', htmlContent, options),
 
   // Live Google OAuth 2.0 & Drive Backup APIs
   getGoogleCloudStatus: () => ipcRenderer.invoke('google:getStatus'),

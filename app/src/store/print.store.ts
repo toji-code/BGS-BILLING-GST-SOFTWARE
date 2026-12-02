@@ -1,0 +1,225 @@
+import { create } from 'zustand';
+import {
+  DEFAULT_PRINT_CONFIG,
+  PrintConfig,
+} from '../types/print';
+
+export interface SystemPrinterInfo {
+  name: string;
+  displayName?: string;
+  description?: string;
+  status?: number;
+  isDefault?: boolean;
+}
+
+interface PrintStoreState {
+  config: PrintConfig;
+  printers: SystemPrinterInfo[];
+  loaded: boolean;
+  saving: boolean;
+
+  loadConfig: () => Promise<void>;
+  updateConfig: (partial: Partial<PrintConfig>) => Promise<void>;
+  updateCustomTitle: (key: keyof PrintConfig['customTitles'], value: string) => Promise<void>;
+  resetConfig: () => Promise<void>;
+  loadPrinters: () => Promise<void>;
+  setBusinessUpi: (upiId: string, payeeName?: string) => Promise<void>;
+}
+
+const STORAGE_KEY = 'billing_print_config_v2';
+
+function mergeWithDefaults(raw: Partial<PrintConfig> | null | undefined): PrintConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PRINT_CONFIG };
+  return {
+    ...DEFAULT_PRINT_CONFIG,
+    ...raw,
+    copyLabels: Array.isArray(raw.copyLabels) && raw.copyLabels.length === 3
+      ? (raw.copyLabels as [string, string, string])
+      : [...DEFAULT_PRINT_CONFIG.copyLabels],
+    customTitles: {
+      ...DEFAULT_PRINT_CONFIG.customTitles,
+      ...(raw.customTitles || {}),
+    },
+  };
+}
+
+function syncLegacyKeys(cfg: PrintConfig): Record<string, string> {
+  const b = (v: boolean) => (v ? '1' : '0');
+  return {
+    print_default_mode: cfg.defaultMode,
+    print_regular_theme: cfg.regularTheme,
+    print_paper_size: cfg.paperSize,
+    print_accent_color: cfg.accentColor,
+    print_bw_mode: b(cfg.blackAndWhiteMode),
+    print_show_logo: b(cfg.showLogo),
+    print_show_address: b(cfg.showCompanyAddress),
+    print_show_gstin: b(cfg.showCompanyGstin),
+    print_show_bank_details: b(cfg.showBankDetails),
+    print_show_upi_qr: b(cfg.showUpiQr),
+    print_show_terms: b(cfg.showTerms),
+    print_show_you_saved: b(cfg.showYouSaved),
+    print_show_prev_balance: b(cfg.showPreviousBalance),
+    print_show_hsn_summary: b(cfg.showHsnSummary),
+    thermal_theme: cfg.thermalTheme,
+    thermal_page_size: cfg.thermalPageSize,
+    thermal_bold_styling: b(cfg.thermalBoldHeaders),
+    thermal_auto_cut: b(cfg.thermalAutoCut),
+    thermal_open_cash_drawer: b(cfg.thermalOpenCashDrawer),
+    thermal_print_upi_qr: b(cfg.thermalShowUpiQr),
+    business_upi_id: cfg.upiId || '',
+    business_upi_payee_name: cfg.upiPayeeName || '',
+  };
+}
+
+async function persistConfig(cfg: PrintConfig): Promise<void> {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    const legacy = syncLegacyKeys(cfg);
+    Object.entries(legacy).forEach(([k, v]) => localStorage.setItem('setting_' + k, v));
+    if (window.api?.setSetting) {
+      await window.api.setSetting('print_config_v2', JSON.stringify(cfg));
+      // Mirror critical flat keys for cross-module lookup
+      await Promise.all([
+        window.api.setSetting('business_upi_id', cfg.upiId || ''),
+        window.api.setSetting('business_upi_payee_name', cfg.upiPayeeName || ''),
+        window.api.setSetting('print_default_mode', cfg.defaultMode),
+        window.api.setSetting('print_show_you_saved', cfg.showYouSaved ? '1' : '0'),
+        window.api.setSetting('print_show_upi_qr', cfg.showUpiQr ? '1' : '0'),
+        window.api.setSetting('print_paper_size', cfg.paperSize),
+      ]);
+    }
+  } catch (err) {
+    console.error('[PrintStore] Persist failed:', err);
+  }
+}
+
+export const usePrintStore = create<PrintStoreState>((set, get) => ({
+  config: (() => {
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (cached) return mergeWithDefaults(JSON.parse(cached));
+    } catch {
+      // ignore invalid cache
+    }
+    return { ...DEFAULT_PRINT_CONFIG };
+  })(),
+  printers: [],
+  loaded: false,
+  saving: false,
+
+  loadConfig: async () => {
+    try {
+      if (window.api?.getSettings) {
+        const all = await window.api.getSettings();
+        let merged = { ...DEFAULT_PRINT_CONFIG };
+        if (all?.print_config_v2) {
+          try {
+            merged = mergeWithDefaults(JSON.parse(all.print_config_v2));
+          } catch {
+            // fallback to legacy settings below
+          }
+        } else if (all) {
+          // Migrate legacy print_* keys seamlessly on first load
+          const bool = (k: string, d: boolean) => (all[k] === undefined ? d : all[k] === '1' || all[k] === 'true');
+          merged = mergeWithDefaults({
+            showLogo: bool('print_show_logo', true),
+            showCompanyAddress: bool('print_show_address', true),
+            showCompanyGstin: bool('print_show_gstin', true),
+            showBankDetails: bool('print_show_bank_details', true),
+            showUpiQr: bool('print_show_upi_qr', true),
+            showTerms: bool('print_show_terms', true),
+            paperSize: (all.print_paper_size as any) || 'A4',
+            thermalBoldHeaders: bool('thermal_bold_styling', true),
+            thermalAutoCut: bool('thermal_auto_cut', true),
+            thermalOpenCashDrawer: bool('thermal_open_cash_drawer', false),
+            thermalShowUpiQr: bool('thermal_print_upi_qr', true),
+            upiId: all.business_upi_id || '',
+            upiPayeeName: all.business_upi_payee_name || '',
+          });
+        }
+
+        // Always respect explicit business_upi_id if set outside print_config_v2
+        if (all?.business_upi_id && !merged.upiId) {
+          merged.upiId = all.business_upi_id;
+        }
+        if (all?.business_upi_payee_name && !merged.upiPayeeName) {
+          merged.upiPayeeName = all.business_upi_payee_name;
+        }
+
+        // Also check active bank accounts for default UPI ID and bank details if blank
+        if (window.api.listBankAccounts) {
+          const bankRes = await window.api.listBankAccounts();
+          if (bankRes?.success && bankRes.accounts) {
+            const upiBank = bankRes.accounts.find((a) => a.upi_id && a.upi_id.trim().length > 0);
+            const firstBank = bankRes.accounts.find((a) => a.account_id > 1 || a.bank_name);
+            if (!merged.upiId && upiBank?.upi_id) {
+              merged.upiId = upiBank.upi_id.trim();
+            }
+            if (!merged.bankName && firstBank) {
+              merged.bankName = firstBank.bank_name || firstBank.account_name || '';
+              merged.bankAccountNumber = firstBank.account_number || '';
+              merged.bankIfsc = firstBank.ifsc_code || '';
+            }
+          }
+        }
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        set({ config: merged, loaded: true });
+        return;
+      }
+      set({ loaded: true });
+    } catch (err) {
+      console.error('[PrintStore] loadConfig error:', err);
+      set({ loaded: true });
+    }
+  },
+
+  updateConfig: async (partial) => {
+    const next = mergeWithDefaults({ ...get().config, ...partial });
+    set({ config: next, saving: true });
+    await persistConfig(next);
+    set({ saving: false });
+  },
+
+  updateCustomTitle: async (key, value) => {
+    const current = get().config;
+    const next: PrintConfig = {
+      ...current,
+      customTitles: {
+        ...current.customTitles,
+        [key]: value,
+      },
+    };
+    set({ config: next, saving: true });
+    await persistConfig(next);
+    set({ saving: false });
+  },
+
+  resetConfig: async () => {
+    const next = { ...DEFAULT_PRINT_CONFIG };
+    set({ config: next, saving: true });
+    await persistConfig(next);
+    set({ saving: false });
+  },
+
+  loadPrinters: async () => {
+    try {
+      if (window.api?.listPrinters) {
+        const res = await window.api.listPrinters();
+        if (res?.success && Array.isArray(res.printers)) {
+          set({ printers: res.printers });
+        }
+      }
+    } catch (err) {
+      console.error('[PrintStore] loadPrinters failed:', err);
+    }
+  },
+
+  setBusinessUpi: async (upiId: string, payeeName?: string) => {
+    const trimmed = upiId.trim();
+    await get().updateConfig({
+      upiId: trimmed,
+      ...(payeeName !== undefined ? { upiPayeeName: payeeName.trim() } : {}),
+    });
+  },
+}));

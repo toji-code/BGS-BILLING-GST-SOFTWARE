@@ -20,6 +20,8 @@ import { ChartOfAccount, AccountCategory, TrialBalanceItem } from '../../types/l
 import { useUIStore } from '../../store/ui.store';
 import { Printer } from 'lucide-react';
 import { CalendarDatePicker, DateRangePickers } from '../../components/common/CalendarDatePicker';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 
 export const AccountingView: React.FC = () => {
   const {
@@ -40,6 +42,7 @@ export const AccountingView: React.FC = () => {
 
   const { setCurrentRoute } = useUIStore();
   const [activeTab, setActiveTab] = useState<'daybook' | 'chart' | 'trial'>('daybook');
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   const handleExportExcel = () => {
     let csv = '';
@@ -208,9 +211,90 @@ export const AccountingView: React.FC = () => {
               <span>Export</span>
             </button>
             <button
-              onClick={() => window.print()}
+              onClick={() => {
+                if (activeTab === 'daybook') {
+                  setPrintTarget({
+                    kind: 'report',
+                    report: {
+                      title: 'ACCOUNTING DAY BOOK REGISTER',
+                      dateRange:
+                        dayBookDate.startDate || dayBookDate.endDate
+                          ? `${dayBookDate.startDate || 'Start'} to ${dayBookDate.endDate || 'Present'}`
+                          : 'All Entries',
+                      columns: [
+                        { key: 'date', label: 'Date', isMono: true },
+                        { key: 'voucher', label: 'Voucher #', isMono: true },
+                        { key: 'type', label: 'Type' },
+                        { key: 'particulars', label: 'Particulars / Account' },
+                        { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+                        { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+                      ],
+                      rows: dayBook.map((r) => ({
+                        date: r.entry_date,
+                        voucher: r.voucher_number,
+                        type: r.voucher_type_name,
+                        particulars: `${r.account_name}${r.party_name ? ` (${r.party_name})` : ''}`,
+                        debit: r.debit_amount > 0 ? `₹${r.debit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                        credit: r.credit_amount > 0 ? `₹${r.credit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                      })),
+                      totalsRow: {
+                        particulars: 'TOTAL DAY BOOK',
+                        debit: `₹${dayBook.reduce((s, r) => s + (r.debit_amount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                        credit: `₹${dayBook.reduce((s, r) => s + (r.credit_amount || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                      },
+                    },
+                  });
+                } else if (activeTab === 'chart') {
+                  setPrintTarget({
+                    kind: 'report',
+                    report: {
+                      title: 'CHART OF ACCOUNTS',
+                      columns: [
+                        { key: 'code', label: 'Code', isMono: true },
+                        { key: 'name', label: 'Account Name' },
+                        { key: 'type', label: 'Category' },
+                        { key: 'balance', label: 'Current Balance (₹)', align: 'right', isCurrency: true },
+                      ],
+                      rows: accounts.map((a) => ({
+                        code: a.account_code,
+                        name: a.account_name,
+                        type: a.account_type,
+                        balance: `₹${(a.current_balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                      })),
+                    },
+                  });
+                } else {
+                  const tbItems = (trialBalance?.items || []) as TrialBalanceItem[];
+                  setPrintTarget({
+                    kind: 'report',
+                    report: {
+                      title: 'TRIAL BALANCE',
+                      dateRange: `As of ${trialBalanceDate}`,
+                      columns: [
+                        { key: 'code', label: 'Code', isMono: true },
+                        { key: 'name', label: 'Account Name' },
+                        { key: 'type', label: 'Category' },
+                        { key: 'debit', label: 'Debit Balance (₹)', align: 'right', isCurrency: true },
+                        { key: 'credit', label: 'Credit Balance (₹)', align: 'right', isCurrency: true },
+                      ],
+                      rows: tbItems.map((l) => ({
+                        code: l.account_code,
+                        name: l.account_name,
+                        type: l.account_type,
+                        debit: l.debit_balance > 0 ? `₹${l.debit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                        credit: l.credit_balance > 0 ? `₹${l.credit_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                      })),
+                      totalsRow: {
+                        name: 'TOTAL TRIAL BALANCE',
+                        debit: `₹${tbItems.reduce((s, l) => s + (l.debit_balance || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                        credit: `₹${tbItems.reduce((s, l) => s + (l.credit_balance || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                      },
+                    },
+                  });
+                }
+              }}
               className="px-3 py-2 text-xs font-semibold rounded-lg bg-card text-foreground hover:bg-secondary border border-border flex items-center gap-1.5 transition"
-              title="Print View"
+              title="Print / Export PDF"
             >
               <Printer className="w-3.5 h-3.5 text-blue-600" />
               <span>Print</span>
@@ -894,6 +978,12 @@ export const AccountingView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };

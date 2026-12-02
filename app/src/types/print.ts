@@ -1,0 +1,350 @@
+import { SalesTransaction } from './transaction';
+import { PurchaseTransaction } from './purchase';
+import { PaymentTransaction, ExpenseTransaction } from './payment';
+
+export type RegularThemeId =
+  | 'tally'
+  | 'modern'
+  | 'minimal'
+  | 'vyapar'
+  | 'bold-strip'
+  | 'compact-half'
+  | 'double-border'
+  | 'mono-contrast';
+
+export type ThermalThemeId = 'theme1' | 'theme2' | 'theme3' | 'theme4';
+
+export type PaperSizeRegular = 'A4' | 'A5' | 'Letter';
+export type PaperSizeThermal = '2inch' | '3inch' | '4inch' | 'custom';
+export type PrintOrientation = 'portrait' | 'landscape';
+export type PrintTextSize = 'small' | 'medium' | 'large';
+
+export interface RegularThemeMeta {
+  id: RegularThemeId;
+  name: string;
+  subtitle: string;
+}
+
+export interface ThermalThemeMeta {
+  id: ThermalThemeId;
+  name: string;
+  subtitle: string;
+}
+
+export const REGULAR_THEMES: RegularThemeMeta[] = [
+  { id: 'tally', name: 'Classic GST Tally', subtitle: 'Crisp boxed grid' },
+  { id: 'modern', name: 'Modern Executive', subtitle: 'Navy banner & cards' },
+  { id: 'minimal', name: 'Minimalist Clean', subtitle: 'Airy borderless' },
+  { id: 'vyapar', name: 'Vyapar Standard', subtitle: 'Balanced GST layout' },
+  { id: 'bold-strip', name: 'Bold Header Strip', subtitle: 'Full-width accent' },
+  { id: 'compact-half', name: 'Compact A5 Half', subtitle: 'Dense half-page' },
+  { id: 'double-border', name: 'Double-Border Classic', subtitle: 'Framed traditional' },
+  { id: 'mono-contrast', name: 'Monochrome Laser', subtitle: 'Zero-fill B&W' },
+];
+
+export const THERMAL_THEMES: ThermalThemeMeta[] = [
+  { id: 'theme1', name: 'Theme 1', subtitle: 'Classic Slip' },
+  { id: 'theme2', name: 'Theme 2', subtitle: 'Detailed MRP/Batch' },
+  { id: 'theme3', name: 'Theme 3', subtitle: 'Compact Express' },
+  { id: 'theme4', name: 'Theme 4', subtitle: 'Framed GST' },
+];
+
+export const ACCENT_COLOR_PRESETS = [
+  { name: 'Cobalt Navy', hex: '#1d4ed8' },
+  { name: 'Slate Charcoal', hex: '#1e293b' },
+  { name: 'Deep Forest', hex: '#047857' },
+  { name: 'Crimson Ruby', hex: '#b91c1c' },
+  { name: 'Royal Indigo', hex: '#4338ca' },
+  { name: 'Warm Amber', hex: '#b45309' },
+  { name: 'Pure Black', hex: '#000000' },
+];
+
+export interface CustomTransactionTitles {
+  sale: string;
+  pos: string;
+  estimate: string;
+  proforma: string;
+  saleOrder: string;
+  deliveryChallan: string;
+  creditNote: string;
+  purchase: string;
+  purchaseOrder: string;
+  debitNote: string;
+  paymentIn: string;
+  paymentOut: string;
+  expense: string;
+}
+
+export interface PrintConfig {
+  // General mode & hardware
+  defaultMode: 'regular' | 'thermal';
+  regularTheme: RegularThemeId;
+  paperSize: PaperSizeRegular;
+  orientation: PrintOrientation;
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
+  marginRightMm: number;
+  textSizeScale: PrintTextSize;
+  minEmptyRows: number;
+  expandTableToPage: boolean;
+  defaultRegularPrinter: string;
+  directSilentPrint: boolean;
+  copies: number;
+  copyLabels: [string, string, string];
+  accentColor: string;
+  blackAndWhiteMode: boolean;
+
+  customTitles: CustomTransactionTitles;
+
+  // Header & Party
+  showLogo: boolean;
+  logoDataUrl: string;
+  logoPosition: 'left' | 'right' | 'center';
+  showCompanyName: boolean;
+  showCompanyAddress: boolean;
+  showCompanyPhone: boolean;
+  showCompanyEmail: boolean;
+  showCompanyGstin: boolean;
+  showPartyAddress: boolean;
+  showPartyPhone: boolean;
+  showPartyGstin: boolean;
+  showPlaceOfSupply: boolean;
+  showInvoiceTime: boolean;
+  showPaymentTerms: boolean;
+  showPreviousBalance: boolean;
+
+  // Item table columns
+  colHsn: boolean;
+  colMrp: boolean;
+  colQty: boolean;
+  colFreeQty: boolean;
+  colUnit: boolean;
+  colBatch: boolean;
+  colExpiry: boolean;
+  colDiscount: boolean;
+  colTaxPercent: boolean;
+  colTaxAmount: boolean;
+  colItemDescription: boolean;
+
+  // Totals, Savings, Bank & UPI QR
+  showYouSaved: boolean;
+  showTaxBreakup: boolean;
+  showHsnSummary: boolean;
+  showAmountInWords: boolean;
+  showPaymentMode: boolean;
+  showReceivedBalance: boolean;
+  showBankDetails: boolean;
+  bankName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankBranch: string;
+  showUpiQr: boolean;
+  upiQrOnlyWhenBalanceDue: boolean;
+  upiId: string;
+  upiPayeeName: string;
+
+  // Footer & Signatures
+  showTerms: boolean;
+  defaultTerms: string;
+  showDescription: boolean;
+  showSignature: boolean;
+  signatureLabel: string;
+  signatureDataUrl: string;
+  showCustomerSignature: boolean;
+  showReceivedBy: boolean;
+  showDeliveredBy: boolean;
+  showJurisdiction: boolean;
+  jurisdictionText: string;
+  showComputerGeneratedNote: boolean;
+
+  // Thermal Printer Settings
+  thermalTheme: ThermalThemeId;
+  thermalMakeDefault: boolean;
+  thermalPageSize: PaperSizeThermal;
+  thermalCustomChars: number;
+  thermalPrinterName: string;
+  thermalTextSize: PrintTextSize;
+  thermalBoldHeaders: boolean;
+  thermalAutoCut: boolean;
+  thermalOpenCashDrawer: boolean;
+  thermalExtraLines: number;
+  thermalCopies: number;
+  thermalShowLogo: boolean;
+  thermalShowAddress: boolean;
+  thermalShowGstin: boolean;
+  thermalShowPhone: boolean;
+  thermalShowHsn: boolean;
+  thermalShowMrp: boolean;
+  thermalShowBatch: boolean;
+  thermalShowTax: boolean;
+  thermalShowDiscount: boolean;
+  thermalShowYouSaved: boolean;
+  thermalShowPrevBalance: boolean;
+  thermalShowUpiQr: boolean;
+  thermalShowTerms: boolean;
+  thermalShowDescription: boolean;
+  thermalFooterText: string;
+}
+
+export const DEFAULT_PRINT_CONFIG: PrintConfig = {
+  defaultMode: 'regular',
+  regularTheme: 'vyapar',
+  paperSize: 'A4',
+  orientation: 'portrait',
+  marginTopMm: 8,
+  marginBottomMm: 8,
+  marginLeftMm: 8,
+  marginRightMm: 8,
+  textSizeScale: 'medium',
+  minEmptyRows: 4,
+  expandTableToPage: false,
+  defaultRegularPrinter: '',
+  directSilentPrint: false,
+  copies: 1,
+  copyLabels: [
+    'ORIGINAL FOR RECIPIENT',
+    'DUPLICATE FOR TRANSPORTER',
+    'TRIPLICATE FOR SUPPLIER',
+  ],
+  accentColor: '#1d4ed8',
+  blackAndWhiteMode: false,
+
+  customTitles: {
+    sale: 'TAX INVOICE',
+    pos: 'TAX INVOICE / POS RECEIPT',
+    estimate: 'ESTIMATE / QUOTATION',
+    proforma: 'PROFORMA INVOICE',
+    saleOrder: 'SALE ORDER',
+    deliveryChallan: 'DELIVERY CHALLAN',
+    creditNote: 'CREDIT NOTE / SALE RETURN',
+    purchase: 'PURCHASE BILL / INVOICE',
+    purchaseOrder: 'PURCHASE ORDER',
+    debitNote: 'DEBIT NOTE / PURCHASE RETURN',
+    paymentIn: 'PAYMENT RECEIPT',
+    paymentOut: 'PAYMENT VOUCHER',
+    expense: 'EXPENSE VOUCHER',
+  },
+
+  showLogo: true,
+  logoDataUrl: '',
+  logoPosition: 'left',
+  showCompanyName: true,
+  showCompanyAddress: true,
+  showCompanyPhone: true,
+  showCompanyEmail: false,
+  showCompanyGstin: true,
+  showPartyAddress: true,
+  showPartyPhone: true,
+  showPartyGstin: true,
+  showPlaceOfSupply: true,
+  showInvoiceTime: false,
+  showPaymentTerms: true,
+  showPreviousBalance: true,
+
+  colHsn: true,
+  colMrp: true,
+  colQty: true,
+  colFreeQty: false,
+  colUnit: true,
+  colBatch: false,
+  colExpiry: false,
+  colDiscount: true,
+  colTaxPercent: true,
+  colTaxAmount: true,
+  colItemDescription: false,
+
+  showYouSaved: true,
+  showTaxBreakup: true,
+  showHsnSummary: true,
+  showAmountInWords: true,
+  showPaymentMode: true,
+  showReceivedBalance: true,
+  showBankDetails: true,
+  bankName: '',
+  bankAccountNumber: '',
+  bankIfsc: '',
+  bankBranch: '',
+  showUpiQr: true,
+  upiQrOnlyWhenBalanceDue: true,
+  upiId: '',
+  upiPayeeName: '',
+
+  showTerms: true,
+  defaultTerms: 'Goods once sold will not be taken back without valid invoice.',
+  showDescription: true,
+  showSignature: true,
+  signatureLabel: 'Authorized Signatory',
+  signatureDataUrl: '',
+  showCustomerSignature: false,
+  showReceivedBy: false,
+  showDeliveredBy: false,
+  showJurisdiction: false,
+  jurisdictionText: 'Subject to local jurisdiction only.',
+  showComputerGeneratedNote: false,
+
+  thermalTheme: 'theme2',
+  thermalMakeDefault: false,
+  thermalPageSize: '3inch',
+  thermalCustomChars: 42,
+  thermalPrinterName: '',
+  thermalTextSize: 'medium',
+  thermalBoldHeaders: true,
+  thermalAutoCut: true,
+  thermalOpenCashDrawer: false,
+  thermalExtraLines: 2,
+  thermalCopies: 1,
+  thermalShowLogo: false,
+  thermalShowAddress: true,
+  thermalShowGstin: true,
+  thermalShowPhone: true,
+  thermalShowHsn: true,
+  thermalShowMrp: true,
+  thermalShowBatch: false,
+  thermalShowTax: true,
+  thermalShowDiscount: true,
+  thermalShowYouSaved: true,
+  thermalShowPrevBalance: true,
+  thermalShowUpiQr: true,
+  thermalShowTerms: true,
+  thermalShowDescription: true,
+  thermalFooterText: '*** THANK YOU VISIT AGAIN ***',
+};
+
+export interface PrintableReportColumn {
+  key: string;
+  label: string;
+  align?: 'left' | 'right' | 'center';
+  isCurrency?: boolean;
+  isMono?: boolean;
+}
+
+export interface PrintableReportSummaryCard {
+  label: string;
+  value: string;
+  accent?: 'default' | 'green' | 'red' | 'blue';
+}
+
+export interface PrintableReportData {
+  title: string;
+  subtitle?: string;
+  dateRange?: string;
+  filtersText?: string;
+  summaryCards?: PrintableReportSummaryCard[];
+  columns: PrintableReportColumn[];
+  rows: Record<string, string | number>[];
+  totalsRow?: Record<string, string | number>;
+  notes?: string;
+}
+
+export interface PrintableVoucherData {
+  kind: 'payment_in' | 'payment_out' | 'expense';
+  payment?: PaymentTransaction;
+  expense?: ExpenseTransaction;
+}
+
+export type PrintPreviewTarget =
+  | { kind: 'sale'; transaction: SalesTransaction; previousPartyBalance?: number; forceMode?: 'regular' | 'thermal' }
+  | { kind: 'purchase'; transaction: PurchaseTransaction; previousPartyBalance?: number; forceMode?: 'regular' | 'thermal' }
+  | { kind: 'voucher'; voucher: PrintableVoucherData; previousPartyBalance?: number }
+  | { kind: 'report'; report: PrintableReportData };

@@ -39,6 +39,7 @@ import {
   exportReportToExcel,
   exportJsonFile,
   printReportView,
+  exportReportToPdf,
   ExcelSheet,
 } from '../../utils/export-utils';
 import { DateRangePickers } from '../../components/common/CalendarDatePicker';
@@ -723,15 +724,20 @@ export const ReportsView: React.FC = () => {
               </Button>
             )}
 
-            <Button variant="outline" size="sm" onClick={printReportView} className="gap-1.5 text-xs">
+            <Button variant="outline" size="sm" onClick={() => exportReportToPdf(`Report_${report}_${startDate}_${endDate}`)} className="gap-1.5 text-xs">
+              <Download className="w-4 h-4 text-emerald-500" />
+              <span>Save PDF</span>
+            </Button>
+
+            <Button variant="outline" size="sm" onClick={() => printReportView(`Report - ${report.toUpperCase()}`)} className="gap-1.5 text-xs">
               <Printer className="w-4 h-4 text-muted-foreground" />
-              <span>Print / PDF</span>
+              <span>Print</span>
             </Button>
           </div>
         </div>
 
         {/* Scrollable Report Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div id="reports-printable-area" className="flex-1 overflow-y-auto p-6 space-y-6">
           {error && (
             <div className="p-3 bg-destructive/10 border border-destructive/20 text-destructive text-xs rounded-xl flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />

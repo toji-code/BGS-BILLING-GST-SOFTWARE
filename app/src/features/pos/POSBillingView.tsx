@@ -432,8 +432,11 @@ export const POSBillingView: React.FC = () => {
     }
   };
 
+  const [printModalForceMode, setPrintModalForceMode] = useState<'regular' | 'thermal'>('thermal');
+
   const handleThermalPrint = () => {
-    window.print();
+    setPrintModalForceMode('thermal');
+    setShowFullPrintModal(true);
   };
 
   const denominationOptions = [100, 200, 500, 1000, 2000];
@@ -1452,7 +1455,10 @@ export const POSBillingView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setShowFullPrintModal(true)}
+                onClick={() => {
+                  setPrintModalForceMode('regular');
+                  setShowFullPrintModal(true);
+                }}
                 className="py-2.5 px-3 rounded-xl border border-border bg-secondary text-foreground text-xs font-bold"
               >
                 A4 / Thermal Preview
@@ -1478,6 +1484,7 @@ export const POSBillingView: React.FC = () => {
           isOpen={showFullPrintModal}
           onClose={() => setShowFullPrintModal(false)}
           transaction={lastCompletedTxn}
+          forceMode={printModalForceMode}
         />
       )}
 

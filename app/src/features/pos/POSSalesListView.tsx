@@ -28,6 +28,8 @@ import {
 } from '../../types/transaction';
 import { SaleInvoiceFormView } from '../sales/SaleInvoiceFormView';
 import { InvoicePrintPreviewModal } from '../sales/InvoicePrintPreviewModal';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
 import { Badge } from '../../components/ui/badge';
 import {
   TransactionFilterBar,
@@ -57,6 +59,7 @@ export const POSSalesListView: React.FC = () => {
   const [editingTransaction, setEditingTransaction] = useState<SalesTransaction | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printingTransaction, setPrintingTransaction] = useState<SalesTransaction | null>(null);
+  const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   const loadPosTransactions = useCallback(async () => {
     setIsLoading(true);
@@ -368,7 +371,46 @@ export const POSSalesListView: React.FC = () => {
         analyticsTitle="Open Sales Analytics Dashboard"
         onExportClick={handleExportXLS}
         exportTitle="Export POS Sales to Excel / CSV"
-        onPrintClick={() => window.print()}
+        onPrintClick={() =>
+          setRegisterPrintTarget({
+            kind: 'report',
+            report: {
+              title: 'POS SALES REGISTER',
+              dateRange: `${customStartDate} to ${customEndDate}`,
+              summaryCards: [
+                { label: 'POS Bills', value: `${sortedAndFilteredTxns.length}` },
+                {
+                  label: 'Total Sales',
+                  value: `₹${sortedAndFilteredTxns
+                    .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+              ],
+              columns: [
+                { key: 'date', label: 'Date', isMono: true },
+                { key: 'ref', label: 'Bill #', isMono: true },
+                { key: 'customer', label: 'Customer' },
+                { key: 'total', label: 'Total (₹)', align: 'right', isCurrency: true },
+                { key: 'received', label: 'Received (₹)', align: 'right', isCurrency: true },
+                { key: 'balance', label: 'Balance (₹)', align: 'right', isCurrency: true },
+              ],
+              rows: sortedAndFilteredTxns.map((t) => ({
+                date: t.txn_date,
+                ref: t.txn_ref_number_char,
+                customer: t.customer_name || 'Walk-in Cash',
+                total: `₹${(t.txn_total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                received: `₹${(t.txn_cash_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                balance: `₹${(t.txn_balance_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              })),
+              totalsRow: {
+                customer: 'TOTAL POS SALES',
+                total: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              },
+            },
+          })
+        }
         printTitle="Print POS Sales Register"
       >
         {/* Status Filter Pills */}
@@ -634,6 +676,13 @@ export const POSSalesListView: React.FC = () => {
           setPrintingTransaction(null);
         }}
         transaction={printingTransaction}
+        forceMode="thermal"
+      />
+
+      <UniversalPrintPreviewModal
+        target={registerPrintTarget}
+        isOpen={Boolean(registerPrintTarget)}
+        onClose={() => setRegisterPrintTarget(null)}
       />
     </div>
   );

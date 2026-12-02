@@ -8,6 +8,7 @@ import {
   DollarSign,
   Clock,
   Link2,
+  Printer,
 } from 'lucide-react';
 import { usePaymentStore } from '../../store/payment.store';
 import { PaymentTransaction } from '../../types/payment';
@@ -15,6 +16,8 @@ import { usePartyStore } from '../../store/party.store';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { TXN_TYPE_PAYMENT_OUT } from '../../types/transaction';
 import { Button } from '../../components/ui/button';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -54,6 +57,7 @@ export const PaymentOutView: React.FC = () => {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentForm, setPaymentForm] = useState({
     party_id: 0,
@@ -438,7 +442,47 @@ export const PaymentOutView: React.FC = () => {
         analyticsTitle="Open Purchase Analytics Dashboard"
         onExportClick={handleExportExcel}
         exportTitle="Export Payment-Out Vouchers to Excel / CSV"
-        onPrintClick={() => window.print()}
+        onPrintClick={() =>
+          setPrintTarget({
+            kind: 'report',
+            report: {
+              title: 'PAYMENT-OUT VOUCHERS REGISTER',
+              dateRange: `${customStartDate} to ${customEndDate}`,
+              summaryCards: [
+                { label: 'Total Vouchers', value: `${vouchers.length}` },
+                {
+                  label: 'Total Disbursed',
+                  value: `₹${vouchers
+                    .reduce((s, r) => s + (r.total_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+              ],
+              columns: [
+                { key: 'date', label: 'Date', isMono: true },
+                { key: 'ref', label: 'Voucher No', isMono: true },
+                { key: 'party', label: 'Supplier Name' },
+                { key: 'mode', label: 'Mode' },
+                { key: 'settled', label: 'Linked Bills' },
+                { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+              ],
+              rows: vouchers.map((r) => ({
+                date: r.txn_date,
+                ref: r.txn_ref_number_char,
+                party: r.party_name || 'Supplier',
+                mode: r.payment_mode,
+                settled:
+                  r.allocated_invoices?.map((i) => i.invoice_ref).join(', ') || 'On Account',
+                amount: `₹${(r.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              })),
+              totalsRow: {
+                party: 'TOTAL DISBURSED',
+                amount: `₹${vouchers
+                  .reduce((s, r) => s + (r.total_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              },
+            },
+          })
+        }
         printTitle="Print Payment-Out Register"
       />
 
@@ -514,13 +558,27 @@ export const PaymentOutView: React.FC = () => {
                       ₹ {r.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={() => handleDelete(r.txn_id)}
-                        className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
-                        title="Delete Voucher"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() =>
+                            setPrintTarget({
+                              kind: 'voucher',
+                              voucher: { kind: 'payment_out', payment: r },
+                            })
+                          }
+                          className="p-1.5 hover:bg-primary/10 text-primary rounded-lg transition"
+                          title="Print Payment Voucher"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(r.txn_id)}
+                          className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
+                          title="Delete Voucher"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -819,6 +877,12 @@ export const PaymentOutView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };

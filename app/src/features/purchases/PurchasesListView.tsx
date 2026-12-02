@@ -40,6 +40,8 @@ import {
 } from '../../types/purchase';
 import { PurchaseFormView } from './PurchaseFormView';
 import { PurchasePrintPreviewModal } from './PurchasePrintPreviewModal';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
 import { useUIStore } from '../../store/ui.store';
 import { useCompanyStore } from '../../store/company.store';
 import {
@@ -83,6 +85,7 @@ export const PurchasesListView: React.FC = () => {
   const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
   const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
   const [openMenuTxnId, setOpenMenuTxnId] = useState<number | null>(null);
+  const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
     if (currentRoute === 'purchase-orders') {
@@ -395,7 +398,58 @@ export const PurchasesListView: React.FC = () => {
         analyticsTitle="Open Purchase Analytics Dashboard"
         onExportClick={handleExportXLS}
         exportTitle="Export Purchases to Excel / CSV"
-        onPrintClick={() => window.print()}
+        onPrintClick={() =>
+          setRegisterPrintTarget({
+            kind: 'report',
+            report: {
+              title: 'PURCHASE TRANSACTIONS REGISTER',
+              dateRange: `${customStartDate} to ${customEndDate}`,
+              summaryCards: [
+                { label: 'Bills Count', value: `${sortedAndFilteredTxns.length}` },
+                {
+                  label: 'Total Purchase',
+                  value: `₹${sortedAndFilteredTxns
+                    .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+                {
+                  label: 'Payable Balance',
+                  value: `₹${sortedAndFilteredTxns
+                    .reduce((s, t) => s + (t.txn_balance_amount || 0), 0)
+                    .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                },
+              ],
+              columns: [
+                { key: 'date', label: 'Date', isMono: true },
+                { key: 'ref', label: 'Bill #', isMono: true },
+                { key: 'supplier', label: 'Supplier Name' },
+                { key: 'total', label: 'Total (₹)', align: 'right', isCurrency: true },
+                { key: 'paid', label: 'Paid (₹)', align: 'right', isCurrency: true },
+                { key: 'balance', label: 'Balance (₹)', align: 'right', isCurrency: true },
+              ],
+              rows: sortedAndFilteredTxns.map((t) => ({
+                date: t.txn_date,
+                ref: t.txn_ref_number_char,
+                supplier: t.supplier_name || 'Cash Supplier',
+                total: `₹${(t.txn_total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                paid: `₹${(t.txn_cash_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                balance: `₹${(t.txn_balance_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              })),
+              totalsRow: {
+                supplier: 'TOTAL',
+                total: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_total_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                paid: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_cash_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                balance: `₹${sortedAndFilteredTxns
+                  .reduce((s, t) => s + (t.txn_balance_amount || 0), 0)
+                  .toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              },
+            },
+          })
+        }
         printTitle="Print Purchase Register"
       >
         {/* Status Pills */}
@@ -660,6 +714,12 @@ export const PurchasesListView: React.FC = () => {
           onClose={closePrintModal}
         />
       )}
+
+      <UniversalPrintPreviewModal
+        target={registerPrintTarget}
+        isOpen={Boolean(registerPrintTarget)}
+        onClose={() => setRegisterPrintTarget(null)}
+      />
     </div>
   );
 };

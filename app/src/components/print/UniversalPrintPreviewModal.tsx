@@ -1,0 +1,580 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Printer,
+  X,
+  FileText,
+  Receipt,
+  Download,
+  CheckCircle,
+  ZoomIn,
+  ZoomOut,
+  Copy,
+  Sparkles,
+  FileSpreadsheet,
+} from 'lucide-react';
+import {
+  PaperSizeRegular,
+  PaperSizeThermal,
+  PrintPreviewTarget,
+  REGULAR_THEMES,
+  RegularThemeId,
+  THERMAL_THEMES,
+  ThermalThemeId,
+} from '../../types/print';
+import { usePrintStore } from '../../store/print.store';
+import { useCompanyStore } from '../../store/company.store';
+import { useBankingStore } from '../../store/banking.store';
+import { usePartyStore } from '../../store/party.store';
+import { useItemStore } from '../../store/item.store';
+import { RegularInvoiceTemplate } from './RegularInvoiceTemplate';
+import { ThermalReceiptTemplate } from './ThermalReceiptTemplate';
+import { VoucherPrintTemplate } from './VoucherPrintTemplate';
+import { ReportAndRegisterPrintTemplate } from './ReportAndRegisterPrintTemplate';
+import { buildPrintableHtmlDocument } from '../../utils/print-calculations';
+
+interface UniversalPrintPreviewModalProps {
+  target: PrintPreviewTarget | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProps> = ({
+  target,
+  isOpen,
+  onClose,
+}) => {
+  const { config, loadConfig, printers, loadPrinters } = usePrintStore();
+  const { activeCompany } = useCompanyStore();
+  const { accounts, loadAccounts } = useBankingStore();
+  const { parties, loadParties } = usePartyStore();
+  const { items: catalogItems, loadItems } = useItemStore();
+
+  const [mode, setMode] = useState<'regular' | 'thermal'>('regular');
+  const [regularTheme, setRegularTheme] = useState<RegularThemeId>(config.regularTheme);
+  const [thermalTheme, setThermalTheme] = useState<ThermalThemeId>(config.thermalTheme);
+  const [paperSize, setPaperSize] = useState<PaperSizeRegular>(config.paperSize);
+  const [thermalWidth, setThermalWidth] = useState<PaperSizeThermal>(config.thermalPageSize);
+  const [copies, setCopies] = useState<number>(config.copies || 1);
+  const [zoom, setZoom] = useState<number>(100);
+  const [selectedPrinter, setSelectedPrinter] = useState<string>('');
+
+  // Ephemeral quick preview toggles
+  const [showYouSaved, setShowYouSaved] = useState(config.showYouSaved);
+  const [showHsnSummary, setShowHsnSummary] = useState(config.showHsnSummary);
+  const [showUpiQr, setShowUpiQr] = useState(config.showUpiQr);
+  const [showPrevBal, setShowPrevBal] = useState(config.showPreviousBalance);
+
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadConfig();
+      loadAccounts();
+      loadPrinters();
+      if (parties.length === 0) loadParties();
+      if (catalogItems.length === 0) loadItems();
+    }
+  }, [isOpen, loadConfig, loadAccounts, loadPrinters, parties.length, loadParties, catalogItems.length, loadItems]);
+
+  useEffect(() => {
+    if (!target) return;
+    if (target.kind === 'sale' || target.kind === 'purchase') {
+      const initialMode = target.forceMode || config.defaultMode || 'regular';
+      setMode(initialMode);
+      setSelectedPrinter(
+        initialMode === 'thermal' ? config.thermalPrinterName : config.defaultRegularPrinter
+      );
+    } else {
+      setMode('regular');
+      setSelectedPrinter(config.defaultRegularPrinter);
+    }
+    setRegularTheme(config.regularTheme);
+    setThermalTheme(config.thermalTheme);
+    setPaperSize(config.paperSize);
+    setThermalWidth(config.thermalPageSize);
+    setCopies(config.copies || 1);
+    setShowYouSaved(config.showYouSaved);
+    setShowHsnSummary(config.showHsnSummary);
+    setShowUpiQr(config.showUpiQr);
+    setShowPrevBal(config.showPreviousBalance);
+  }, [target, config]);
+
+  if (!isOpen || !target) return null;
+
+  const isInvoiceTarget = target.kind === 'sale' || target.kind === 'purchase';
+  const effectiveConfig = {
+    ...config,
+    regularTheme,
+    thermalTheme,
+    paperSize,
+    thermalPageSize: thermalWidth,
+    showYouSaved,
+    showHsnSummary,
+    showUpiQr,
+    thermalShowUpiQr: showUpiQr,
+    thermalShowYouSaved: showYouSaved,
+    showPreviousBalance: showPrevBal,
+    thermalShowPrevBalance: showPrevBal,
+  };
+
+  const docTitle =
+    target.kind === 'sale' || target.kind === 'purchase'
+      ? `${target.transaction.txn_ref_number_char || 'Document'}`
+      : target.kind === 'voucher'
+        ? target.voucher.payment?.txn_ref_number_char ||
+          target.voucher.expense?.txn_ref_number_char ||
+          'Voucher'
+        : target.report.title;
+
+  // Automatically enrich line items with item_mrp/HSN from Item Master if missing, and compute previous party balance
+  const enrichedTransaction = (() => {
+    if (!isInvoiceTarget) return null;
+    const raw = target.transaction;
+    if (!raw.line_items || catalogItems.length === 0) return raw;
+    const itemById = new Map(catalogItems.map((it) => [it.item_id, it]));
+    const enrichedLines = raw.line_items.map((li: any) => {
+      const cat = li.item_id ? itemById.get(li.item_id) : undefined;
+      if (!cat) return li;
+      return {
+        ...li,
+        mrp: Number(li.mrp) > 0 ? li.mrp : Number(cat.item_mrp || 0),
+        hsn_sac_code: li.hsn_sac_code || li.lineitem_hsn_sac_code || cat.item_hsn_sac_code || '',
+        item_code: li.item_code || cat.item_code || '',
+      };
+    });
+    return { ...raw, line_items: enrichedLines };
+  })();
+
+  const resolvedPreviousPartyBalance = (() => {
+    if (!isInvoiceTarget) return target.kind === 'voucher' ? target.previousPartyBalance : undefined;
+    if (target.previousPartyBalance !== undefined) return target.previousPartyBalance;
+    const txn = target.transaction;
+    if (!txn.txn_name_id) return undefined;
+    const party = parties.find((p) => p.name_id === txn.txn_name_id);
+    if (!party) return undefined;
+    const rawBal = Number(party.amount) || 0;
+    const isSaved = Number(txn.txn_id) > 0;
+    const txnBal = Number(txn.txn_balance_amount) || 0;
+    if (target.kind === 'sale') {
+      return isSaved ? rawBal - txnBal : rawBal;
+    }
+    return isSaved ? Math.abs(rawBal) - txnBal : Math.abs(rawBal);
+  })();
+
+  const containerId = 'universal-print-document-root';
+
+  const getBuiltHtml = () => {
+    const container = document.getElementById(containerId);
+    if (!container) return '';
+    return buildPrintableHtmlDocument({
+      bodyHtml: container.innerHTML,
+      title: docTitle,
+      isThermal: isInvoiceTarget && mode === 'thermal',
+      paperSize: isInvoiceTarget && mode === 'thermal' ? thermalWidth : paperSize,
+      orientation: effectiveConfig.orientation,
+      marginTopMm: effectiveConfig.marginTopMm,
+      marginBottomMm: effectiveConfig.marginBottomMm,
+      marginLeftMm: effectiveConfig.marginLeftMm,
+      marginRightMm: effectiveConfig.marginRightMm,
+    });
+  };
+
+  const showToast = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3200);
+  };
+
+  const handlePrint = async () => {
+    setIsPrinting(true);
+    try {
+      const html = getBuiltHtml();
+      const isThermalMode = isInvoiceTarget && mode === 'thermal';
+      if (html && window.api?.printHtml) {
+        const res = await window.api.printHtml(html, {
+          silent: Boolean(effectiveConfig.directSilentPrint && selectedPrinter),
+          deviceName: selectedPrinter || undefined,
+          isThermal: isThermalMode,
+          paperSize: isThermalMode ? thermalWidth : paperSize,
+          orientation: effectiveConfig.orientation,
+          copies: 1, // Copies are rendered cleanly per copy page label if regular copies > 1, or pass copies for thermal
+          marginTopMm: effectiveConfig.marginTopMm,
+          marginBottomMm: effectiveConfig.marginBottomMm,
+          marginLeftMm: effectiveConfig.marginLeftMm,
+          marginRightMm: effectiveConfig.marginRightMm,
+        });
+        if (res.success) {
+          showToast('Document sent to printer');
+        } else {
+          showToast(res.error || 'Print cancelled');
+        }
+      } else {
+        window.print();
+      }
+    } catch (err: any) {
+      console.error('[UniversalPrintPreview] Print error:', err);
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const html = getBuiltHtml();
+      const isThermalMode = isInvoiceTarget && mode === 'thermal';
+      if (html && window.api?.exportPdf) {
+        const res = await window.api.exportPdf(html, {
+          defaultFileName: docTitle.replace(/\s+/g, '_'),
+          isThermal: isThermalMode,
+          paperSize: isThermalMode ? thermalWidth : paperSize,
+          orientation: effectiveConfig.orientation,
+          marginTopMm: effectiveConfig.marginTopMm,
+          marginBottomMm: effectiveConfig.marginBottomMm,
+          marginLeftMm: effectiveConfig.marginLeftMm,
+          marginRightMm: effectiveConfig.marginRightMm,
+        });
+        if (res.success && res.filePath) {
+          showToast(`Saved PDF: ${res.filePath}`);
+        } else if (!res.canceled && res.error) {
+          showToast(`PDF error: ${res.error}`);
+        }
+      } else {
+        window.print();
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'PDF export failed');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const copyCount = isInvoiceTarget && mode === 'regular' ? Math.max(1, Math.min(3, copies)) : 1;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 md:p-5">
+      <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-6xl h-[93vh] flex flex-col overflow-hidden text-slate-100">
+        {/* TOP TOOLBAR */}
+        <div className="px-4 py-3 border-b border-slate-700 bg-slate-900/95 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-indigo-500/20 rounded-lg text-indigo-400">
+              <Printer className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <span>Print &amp; PDF Preview</span>
+                <span className="text-xs font-mono text-indigo-300 bg-indigo-500/15 px-2 py-0.5 rounded">
+                  {docTitle}
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Live format switcher, copy labels &amp; native Chromium PDF export
+              </p>
+            </div>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            {isInvoiceTarget && (
+              <div className="flex items-center bg-slate-800 p-0.5 rounded-lg border border-slate-700">
+                <button
+                  onClick={() => {
+                    setMode('regular');
+                    setSelectedPrinter(config.defaultRegularPrinter);
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    mode === 'regular'
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Regular
+                </button>
+                <button
+                  onClick={() => {
+                    setMode('thermal');
+                    setSelectedPrinter(config.thermalPrinterName);
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    mode === 'thermal'
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  Thermal
+                </button>
+              </div>
+            )}
+
+            {/* Theme / Width Select */}
+            {isInvoiceTarget && mode === 'regular' && (
+              <>
+                <select
+                  value={regularTheme}
+                  onChange={(e) => setRegularTheme(e.target.value as RegularThemeId)}
+                  className="h-8 px-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-100"
+                  title="Invoice Theme"
+                >
+                  {REGULAR_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={paperSize}
+                  onChange={(e) => setPaperSize(e.target.value as PaperSizeRegular)}
+                  className="h-8 px-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-100"
+                  title="Paper Size"
+                >
+                  <option value="A4">A4</option>
+                  <option value="A5">A5</option>
+                  <option value="Letter">Letter</option>
+                </select>
+
+                <div className="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg px-2 h-8 text-xs">
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <select
+                    value={copies}
+                    onChange={(e) => setCopies(Number(e.target.value))}
+                    className="bg-transparent text-slate-100 focus:outline-none"
+                    title="Number of Copies"
+                  >
+                    <option value={1} className="bg-slate-900">1 Copy</option>
+                    <option value={2} className="bg-slate-900">2 Copies</option>
+                    <option value={3} className="bg-slate-900">3 Copies</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {isInvoiceTarget && mode === 'thermal' && (
+              <>
+                <select
+                  value={thermalTheme}
+                  onChange={(e) => setThermalTheme(e.target.value as ThermalThemeId)}
+                  className="h-8 px-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-100"
+                >
+                  {THERMAL_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.subtitle})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={thermalWidth}
+                  onChange={(e) => setThermalWidth(e.target.value as PaperSizeThermal)}
+                  className="h-8 px-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-100"
+                >
+                  <option value="2inch">2&quot; (58mm)</option>
+                  <option value="3inch">3&quot; (80mm)</option>
+                  <option value="4inch">4&quot; (104mm)</option>
+                </select>
+              </>
+            )}
+
+            {printers.length > 0 && (
+              <select
+                value={selectedPrinter}
+                onChange={(e) => setSelectedPrinter(e.target.value)}
+                className="h-8 px-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-slate-100 max-w-[165px]"
+                title="Target Printer"
+              >
+                <option value="">System Default / Prompt</option>
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.displayName || p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-lg text-xs font-semibold transition-all disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              {isExportingPdf ? 'Saving...' : 'Save PDF'}
+            </button>
+
+            <button
+              onClick={handlePrint}
+              disabled={isPrinting}
+              className="flex items-center gap-1.5 px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              {isPrinting ? 'Printing...' : 'Print Now'}
+            </button>
+
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+              aria-label="Close Preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* QUICK TOGGLES & ZOOM SUB-BAR */}
+        <div className="px-4 py-2 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {isInvoiceTarget && (
+              <>
+                <span className="text-slate-400 font-semibold flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  Quick Toggles:
+                </span>
+                <label className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showYouSaved}
+                    onChange={(e) => setShowYouSaved(e.target.checked)}
+                    className="rounded accent-indigo-500"
+                  />
+                  <span>You Saved</span>
+                </label>
+                <label className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showHsnSummary}
+                    onChange={(e) => setShowHsnSummary(e.target.checked)}
+                    className="rounded accent-indigo-500"
+                  />
+                  <span>HSN Summary</span>
+                </label>
+                <label className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showUpiQr}
+                    onChange={(e) => setShowUpiQr(e.target.checked)}
+                    className="rounded accent-indigo-500"
+                  />
+                  <span>UPI QR</span>
+                </label>
+                <label className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showPrevBal}
+                    onChange={(e) => setShowPrevBal(e.target.checked)}
+                    className="rounded accent-indigo-500"
+                  />
+                  <span>Prev. Balance Box</span>
+                </label>
+              </>
+            )}
+            {target.kind === 'report' && (
+              <span className="text-slate-400 flex items-center gap-1.5">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                Repeating Table Headers enabled automatically on multi-page PDF &amp; printouts
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {statusMessage && (
+              <span className="text-emerald-400 font-semibold flex items-center gap-1 mr-2">
+                <CheckCircle className="w-3.5 h-3.5" />
+                {statusMessage}
+              </span>
+            )}
+            <div className="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-md px-1.5 py-0.5">
+              <button
+                onClick={() => setZoom((z) => Math.max(60, z - 10))}
+                className="p-0.5 hover:text-white text-slate-400"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="font-mono text-[11px] w-10 text-center">{zoom}%</span>
+              <button
+                onClick={() => setZoom((z) => Math.min(140, z + 10))}
+                className="p-0.5 hover:text-white text-slate-400"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* PRINT CANVAS VIEWPORT */}
+        <div className="flex-1 overflow-y-auto p-6 bg-slate-950/90 flex justify-center">
+          <div
+            style={{
+              transform: `scale(${zoom / 100})`,
+              transformOrigin: 'top center',
+              width:
+                isInvoiceTarget && mode === 'thermal'
+                  ? 'fit-content'
+                  : paperSize === 'A5'
+                    ? '640px'
+                    : '820px',
+            }}
+          >
+            <div id={containerId} className="space-y-6">
+              {target.kind === 'sale' || target.kind === 'purchase' ? (
+                mode === 'thermal' ? (
+                  <div className="shadow-2xl rounded-sm overflow-hidden bg-white">
+                    <ThermalReceiptTemplate
+                      kind={target.kind}
+                      transaction={enrichedTransaction || target.transaction}
+                      config={effectiveConfig}
+                      company={activeCompany}
+                      bankAccounts={accounts}
+                      previousPartyBalance={resolvedPreviousPartyBalance}
+                    />
+                  </div>
+                ) : (
+                  Array.from({ length: copyCount }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="print-copy-page shadow-2xl bg-white"
+                    >
+                      <RegularInvoiceTemplate
+                        kind={target.kind}
+                        transaction={enrichedTransaction || target.transaction}
+                        config={effectiveConfig}
+                        company={activeCompany}
+                        bankAccounts={accounts}
+                        previousPartyBalance={resolvedPreviousPartyBalance}
+                        copyLabel={
+                          copyCount > 1
+                            ? effectiveConfig.copyLabels[idx] || `COPY ${idx + 1}`
+                            : undefined
+                        }
+                      />
+                    </div>
+                  ))
+                )
+              ) : target.kind === 'voucher' ? (
+                <div className="shadow-2xl bg-white">
+                  <VoucherPrintTemplate
+                    voucher={target.voucher}
+                    config={effectiveConfig}
+                    company={activeCompany}
+                    previousPartyBalance={target.previousPartyBalance}
+                  />
+                </div>
+              ) : (
+                <div className="shadow-2xl bg-white">
+                  <ReportAndRegisterPrintTemplate
+                    report={target.report}
+                    config={effectiveConfig}
+                    company={activeCompany}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

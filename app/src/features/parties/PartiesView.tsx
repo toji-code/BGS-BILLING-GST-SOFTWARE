@@ -18,11 +18,14 @@ import {
   MapPin,
   Phone,
   Plus,
+  Printer,
   Search,
   ShieldCheck,
   User,
   Users,
 } from 'lucide-react';
+import { PrintPreviewTarget } from '../../types/print';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 
 export const PartiesView: React.FC = () => {
   const { openEditableTransaction } = useUIStore();
@@ -49,6 +52,7 @@ export const PartiesView: React.FC = () => {
   const [partyTransactions, setPartyTransactions] = useState<PartyStatementItem[]>([]);
   const [isLoadingTxns, setIsLoadingTxns] = useState(false);
   const [txnError, setTxnError] = useState<string | null>(null);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   const filteredAndSortedParties = useMemo(() => {
     let list = [...parties];
@@ -403,6 +407,46 @@ export const PartiesView: React.FC = () => {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() =>
+                        setPrintTarget({
+                          kind: 'report',
+                          report: {
+                            title: `PARTY LEDGER STATEMENT — ${selectedParty.full_name}`,
+                            subtitle: `${selectedParty.name_state || ''} ${selectedParty.phone_number ? `• Ph: ${selectedParty.phone_number}` : ''} ${selectedParty.name_gstin_number ? `• GSTIN: ${selectedParty.name_gstin_number}` : ''}`.trim(),
+                            summaryCards: [
+                              { label: 'Total Entries', value: `${partyTransactions.length}` },
+                              {
+                                label: 'Closing Balance',
+                                value: `₹${Math.abs(selectedParty.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${(selectedParty.amount || 0) >= 0 ? 'Rec.' : 'Pay.'}`,
+                              },
+                            ],
+                            columns: [
+                              { key: 'date', label: 'Date', isMono: true },
+                              { key: 'ref', label: 'Ref No', isMono: true },
+                              { key: 'type', label: 'Type' },
+                              { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+                              { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+                              { key: 'balance', label: 'Running Bal (₹)', align: 'right', isCurrency: true },
+                            ],
+                            rows: partyTransactions.map((tx) => ({
+                              date: tx.date,
+                              ref: tx.voucher_number || '—',
+                              type: tx.voucher_type || String(tx.txn_type || ''),
+                              debit: tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                              credit: tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+                              balance: `₹${tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                            })),
+                          },
+                        })
+                      }
+                      className="h-7 px-2.5 text-[11px] gap-1"
+                    >
+                      <Printer className="w-3 h-3" />
+                      Statement
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => openEditModal(selectedParty)}
                       className="h-7 px-2.5 text-[11px] gap-1"
                     >
@@ -621,6 +665,12 @@ export const PartiesView: React.FC = () => {
           )}
         </div>
       </div>
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };
