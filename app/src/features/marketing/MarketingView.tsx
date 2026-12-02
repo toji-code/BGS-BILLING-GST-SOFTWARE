@@ -198,6 +198,18 @@ export const MarketingView: React.FC = () => {
   const [attachedPosterName, setAttachedPosterName] = useState<string>('offer-poster.png');
   const [attachPosterEnabled, setAttachPosterEnabled] = useState(true);
   const [bulkProgress, setBulkProgress] = useState<WhatsAppBulkProgressEvent | null>(null);
+  const [bulkRecipientStatuses, setBulkRecipientStatuses] = useState<
+    Record<number, { status: 'SENT' | 'FAILED' | 'SKIPPED'; errorMessage?: string }>
+  >({});
+  const [bulkLiveFeed, setBulkLiveFeed] = useState<
+    Array<{
+      key: string;
+      partyName: string;
+      phoneNumber: string;
+      status: 'SENT' | 'FAILED' | 'SKIPPED';
+      errorMessage?: string;
+    }>
+  >([]);
 
   // Direct Billing & Payment Desk State
   const [deskMode, setDeskMode] = useState<DeskSubMode>('invoices');
@@ -248,6 +260,31 @@ export const MarketingView: React.FC = () => {
     });
     const unsubBulk = window.api.onWhatsAppBulkProgress?.((prog) => {
       setBulkProgress(prog);
+      const lastLog = prog.lastLog;
+      if (lastLog) {
+        if (lastLog.partyId != null && Number(lastLog.partyId) > 0) {
+          const pid = Number(lastLog.partyId);
+          setBulkRecipientStatuses((prev) => ({
+            ...prev,
+            [pid]: {
+              status: lastLog.status,
+              errorMessage: lastLog.errorMessage,
+            },
+          }));
+        }
+        setBulkLiveFeed((prev) =>
+          [
+            {
+              key: `${prog.jobId}-${lastLog.partyId ?? lastLog.phoneNumber}-${Date.now()}`,
+              partyName: lastLog.partyName,
+              phoneNumber: lastLog.phoneNumber,
+              status: lastLog.status,
+              errorMessage: lastLog.errorMessage,
+            },
+            ...prev,
+          ].slice(0, 30)
+        );
+      }
       if (prog.status === 'COMPLETED' || prog.status === 'CANCELLED' || prog.status === 'ERROR') {
         void refreshAllMarketingData();
       }
@@ -581,14 +618,22 @@ export const MarketingView: React.FC = () => {
       }),
     }));
 
+    const inferImageMimeType = (dataUrl: string): string => {
+      const match = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(dataUrl);
+      return match ? match[1] : 'image/png';
+    };
+
     const mediaPayload =
       attachPosterEnabled && attachedPosterBase64
         ? {
             base64Data: attachedPosterBase64,
-            mimeType: 'image/png',
+            mimeType: inferImageMimeType(attachedPosterBase64),
             filename: attachedPosterName || 'campaign-poster.png',
           }
         : null;
+
+    setBulkRecipientStatuses({});
+    setBulkLiveFeed([]);
 
     const res = await window.api.sendWhatsAppBulk({
       campaignTitle: campaignTitle.trim() || 'WhatsApp Bulk Broadcast',
@@ -799,6 +844,8 @@ export const MarketingView: React.FC = () => {
 
     const compName = activeCompany?.name || companyProfile?.firm_name || 'Our Business';
     const upiNote = effectiveUpi.upiId ? `\nPay via UPI: *${effectiveUpi.upiId}*` : '';
+    setBulkRecipientStatuses({});
+    setBulkLiveFeed([]);
     const res = await window.api.sendWhatsAppBulk({
       campaignTitle: `Receivable Reminders (${targets.length} Parties)`,
       category: 'PAYMENT_REMINDER',
@@ -1997,6 +2044,33 @@ export const MarketingView: React.FC = () => {
                   }}
                 />
               </div>
+
+              {bulkLiveFeed.length > 0 && (
+                <div className="mt-2 pt-2 border-t border-border/60 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {bulkLiveFeed.map((entry) => (
+                    <span
+                      key={entry.key}
+                      title={entry.errorMessage || entry.phoneNumber}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                        entry.status === 'SENT'
+                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                          : entry.status === 'FAILED'
+                            ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                      }`}
+                    >
+                      <span>{entry.partyName}</span>
+                      <span>
+                        {entry.status === 'SENT'
+                          ? 'Sent ✓'
+                          : entry.status === 'FAILED'
+                            ? 'Failed'
+                            : 'Skipped'}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -2136,44 +2210,107 @@ export const MarketingView: React.FC = () => {
                               {bal > 0.01 ? ' Dr' : bal < -0.01 ? ' Cr' : ''}
                             </td>
                             <td className="p-2.5 text-right">
-                              <button
-                                disabled={!p.phone_number}
-                                onClick={async () => {
-                                  if (!p.phone_number) return;
-                                  if (isConnected) {
-                                    const res = await window.api.sendWhatsAppMessage({
-                                      partyId: pid,
-                                      partyName: p.full_name,
-                                      phoneNumber: p.phone_number,
-                                      message: renderedPreview,
-                                      messageType: 'PROMO_POSTER',
-                                      media:
-                                        attachPosterEnabled && attachedPosterBase64
-                                          ? {
-                                              base64Data: attachedPosterBase64,
-                                              mimeType: 'image/png',
-                                              filename: attachedPosterName || 'poster.png',
-                                            }
-                                          : null,
-                                    });
-                                    if (res.success)
-                                      showToast('success', `Sent to ${p.full_name}!`);
-                                    else showToast('error', res.error || 'Failed sending.');
-                                  } else {
-                                    await window.api.openWhatsAppFallback({
-                                      partyId: pid,
-                                      partyName: p.full_name,
-                                      phoneNumber: p.phone_number,
-                                      message: renderedPreview,
-                                      messageType: 'PROMO_POSTER',
-                                    });
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {(() => {
+                                  const isCurrentlySending =
+                                    bulkProgress?.status === 'RUNNING' &&
+                                    checked &&
+                                    bulkProgress.currentPartyName === p.full_name &&
+                                    !bulkRecipientStatuses[pid];
+                                  const recStatus = bulkRecipientStatuses[pid];
+                                  if (isCurrentlySending) {
+                                    return (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                                        Sending...
+                                      </span>
+                                    );
                                   }
-                                  void refreshAllMarketingData();
-                                }}
-                                className="px-2 py-1 rounded border border-border text-[11px] font-semibold hover:bg-secondary disabled:opacity-40"
-                              >
-                                {isConnected ? 'Send' : 'wa.me'}
-                              </button>
+                                  if (recStatus?.status === 'SENT') {
+                                    return (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                        Sent ✓
+                                      </span>
+                                    );
+                                  }
+                                  if (recStatus?.status === 'FAILED') {
+                                    return (
+                                      <span
+                                        title={recStatus.errorMessage || 'Dispatch failed'}
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      >
+                                        Failed
+                                      </span>
+                                    );
+                                  }
+                                  if (recStatus?.status === 'SKIPPED') {
+                                    return (
+                                      <span
+                                        title={recStatus.errorMessage || 'Skipped'}
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                      >
+                                        Skipped
+                                      </span>
+                                    );
+                                  }
+                                  return null;
+                                })()}
+                                <button
+                                  disabled={!p.phone_number}
+                                  onClick={async () => {
+                                    if (!p.phone_number) return;
+                                    if (isConnected) {
+                                      const mimeMatch = attachedPosterBase64
+                                        ? /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(
+                                            attachedPosterBase64
+                                          )
+                                        : null;
+                                      const res = await window.api.sendWhatsAppMessage({
+                                        partyId: pid,
+                                        partyName: p.full_name,
+                                        phoneNumber: p.phone_number,
+                                        message: renderedPreview,
+                                        messageType: 'PROMO_POSTER',
+                                        media:
+                                          attachPosterEnabled && attachedPosterBase64
+                                            ? {
+                                                base64Data: attachedPosterBase64,
+                                                mimeType: mimeMatch ? mimeMatch[1] : 'image/png',
+                                                filename: attachedPosterName || 'poster.png',
+                                              }
+                                            : null,
+                                      });
+                                      if (res.success) {
+                                        setBulkRecipientStatuses((prev) => ({
+                                          ...prev,
+                                          [pid]: { status: 'SENT' },
+                                        }));
+                                        showToast('success', `Sent to ${p.full_name}!`);
+                                      } else {
+                                        setBulkRecipientStatuses((prev) => ({
+                                          ...prev,
+                                          [pid]: {
+                                            status: 'FAILED',
+                                            errorMessage: res.error || 'Failed sending.',
+                                          },
+                                        }));
+                                        showToast('error', res.error || 'Failed sending.');
+                                      }
+                                    } else {
+                                      await window.api.openWhatsAppFallback({
+                                        partyId: pid,
+                                        partyName: p.full_name,
+                                        phoneNumber: p.phone_number,
+                                        message: renderedPreview,
+                                        messageType: 'PROMO_POSTER',
+                                      });
+                                    }
+                                    void refreshAllMarketingData();
+                                  }}
+                                  className="px-2 py-1 rounded border border-border text-[11px] font-semibold hover:bg-secondary disabled:opacity-40"
+                                >
+                                  {isConnected ? 'Send' : 'wa.me'}
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2262,7 +2399,7 @@ export const MarketingView: React.FC = () => {
 
                 {/* Poster / Media Attachment */}
                 <div className="p-3 rounded-xl border border-border bg-secondary/40 space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
                       <input
                         type="checkbox"
@@ -2271,17 +2408,49 @@ export const MarketingView: React.FC = () => {
                       />
                       <span>Attach Promotional Poster Image</span>
                     </label>
-                    <button
-                      onClick={async () => {
-                        const png = await renderPosterToPngBase64(posterDesign);
-                        setAttachedPosterBase64(png);
-                        setAttachPosterEnabled(true);
-                        showToast('info', 'Refreshed attached poster from Canva Studio.');
-                      }}
-                      className="text-[11px] font-semibold text-indigo-600 hover:underline"
-                    >
-                      Pull Current Studio Poster
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>Upload Custom Image</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setAttachedPosterBase64(reader.result);
+                                setAttachedPosterName(file.name);
+                                setAttachPosterEnabled(true);
+                                showToast('info', `Attached custom image "${file.name}".`);
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        onClick={async () => {
+                          const png = await renderPosterToPngBase64(posterDesign);
+                          setAttachedPosterBase64(png);
+                          setAttachedPosterName(
+                            `${(posterDesign.headline || 'offer-poster')
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, '-')
+                              .slice(0, 40)}.png`
+                          );
+                          setAttachPosterEnabled(true);
+                          showToast('info', 'Refreshed attached poster from Canva Studio.');
+                        }}
+                        className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                      >
+                        Pull Current Studio Poster
+                      </button>
+                    </div>
                   </div>
                   {attachPosterEnabled && attachedPosterBase64 ? (
                     <div className="flex items-center gap-3">
@@ -2292,7 +2461,7 @@ export const MarketingView: React.FC = () => {
                       />
                       <div className="flex-1 text-xs">
                         <div className="font-semibold truncate">{attachedPosterName}</div>
-                        <div className="text-muted-foreground">High-Res PNG ready for WhatsApp</div>
+                        <div className="text-muted-foreground">High-Res Image ready for WhatsApp</div>
                       </div>
                       <button
                         onClick={() => setAttachedPosterBase64(null)}
@@ -2303,7 +2472,8 @@ export const MarketingView: React.FC = () => {
                     </div>
                   ) : (
                     <div className="text-xs text-muted-foreground">
-                      No image attached yet — click <strong>Pull Current Studio Poster</strong> or design one in Tab 2.
+                      No image attached yet — click <strong>Pull Current Studio Poster</strong> or{' '}
+                      <strong>Upload Custom Image</strong>.
                     </div>
                   )}
                 </div>
