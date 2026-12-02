@@ -23,6 +23,7 @@ import {
 } from '../../../src/types/transaction';
 import { CHEQUE_STATUS_PENDING } from '../../../src/types/banking';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 
 export class PaymentRepository {
   private db?: SQLiteConnection;
@@ -274,6 +275,7 @@ export class PaymentRepository {
       const party = conn.prepare('SELECT full_name, phone_number FROM kb_names WHERE name_id = ?').get(input.party_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
 
+      SyncEngineService.recordTransactionGraph(paymentTxnId, conn, false);
       ActivityLoggerService.log(
         {
           actionType: 'CREATE',
@@ -580,6 +582,7 @@ export class PaymentRepository {
 
       const updated = this.listPayments({ txn_type: input.txn_type, party_id: input.party_id }).find((x) => x.txn_id === txnId);
       if (!updated) throw new Error('Failed to reload updated payment voucher');
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       ActivityLoggerService.log(
         {
           actionType: 'UPDATE',
@@ -606,6 +609,7 @@ export class PaymentRepository {
       // 5. Mark payment transaction as cancelled
       conn.prepare('UPDATE kb_transactions SET txn_status = ?, txn_description = txn_description || " [CANCELLED]" WHERE txn_id = ?').run(TXN_STATUS_CANCELLED, txnId);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, true);
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',
@@ -716,6 +720,7 @@ export class PaymentRepository {
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       ActivityLoggerService.log(
         {
           actionType: 'CREATE',
@@ -821,11 +826,12 @@ export class PaymentRepository {
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       ActivityLoggerService.log(
         {
-          actionType: 'CREATE',
+          actionType: 'UPDATE',
           moduleName: 'Purchase',
-          description: `Recorded Expense ${refNumber} (${cat?.category_name || 'General'}, Amount: ₹${Number(totalExpenseAmount || 0).toFixed(2)})`,
+          description: `Updated Expense ${refNumber} (${cat?.category_name || 'General'}, Amount: ₹${Number(totalExpenseAmount || 0).toFixed(2)})`,
           entityType: 'expense',
           entityId: refNumber,
         },

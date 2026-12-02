@@ -1,0 +1,235 @@
+import { ipcMain } from 'electron';
+import { SecureVaultService } from '../services/secure-vault.service';
+import { SyncEngineService } from '../services/sync-engine.service';
+import { LanSyncService } from '../services/lan-sync.service';
+import { DriveDeltaSyncService } from '../services/drive-delta-sync.service';
+import { ActivityLoggerService } from '../services/activity-logger.service';
+import { normalizeRole } from '../../src/utils/role-permissions';
+import { SyncDeviceConfig, SyncStatusSnapshot } from '../../src/types/sync';
+
+export async function applySyncRuntimeFromConfig(): Promise<void> {
+  const cfg = SecureVaultService.getSyncConfig();
+
+  // Stop inactive subsystems cleanly first
+  if (cfg.syncMode === 'OFFLINE') {
+    await LanSyncService.stopHost();
+    LanSyncService.disconnectClient();
+    LanSyncService.stopLanDiscoveryListener();
+    DriveDeltaSyncService.stopPolling();
+    return;
+  }
+
+  // LAN Engine
+  if (cfg.syncMode === 'LAN_ONLY' || cfg.syncMode === 'HYBRID') {
+    if (cfg.lanRole === 'HOST') {
+      LanSyncService.disconnectClient();
+      LanSyncService.stopLanDiscoveryListener();
+      await LanSyncService.startHost(cfg.lanPort || 47820);
+    } else {
+      await LanSyncService.stopHost();
+      LanSyncService.startLanDiscoveryListener();
+      if (cfg.pairedHostIp && cfg.pairedHostToken) {
+        void LanSyncService.connectClient();
+      }
+    }
+  } else {
+    await LanSyncService.stopHost();
+    LanSyncService.disconnectClient();
+    LanSyncService.stopLanDiscoveryListener();
+  }
+
+  // Google Drive Delta Polling Engine
+  if (cfg.syncMode === 'DRIVE_DELTA' || cfg.syncMode === 'HYBRID') {
+    if (cfg.syncMode === 'HYBRID' && cfg.lanRole === 'CLIENT') {
+      // In Hybrid mode, Host relays LAN changes to Drive; Clients also poll Drive if disconnected or if desired
+      DriveDeltaSyncService.startPolling();
+    } else {
+      DriveDeltaSyncService.startPolling();
+    }
+  } else {
+    DriveDeltaSyncService.stopPolling();
+  }
+}
+
+export function buildSyncStatusSnapshot(forOwner = true): SyncStatusSnapshot {
+  const rawCfg = SecureVaultService.getSyncConfig();
+  const cfg = forOwner
+    ? rawCfg
+    : { ...rawCfg, lanPairingPin: '••••••', lanAuthToken: '' };
+
+  const lan = LanSyncService.getLanRuntimeState();
+  const drive = DriveDeltaSyncService.getRuntimeState();
+  const pending = SyncEngineService.getPendingCounts();
+  const peers = SyncEngineService.listPeerDevices();
+
+  return {
+    config: cfg,
+    lanHostRunning: lan.hostRunning,
+    lanHostIps: lan.hostIps.length > 0 ? lan.hostIps : LanSyncService.getLocalIpv4Addresses(),
+    lanConnectedClientsCount: lan.connectedClientsCount,
+    lanClientConnected: lan.clientConnected,
+    lanClientLatencyMs: lan.clientLatencyMs,
+    lanClientError: lan.clientError,
+    drivePollingActive: drive.pollingActive,
+    driveLastSyncUtc: drive.lastSyncUtc,
+    driveLastError: drive.lastError,
+    pendingLanCount: pending.lanPending,
+    pendingDriveCount: pending.drivePending,
+    peers,
+    recentEvents: SyncEngineService.getRecentEvents(),
+  };
+}
+
+export function registerSyncIPC(): void {
+  ipcMain.handle('sync:getStatus', async () => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      const isOwner = normalizeRole(actor.userRole) === 'OWNER';
+      return { success: true, status: buildSyncStatusSnapshot(isOwner) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('sync:discoverLanHosts', async () => {
+    try {
+      LanSyncService.startLanDiscoveryListener();
+      return { success: true, hosts: LanSyncService.getDiscoveredHosts() };
+    } catch (err: any) {
+      return { success: false, hosts: [], error: err.message };
+    }
+  });
+
+  ipcMain.handle('sync:updateConfig', async (_, partial: Partial<SyncDeviceConfig>) => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (normalizeRole(actor.userRole) !== 'OWNER') {
+        return {
+          success: false,
+          error: 'Only the Master Owner can modify multi-PC sync modes or topology.',
+        };
+      }
+      const next = SecureVaultService.updateSyncConfig(partial);
+      await applySyncRuntimeFromConfig();
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Sync & Accounts',
+        description: `Updated Multi-PC Sync configuration (Mode: ${next.syncMode}, Role: ${next.lanRole})`,
+        entityType: 'sync_config',
+      });
+      return { success: true, status: buildSyncStatusSnapshot(true) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('sync:regeneratePin', async () => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (normalizeRole(actor.userRole) !== 'OWNER') {
+        return { success: false, error: 'Only the Master Owner can regenerate the LAN Pairing PIN.' };
+      }
+      SecureVaultService.regenerateLanPairingPin();
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Sync & Accounts',
+        description: 'Regenerated 6-digit LAN Sync Pairing PIN & Host token',
+        entityType: 'sync_config',
+      });
+      return { success: true, status: buildSyncStatusSnapshot(true) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(
+    'sync:pairLanHost',
+    async (_, input: { hostIp: string; hostPort: number; pairingPin: string; bootstrap?: boolean }) => {
+      try {
+        const actor = ActivityLoggerService.getCurrentActor();
+        if (normalizeRole(actor.userRole) !== 'OWNER') {
+          return { success: false, error: 'Only the Master Owner can pair this PC with a LAN Host.' };
+        }
+        const res = await LanSyncService.pairWithHost(
+          input.hostIp.trim(),
+          Number(input.hostPort || 47820),
+          input.pairingPin.trim(),
+          input.bootstrap !== false
+        );
+        if (res.success) {
+          ActivityLoggerService.log({
+            actionType: 'BACKUP',
+            moduleName: 'Sync & Accounts',
+            description: `Paired as LAN Client with Host ${input.hostIp}:${input.hostPort} (${res.upsertedRows || 0} rows synced)`,
+            entityType: 'lan_sync',
+          });
+        }
+        return { ...res, status: buildSyncStatusSnapshot(true) };
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('sync:pullBootstrap', async () => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      const role = normalizeRole(actor.userRole);
+      if (role !== 'OWNER' && role !== 'MANAGER') {
+        return { success: false, error: 'Only Owner or Manager can force full company sync.' };
+      }
+      const res = await LanSyncService.pullBootstrapFromHost();
+      return { ...res, status: buildSyncStatusSnapshot(role === 'OWNER') };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('sync:syncNow', async () => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      const role = normalizeRole(actor.userRole);
+      if (role !== 'OWNER' && role !== 'MANAGER') {
+        return { success: false, error: 'Only Owner or Manager can trigger manual sync.' };
+      }
+      const cfg = SecureVaultService.getSyncConfig();
+      let lanPushed = 0;
+      let lanPulled = 0;
+      let drivePushed = 0;
+      let drivePulled = 0;
+
+      if ((cfg.syncMode === 'LAN_ONLY' || cfg.syncMode === 'HYBRID') && cfg.lanRole === 'CLIENT') {
+        lanPushed = await LanSyncService.pushOutboxAsClient();
+        lanPulled = await LanSyncService.pullCatchupAsClient();
+      } else if ((cfg.syncMode === 'LAN_ONLY' || cfg.syncMode === 'HYBRID') && cfg.lanRole === 'HOST') {
+        const pendingLan = SyncEngineService.getPendingOutboxEvents('lan', 200);
+        LanSyncService.broadcastEventsToClients(pendingLan);
+        lanPushed = pendingLan.length;
+      }
+
+      if (cfg.syncMode === 'DRIVE_DELTA' || cfg.syncMode === 'HYBRID') {
+        const driveRes = await DriveDeltaSyncService.syncDeltaCycle();
+        drivePushed = driveRes.pushedCount;
+        drivePulled = driveRes.pulledCount;
+        if (driveRes.error) {
+          return {
+            success: false,
+            error: driveRes.error,
+            status: buildSyncStatusSnapshot(role === 'OWNER'),
+          };
+        }
+      }
+
+      return {
+        success: true,
+        lanPushed,
+        lanPulled,
+        drivePushed,
+        drivePulled,
+        status: buildSyncStatusSnapshot(role === 'OWNER'),
+      };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+}

@@ -23,6 +23,7 @@ import {
   UploadCloud,
   UserCheck,
   Users,
+  Wifi,
   Zap,
 } from 'lucide-react';
 import { GoogleDriveBackupFile } from '../../../electron/services/google-cloud.service';
@@ -39,8 +40,9 @@ import {
 import { Button } from '../../components/ui/button';
 import { CloudCredentialsModal } from './CloudCredentialsModal';
 import { AddEditStaffUserModal } from './AddEditStaffUserModal';
+import { LiveSyncControlCenter } from './LiveSyncControlCenter';
 
-type SyncAccountTab = 'accounts' | 'google' | 'local';
+type SyncAccountTab = 'live-sync' | 'accounts' | 'google' | 'local';
 type DriveInterval = 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
 
 function formatBytes(bytes: number): string {
@@ -57,7 +59,7 @@ export const SyncBackupView: React.FC = () => {
   const isOwner = canRoleManageOAuthKeys(currentUser?.role);
   const canCreateStaff = canRoleCreateStaff(currentUser?.role);
 
-  const [activeTab, setActiveTab] = useState<SyncAccountTab>('accounts');
+  const [activeTab, setActiveTab] = useState<SyncAccountTab>('live-sync');
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Staff Accounts Tab State
@@ -503,8 +505,21 @@ export const SyncBackupView: React.FC = () => {
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
+      {/* Sub-navigation 4-Tab Layout */}
       <div className="flex flex-wrap items-center gap-2 bg-secondary/35 p-1.5 rounded-2xl border border-border w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab('live-sync')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'live-sync'
+              ? 'bg-card text-foreground shadow-sm border border-border'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Wifi className="w-4 h-4 text-emerald-500" />
+          <span>1. Live Multi-PC Sync</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('accounts')}
@@ -515,7 +530,7 @@ export const SyncBackupView: React.FC = () => {
           }`}
         >
           <Users className="w-4 h-4 text-primary" />
-          <span>1. Manage Users &amp; Role Access</span>
+          <span>2. Manage Users &amp; Role Access</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-primary/10 text-primary font-mono">
             {users.length}
           </span>
@@ -531,7 +546,7 @@ export const SyncBackupView: React.FC = () => {
           }`}
         >
           <Cloud className="w-4 h-4 text-cyan-500" />
-          <span>2. Google Account &amp; Cloud Drive Sync</span>
+          <span>3. Google Account &amp; Cloud Drive Backups</span>
           {isConnected && <span className="w-2 h-2 rounded-full bg-emerald-500" />}
         </button>
 
@@ -545,7 +560,7 @@ export const SyncBackupView: React.FC = () => {
           }`}
         >
           <HardDrive className="w-4 h-4 text-amber-500" />
-          <span>3. Local Encrypted Backups &amp; Recovery</span>
+          <span>4. Local Encrypted Backups &amp; Recovery</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-secondary text-muted-foreground font-mono">
             {localBackups.length}
           </span>
@@ -579,7 +594,20 @@ export const SyncBackupView: React.FC = () => {
       )}
 
       {/* ========================================================================
-          TAB 1: MANAGE USERS & ROLE ACCESS (4-TIER RBAC)
+          TAB 1: LIVE MULTI-PC SYNC (LAN + GOOGLE DRIVE DELTA)
+      ======================================================================== */}
+      {activeTab === 'live-sync' && (
+        <LiveSyncControlCenter
+          isOwner={isOwner}
+          isGoogleConnected={isConnected}
+          googleEmail={userEmail}
+          onConnectGoogle={handleConnectGoogleOAuth}
+          onFeedback={(type, text) => setActionMessage({ type, text })}
+        />
+      )}
+
+      {/* ========================================================================
+          TAB 2: MANAGE USERS & ROLE ACCESS (4-TIER RBAC)
       ======================================================================== */}
       {activeTab === 'accounts' && (
         <div className="space-y-6">

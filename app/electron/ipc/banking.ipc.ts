@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import { BankingRepository } from '../db/repositories/banking.repo';
 import { LoanRepository } from '../db/repositories/loan.repo';
 import { ActivityLoggerService } from '../services/activity-logger.service';
+import { SyncEngineService } from '../services/sync-engine.service';
 import {
   CreateBankAccountInput,
   UpdateBankAccountInput,
@@ -29,6 +30,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:create-account', async (_event, input: CreateBankAccountInput) => {
     try {
       const account = bankingRepo.createBankAccount(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_bank_accounts', pkValue: account.account_id, operation: 'UPSERT' });
       ActivityLoggerService.log({
         actionType: 'CREATE',
         moduleName: 'Cash & Bank',
@@ -46,6 +48,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:update-account', async (_event, id: number, input: UpdateBankAccountInput) => {
     try {
       const account = bankingRepo.updateBankAccount(id, input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_bank_accounts', pkValue: id, operation: 'UPSERT' });
       ActivityLoggerService.log({
         actionType: 'UPDATE',
         moduleName: 'Cash & Bank',
@@ -73,6 +76,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:adjust-cash', async (_event, input: AdjustCashInput) => {
     try {
       const adjustment = bankingRepo.adjustCash(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_bank_accounts', pkValue: 1, operation: 'UPSERT' });
       ActivityLoggerService.log({
         actionType: 'UPDATE',
         moduleName: 'Cash & Bank',
@@ -89,6 +93,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:transfer', async (_event, input: BankTransferInput) => {
     try {
       const result = bankingRepo.transferBankToBank(input);
+      SyncEngineService.recordTransactionGraph(result.txn_id);
       ActivityLoggerService.log({
         actionType: 'CREATE',
         moduleName: 'Cash & Bank',
@@ -126,6 +131,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:create-cheque', async (_event, input: CreateChequeInput) => {
     try {
       const cheque = bankingRepo.createChequeEntry(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_cheque_register', pkValue: cheque.cheque_id, operation: 'UPSERT' });
       return { success: true, cheque };
     } catch (err: any) {
       console.error('[IPC] banking:create-cheque error:', err);
@@ -146,6 +152,9 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:update-cheque-status', async (_event, input: UpdateChequeStatusInput) => {
     try {
       const ok = bankingRepo.updateChequeStatus(input);
+      if (ok) {
+        SyncEngineService.recordSyncMutation({ tableName: 'kb_cheque_register', pkValue: input.cheque_id, operation: 'UPSERT' });
+      }
       return { success: ok };
     } catch (err: any) {
       console.error('[IPC] banking:update-cheque-status error:', err);
@@ -177,6 +186,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:create-loan', async (_event, input: any) => {
     try {
       const loan = loanRepo.createLoan(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_loans', pkValue: loan.loan_id, operation: 'UPSERT' });
       return { success: true, loan };
     } catch (err: any) {
       console.error('[IPC] banking:create-loan error:', err);
@@ -187,6 +197,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:record-loan-payment', async (_event, input: any) => {
     try {
       const loan = loanRepo.recordPayment(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_loans', pkValue: input.loan_id, operation: 'UPSERT' });
       return { success: true, loan };
     } catch (err: any) {
       console.error('[IPC] banking:record-loan-payment error:', err);
@@ -247,6 +258,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:create-fixed-asset', async (_event, input: any) => {
     try {
       const asset = loanRepo.createFixedAsset(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_fixed_assets', pkValue: asset.asset_id, operation: 'UPSERT' });
       return { success: true, asset };
     } catch (err: any) {
       console.error('[IPC] banking:create-fixed-asset error:', err);
@@ -257,6 +269,7 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:update-fixed-asset', async (_event, assetId: number, data: any) => {
     try {
       const asset = loanRepo.updateFixedAsset(assetId, data);
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_fixed_assets', pkValue: assetId, operation: 'UPSERT' });
       return { success: true, asset };
     } catch (err: any) {
       console.error('[IPC] banking:update-fixed-asset error:', err);

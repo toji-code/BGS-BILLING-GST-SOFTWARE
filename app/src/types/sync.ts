@@ -1,0 +1,81 @@
+export type SyncMode = 'OFFLINE' | 'LAN_ONLY' | 'DRIVE_DELTA' | 'HYBRID';
+export type LanRole = 'HOST' | 'CLIENT';
+export type DriveDeltaPollIntervalSec = 5 | 10 | 30 | 60;
+
+export interface SyncDeviceConfig {
+  deviceId: string;
+  deviceName: string;
+  terminalPrefix: string;
+  syncMode: SyncMode;
+  lanRole: LanRole;
+  lanPort: number;
+  lanPairingPin: string;
+  lanAuthToken: string;
+  pairedHostIp: string;
+  pairedHostPort: number;
+  pairedHostDeviceId?: string;
+  pairedHostName?: string;
+  pairedHostToken?: string;
+  drivePollIntervalSec: DriveDeltaPollIntervalSec;
+  lastDriveDeltaCursorUtc?: string;
+  lastSuccessfulSyncUtc?: string;
+}
+
+export interface SyncOutboxEvent {
+  outbox_id?: number;
+  event_uuid: string;
+  device_id: string;
+  device_name: string;
+  table_name: string;
+  record_uuid: string;
+  operation: 'UPSERT' | 'DELETE';
+  payload_json: string;
+  created_at_utc: string;
+  lan_synced: number;
+  drive_synced: number;
+}
+
+export interface SyncPeerDevice {
+  device_id: string;
+  device_name: string;
+  role_label?: string | null;
+  ip_address?: string | null;
+  transport: 'LAN' | 'DRIVE';
+  last_seen_utc: string;
+  events_received: number;
+  events_sent: number;
+  status: string;
+}
+
+export interface DiscoveredLanHost {
+  deviceId: string;
+  deviceName: string;
+  ip: string;
+  port: number;
+  companyName: string;
+  lastSeenMs: number;
+}
+
+export interface SyncStatusSnapshot {
+  config: SyncDeviceConfig;
+  lanHostRunning: boolean;
+  lanHostIps: string[];
+  lanConnectedClientsCount: number;
+  lanClientConnected: boolean;
+  lanClientLatencyMs: number | null;
+  lanClientError: string | null;
+  drivePollingActive: boolean;
+  driveLastSyncUtc: string | null;
+  driveLastError: string | null;
+  pendingLanCount: number;
+  pendingDriveCount: number;
+  peers: SyncPeerDevice[];
+  recentEvents: Array<{
+    event_uuid: string;
+    table_name: string;
+    operation: string;
+    device_name: string;
+    created_at_utc: string;
+    direction: 'OUT' | 'IN';
+  }>;
+}

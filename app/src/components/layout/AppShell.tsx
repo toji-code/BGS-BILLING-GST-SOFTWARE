@@ -285,9 +285,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     };
 
     document.addEventListener('click', handleGlobalFeatureClick, true);
+    const unsubRemoteSync = window.api?.onSyncRemoteApplied?.(() => {
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+    });
+
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('click', handleGlobalFeatureClick, true);
+      unsubRemoteSync?.();
     };
   }, [fetchCompanies, fetchDbHealth, setSearchOpen, setCreateModalOpen, setCurrentRoute]);
 

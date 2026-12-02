@@ -17,6 +17,7 @@ import {
   recomputeItemGlobalStockFromWarehouses,
 } from './stock-sync';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 
 export class ItemRepository {
   private db?: SQLiteConnection;
@@ -343,6 +344,7 @@ export class ItemRepository {
         `).run(itemId, data.base_unit_id ?? 1, data.secondary_unit_id, data.conversion_rate);
       }
 
+      SyncEngineService.recordItemGraph(itemId, conn);
       const created = this.getItemById(itemId)!;
       ActivityLoggerService.log(
         {
@@ -447,6 +449,7 @@ export class ItemRepository {
         conn.prepare('DELETE FROM kb_item_units_mapping WHERE item_id = ?').run(id);
       }
 
+      SyncEngineService.recordItemGraph(id, conn);
       const updated = this.getItemById(id)!;
       ActivityLoggerService.log(
         {
@@ -467,6 +470,7 @@ export class ItemRepository {
     const item = this.getItemById(id);
     const res = conn.prepare('UPDATE kb_items SET item_is_active = 0, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?').run(id);
     if (res.changes > 0) {
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_items', pkValue: id, operation: 'DELETE' }, conn);
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',
@@ -545,6 +549,7 @@ export class ItemRepository {
       const updatedItem = this.getItemById(data.item_id)!;
       const adjustmentRecord = conn.prepare('SELECT * FROM kb_item_adjustments WHERE adjustment_id = ?').get(adjRes.lastInsertRowid) as StockAdjustment;
 
+      SyncEngineService.recordItemGraph(data.item_id, conn);
       ActivityLoggerService.log(
         {
           actionType: 'UPDATE',

@@ -23,6 +23,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
+import { SyncStatusSnapshot } from '../../types/sync';
 import { ShortcutsModal } from './ShortcutsModal';
 import { canRoleManageCompanies } from '../../utils/role-permissions';
 
@@ -44,9 +45,15 @@ export const TopHeader: React.FC = () => {
 
   const [isSettingPin, setIsSettingPin] = useState(false);
   const [newPinInput, setNewPinInput] = useState('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot | null>(null);
 
   useEffect(() => {
     loadUsers();
+    window.api?.getSyncStatus?.().then((res) => {
+      if (res.success && res.status) setSyncStatus(res.status);
+    });
+    const unsubSync = window.api?.onSyncStatusChanged?.((st) => setSyncStatus(st));
+    return () => unsubSync?.();
   }, [loadUsers]);
 
   useEffect(() => {
@@ -267,13 +274,62 @@ export const TopHeader: React.FC = () => {
         </button>
       </div>
 
-      {/* Right: User Switcher, Actions, Theme Toggle, Settings */}
+      {/* Right: Live Sync Status Pill, User Switcher, Actions, Theme Toggle, Settings */}
       <div className="flex items-center gap-2">
         {backupStatus && (
           <span className="text-xs text-emerald-400 font-medium px-2 py-0.5 bg-emerald-500/20 rounded-md">
             {backupStatus}
           </span>
         )}
+
+        {/* Phase 25 Live Sync Status Pill */}
+        {(() => {
+          const cfg = syncStatus?.config;
+          const mode = cfg?.syncMode || 'OFFLINE';
+          let pillLabel = 'Standalone Offline';
+          let pillCls = 'border-white/15 bg-white/5 text-slate-300';
+          let dotCls = 'bg-slate-400';
+
+          if (mode === 'LAN_ONLY') {
+            if (cfg?.lanRole === 'HOST') {
+              pillLabel = `LAN Host (${syncStatus?.lanConnectedClientsCount || 0} Terminals)`;
+              pillCls = 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
+              dotCls = 'bg-emerald-400 animate-pulse';
+            } else if (syncStatus?.lanClientConnected) {
+              pillLabel = `LAN Connected (${cfg?.pairedHostIp || 'Host'})`;
+              pillCls = 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
+              dotCls = 'bg-emerald-400';
+            } else {
+              pillLabel = 'LAN Disconnected';
+              pillCls = 'border-amber-400/40 bg-amber-500/20 text-amber-200';
+              dotCls = 'bg-amber-400';
+            }
+          } else if (mode === 'DRIVE_DELTA') {
+            pillLabel = 'Drive Live Sync';
+            pillCls = 'border-sky-400/40 bg-sky-500/20 text-sky-200';
+            dotCls = 'bg-sky-400';
+          } else if (mode === 'HYBRID') {
+            pillLabel = 'Dual Sync (LAN + Drive)';
+            pillCls = 'border-indigo-400/40 bg-indigo-500/25 text-indigo-100';
+            dotCls = 'bg-emerald-400 animate-pulse';
+          }
+
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (canAccessRoute('sync-backup')) setCurrentRoute('sync-backup');
+              }}
+              title="Multi-PC Sync Status (Click to open Sync, Backup & Manage Accounts)"
+              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all ${
+                canAccessRoute('sync-backup') ? 'hover:opacity-90 cursor-pointer' : 'cursor-default'
+              } ${pillCls}`}
+            >
+              <span className={`w-2 h-2 rounded-full ${dotCls}`} />
+              <span>{pillLabel}</span>
+            </button>
+          );
+        })()}
 
         {/* User Role Switcher Dropdown */}
         <div className="relative">

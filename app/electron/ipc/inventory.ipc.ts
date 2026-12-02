@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { InventoryRepository } from '../db/repositories/inventory.repo';
 import { ActivityLoggerService } from '../services/activity-logger.service';
+import { SyncEngineService } from '../services/sync-engine.service';
 import { BatchFilter, SerialFilter, StockMovementFilter, StoreInput, StoreTransferInput, UpsertBatchInput } from '../../src/types/inventory';
 
 export function registerInventoryIPC(): void {
@@ -19,6 +20,7 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:createStore', async (_event, input: StoreInput) => {
     try {
       const store = invRepo.createStore(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'stores', pkValue: store.store_id, operation: 'UPSERT' });
       ActivityLoggerService.log({
         actionType: 'CREATE',
         moduleName: 'Inventory',
@@ -36,6 +38,7 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:updateStore', async (_event, id: number, input: Partial<StoreInput>) => {
     try {
       const store = invRepo.updateStore(id, input);
+      SyncEngineService.recordSyncMutation({ tableName: 'stores', pkValue: id, operation: 'UPSERT' });
       return { success: true, store };
     } catch (err: any) {
       console.error('[IPC] inventory:updateStore error:', err);
@@ -56,6 +59,10 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:transferStock', async (_event, input: StoreTransferInput) => {
     try {
       const transfer = invRepo.transferStock(input);
+      SyncEngineService.recordSyncMutation({ tableName: 'store_transfers', pkValue: transfer.transfer_id, operation: 'UPSERT' });
+      for (const ti of input.items || []) {
+        if (ti.item_id) SyncEngineService.recordItemGraph(ti.item_id);
+      }
       ActivityLoggerService.log({
         actionType: 'CREATE',
         moduleName: 'Inventory',

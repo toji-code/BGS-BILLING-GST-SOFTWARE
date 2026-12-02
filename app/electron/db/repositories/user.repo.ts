@@ -5,6 +5,7 @@ import { SecureVaultService } from '../../services/secure-vault.service';
 import { TwoFactorService } from '../../services/two-factor.service';
 import { GoogleOAuthService } from '../../services/google-oauth.service';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 import { canRoleEditUser, normalizeRole } from '../../../src/utils/role-permissions';
 
 interface PendingChallenge {
@@ -225,7 +226,9 @@ export class UserRepository {
         isActive
       );
 
-    const created = this.getUser(Number(res.lastInsertRowid))!;
+    const newUserId = Number(res.lastInsertRowid);
+    SyncEngineService.recordSyncMutation({ tableName: 'urp_users', pkValue: newUserId, operation: 'UPSERT' }, conn);
+    const created = this.getUser(newUserId)!;
     ActivityLoggerService.log(
       {
         actionType: 'CREATE',
@@ -341,6 +344,7 @@ export class UserRepository {
       this.setPin(userId, input.pin);
     }
 
+    SyncEngineService.recordSyncMutation({ tableName: 'urp_users', pkValue: userId, operation: 'UPSERT' }, conn);
     const updated = this.getUser(userId)!;
     ActivityLoggerService.log(
       {
@@ -357,7 +361,7 @@ export class UserRepository {
 
   public deleteUser(userId: number, actorRole?: UserRole): boolean {
     const conn = this.getConn();
-    const row = conn.prepare('SELECT user_id, username, role FROM urp_users WHERE user_id = ?').get(userId) as any;
+    const row = conn.prepare('SELECT user_id, username, role, sync_uuid FROM urp_users WHERE user_id = ?').get(userId) as any;
     if (!row) {
       throw new Error('User account not found.');
     }
@@ -371,6 +375,12 @@ export class UserRepository {
 
     const res = conn.prepare('DELETE FROM urp_users WHERE user_id = ?').run(userId);
     if (res.changes > 0) {
+      if (row.sync_uuid) {
+        SyncEngineService.recordSyncMutation(
+          { tableName: 'urp_users', recordUuid: row.sync_uuid, operation: 'DELETE' },
+          conn
+        );
+      }
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',

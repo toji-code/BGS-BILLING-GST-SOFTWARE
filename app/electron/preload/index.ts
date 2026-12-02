@@ -364,4 +364,24 @@ contextBridge.exposeInMainWorld('api', {
   deleteMarketingSavedDesign: (designId: number) => ipcRenderer.invoke('marketing:deleteSavedDesign', designId),
   listMarketingDispatchInvoices: (filter?: any) => ipcRenderer.invoke('marketing:listInvoices', filter),
   listMarketingDispatchPayments: (filter?: any) => ipcRenderer.invoke('marketing:listPayments', filter),
+
+  // Phase 25: Multi-PC Live Sync APIs
+  getSyncStatus: () => ipcRenderer.invoke('sync:getStatus'),
+  discoverLanHosts: () => ipcRenderer.invoke('sync:discoverLanHosts'),
+  updateSyncConfig: (partial: any) => ipcRenderer.invoke('sync:updateConfig', partial),
+  regenerateLanPairingPin: () => ipcRenderer.invoke('sync:regeneratePin'),
+  pairLanHost: (input: { hostIp: string; hostPort: number; pairingPin: string; bootstrap?: boolean }) =>
+    ipcRenderer.invoke('sync:pairLanHost', input),
+  pullLanBootstrap: () => ipcRenderer.invoke('sync:pullBootstrap'),
+  syncNow: () => ipcRenderer.invoke('sync:syncNow'),
+  onSyncStatusChanged: (callback: (status: any) => void) => {
+    const handler = (_: any, status: any) => callback(status);
+    ipcRenderer.on('sync:status-changed', handler);
+    return () => ipcRenderer.removeListener('sync:status-changed', handler);
+  },
+  onSyncRemoteApplied: (callback: (detail: any) => void) => {
+    const handler = (_: any, detail: any) => callback(detail);
+    ipcRenderer.on('sync:remote-applied', handler);
+    return () => ipcRenderer.removeListener('sync:remote-applied', handler);
+  },
 });

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { SQLiteConnection } from '../connection';
 import { reconcileAllWarehouseStock } from '../repositories/stock-sync';
 import {
@@ -265,6 +266,22 @@ export class MigrationRunner {
       console.log('[Migration] 016_rbac_and_activity_logs applied successfully.');
     } else {
       console.log('[Migration] 016_rbac_and_activity_logs is already applied.');
+    }
+
+    // 17. Check if 017_multi_device_sync is applied
+    const applied017 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('017_multi_device_sync');
+
+    if (!applied017) {
+      console.log('[Migration] Applying 017_multi_device_sync.sql...');
+      this.applyPhase25MultiDeviceSync();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('017_multi_device_sync');
+      console.log('[Migration] 017_multi_device_sync applied successfully.');
+    } else {
+      console.log('[Migration] 017_multi_device_sync is already applied.');
     }
   }
 
@@ -760,6 +777,93 @@ export class MigrationRunner {
       this.ensureColumn('urp_users', 'pin_salt', 'TEXT');
       this.ensureColumn('urp_users', 'counter_terminal_name', "TEXT DEFAULT ''");
       this.ensureColumn('urp_users', 'created_by_user_id', 'INTEGER');
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private static makeDeterministicUuid(seed: string): string {
+    const hex = crypto.createHash('sha256').update(seed).digest('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+
+  private applyPhase25MultiDeviceSync(): void {
+    const possiblePaths = [
+      path.join(__dirname, '017_multi_device_sync.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/017_multi_device_sync.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/017_multi_device_sync.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/017_multi_device_sync.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/017_multi_device_sync.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 017_multi_device_sync.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    const syncedTables: Array<{ table: string; pk: string; systemKeyCol?: string }> = [
+      { table: 'kb_firms', pk: 'firm_id' },
+      { table: 'urp_users', pk: 'user_id', systemKeyCol: 'username' },
+      { table: 'stores', pk: 'store_id', systemKeyCol: 'store_code' },
+      { table: 'kb_salesmen', pk: 'salesman_id' },
+      { table: 'kb_names', pk: 'name_id' },
+      { table: 'kb_items', pk: 'item_id' },
+      { table: 'kb_bank_accounts', pk: 'account_id' },
+      { table: 'chart_of_accounts', pk: 'account_id', systemKeyCol: 'account_code' },
+      { table: 'kb_loans', pk: 'loan_id' },
+      { table: 'kb_fixed_assets', pk: 'asset_id' },
+      { table: 'store_stock', pk: 'id' },
+      { table: 'store_transfers', pk: 'transfer_id' },
+      { table: 'store_transfer_items', pk: 'id' },
+      { table: 'kb_transactions', pk: 'txn_id' },
+      { table: 'kb_lineitems', pk: 'lineitem_id' },
+      { table: 'kb_stock_movements', pk: 'movement_id' },
+      { table: 'kb_cheque_register', pk: 'cheque_id' },
+      { table: 'kb_loan_transactions', pk: 'txn_id' },
+      { table: 'journal_entries', pk: 'entry_id' },
+      { table: 'journal_entry_lines', pk: 'line_id' },
+    ];
+
+    const nowUtc = new Date().toISOString();
+
+    this.db.transaction(() => {
+      for (const meta of syncedTables) {
+        this.ensureColumn(meta.table, 'sync_uuid', 'TEXT');
+        this.ensureColumn(meta.table, 'origin_device_id', "TEXT DEFAULT 'local-seed'");
+        this.ensureColumn(meta.table, 'updated_at_utc', 'TEXT');
+        this.ensureColumn(meta.table, 'sync_version', 'INTEGER DEFAULT 1');
+        this.ensureColumn(meta.table, 'is_deleted', 'INTEGER DEFAULT 0');
+
+        const rows = this.db
+          .prepare(`SELECT ${meta.pk}${meta.systemKeyCol ? `, ${meta.systemKeyCol}` : ''} FROM ${meta.table} WHERE sync_uuid IS NULL OR sync_uuid = ''`)
+          .all() as any[];
+
+        const updStmt = this.db.prepare(
+          `UPDATE ${meta.table} SET sync_uuid = ?, updated_at_utc = COALESCE(updated_at_utc, ?), sync_version = COALESCE(sync_version, 1) WHERE ${meta.pk} = ?`
+        );
+
+        for (const r of rows) {
+          const pkVal = r[meta.pk];
+          const isSystemSeed =
+            meta.table === 'kb_firms' ||
+            (meta.table === 'kb_bank_accounts' && Number(pkVal) === 1) ||
+            Boolean(meta.systemKeyCol && r[meta.systemKeyCol] && Number(pkVal) <= 50);
+
+          const uuid = isSystemSeed
+            ? MigrationRunner.makeDeterministicUuid(
+                `${meta.table}:${meta.systemKeyCol ? r[meta.systemKeyCol] : pkVal}`
+              )
+            : crypto.randomUUID();
+          updStmt.run(uuid, nowUtc, pkVal);
+        }
+
+        this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${meta.table}_sync_uuid ON ${meta.table}(sync_uuid);`);
+      }
+
       this.db.exec(sqlContent);
     });
   }

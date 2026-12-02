@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import os from 'os';
+import { SyncDeviceConfig } from '../../src/types/sync';
 
 // Dynamically resolve Electron primitives so services also run in pure Node tests
 let electronApp: any = null;
@@ -66,6 +68,7 @@ interface SecureVaultPayload {
   smtpConfig?: SmtpConfig;
   driveBackupSettings?: DriveBackupSettings;
   rememberedSession?: RememberedSession;
+  syncDeviceConfig?: SyncDeviceConfig;
 }
 
 export class SecureVaultService {
@@ -446,5 +449,57 @@ export class SecureVaultService {
       delete vault.rememberedSession;
       this.saveVault(vault);
     }
+  }
+
+  // =========================================================================
+  // Phase 25: Multi-PC Sync Device Identity & Settings
+  // =========================================================================
+
+  private static generateRandomPin6(): string {
+    return String(crypto.randomInt(100000, 999999));
+  }
+
+  public static getSyncConfig(): SyncDeviceConfig {
+    const vault = this.loadVault();
+    if (vault.syncDeviceConfig && vault.syncDeviceConfig.deviceId) {
+      return vault.syncDeviceConfig;
+    }
+
+    const fresh: SyncDeviceConfig = {
+      deviceId: crypto.randomUUID(),
+      deviceName: os.hostname() || 'Billing-PC',
+      terminalPrefix: '',
+      syncMode: 'OFFLINE',
+      lanRole: 'HOST',
+      lanPort: 47820,
+      lanPairingPin: this.generateRandomPin6(),
+      lanAuthToken: crypto.randomBytes(24).toString('hex'),
+      pairedHostIp: '',
+      pairedHostPort: 47820,
+      drivePollIntervalSec: 10,
+    };
+    vault.syncDeviceConfig = fresh;
+    this.saveVault(vault);
+    return fresh;
+  }
+
+  public static updateSyncConfig(partial: Partial<SyncDeviceConfig>): SyncDeviceConfig {
+    const current = this.getSyncConfig();
+    const merged: SyncDeviceConfig = {
+      ...current,
+      ...partial,
+      deviceId: current.deviceId || partial.deviceId || crypto.randomUUID(),
+    };
+    const vault = this.loadVault();
+    vault.syncDeviceConfig = merged;
+    this.saveVault(vault);
+    return merged;
+  }
+
+  public static regenerateLanPairingPin(): SyncDeviceConfig {
+    return this.updateSyncConfig({
+      lanPairingPin: this.generateRandomPin6(),
+      lanAuthToken: crypto.randomBytes(24).toString('hex'),
+    });
   }
 }

@@ -23,8 +23,12 @@ import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 import { registerGoogleIPC } from '../ipc/google.ipc';
 import { registerWhatsAppIPC } from '../ipc/whatsapp.ipc';
 import { registerActivityLogsIPC } from '../ipc/logs.ipc';
+import { registerSyncIPC, applySyncRuntimeFromConfig, buildSyncStatusSnapshot } from '../ipc/sync.ipc';
 import { SecureVaultService } from '../services/secure-vault.service';
 import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
+import { syncEventBus } from '../services/sync-engine.service';
+import { LanSyncService } from '../services/lan-sync.service';
+import { DriveDeltaSyncService } from '../services/drive-delta-sync.service';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -100,8 +104,25 @@ app.whenReady().then(async () => {
   registerGoogleIPC(companyManager);
   registerWhatsAppIPC();
   registerActivityLogsIPC();
+  registerSyncIPC();
 
   await createWindow();
+
+  // Initialize Multi-PC Sync runtime + relay status/data-changed events to Renderer windows
+  await applySyncRuntimeFromConfig().catch((err) =>
+    console.warn('[Sync] Failed initializing Multi-PC sync runtime:', err)
+  );
+  syncEventBus.on('status-changed', () => {
+    const snap = buildSyncStatusSnapshot(false);
+    BrowserWindow.getAllWindows().forEach((w) => {
+      if (!w.isDestroyed()) w.webContents.send('sync:status-changed', snap);
+    });
+  });
+  syncEventBus.on('remote-applied', (detail) => {
+    BrowserWindow.getAllWindows().forEach((w) => {
+      if (!w.isDestroyed()) w.webContents.send('sync:remote-applied', detail);
+    });
+  });
 
   // Periodic automatic cloud backup check (runs hourly, uploads when configured interval elapsed)
   autoBackupTimer = setInterval(async () => {
@@ -141,6 +162,10 @@ app.on('before-quit', async (event) => {
     clearInterval(autoBackupTimer);
     autoBackupTimer = null;
   }
+  DriveDeltaSyncService.stopPolling();
+  LanSyncService.disconnectClient();
+  LanSyncService.stopLanDiscoveryListener();
+  void LanSyncService.stopHost().catch(() => undefined);
   if (closeBackupDone || !companyManager) return;
   const tokens = SecureVaultService.getGoogleTokens();
   const settings = SecureVaultService.getDriveBackupSettings();

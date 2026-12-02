@@ -19,6 +19,7 @@ import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { SERIAL_STATUS_IN_STOCK, SERIAL_STATUS_RETURNED } from '../../../src/types/inventory';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 
 export class PurchaseRepository {
   private db?: SQLiteConnection;
@@ -269,6 +270,7 @@ export class PurchaseRepository {
       // 5. Apply Accounting, Inventory, Batch & Serial Side Effects
       this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId, refNumber);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const created = this.getPurchaseTransactionById(txnId)!;
       ActivityLoggerService.log(
         {
@@ -728,6 +730,7 @@ export class PurchaseRepository {
 
       this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId, refNumber);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const updated = this.getPurchaseTransactionById(txnId)!;
       ActivityLoggerService.log(
         {
@@ -758,6 +761,7 @@ export class PurchaseRepository {
         .prepare('UPDATE kb_transactions SET txn_status = ? WHERE txn_id = ?')
         .run(TXN_STATUS_CANCELLED, txnId);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, true);
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',

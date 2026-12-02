@@ -23,6 +23,7 @@ import {
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 
 export class SalesRepository {
   private db?: SQLiteConnection;
@@ -67,7 +68,9 @@ export class SalesRepository {
     // Vyapar 5-digit zero-padded sequential auto-increment: 00001, 00002, 00003...
     const seq = prefixRow.sequence_num || 1;
     const padded = String(seq).padStart(5, '0');
-    const refNumber = prefixRow.prefix_val ? `${prefixRow.prefix_val}${padded}` : padded;
+    const baseRef = prefixRow.prefix_val ? `${prefixRow.prefix_val}${padded}` : padded;
+    const terminalPrefix = SyncEngineService.getTerminalVoucherPrefix();
+    const refNumber = terminalPrefix && !baseRef.startsWith(terminalPrefix) ? `${terminalPrefix}${baseRef}` : baseRef;
     return { refNumber, prefixVal: prefixRow.prefix_val || '' };
   }
 
@@ -232,6 +235,7 @@ export class SalesRepository {
       // 5. Accounting & Inventory Side Effects
       this.applyAccountingAndInventoryEffects(input.txn_type, { ...input, store_id: headerStoreId }, calc, txnId, refNumber);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const created = this.getSalesTransactionById(txnId)!;
       ActivityLoggerService.log(
         {
@@ -566,6 +570,7 @@ export class SalesRepository {
         refNumber
       );
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const updated = this.getSalesTransactionById(txnId)!;
       ActivityLoggerService.log(
         {
@@ -597,6 +602,7 @@ export class SalesRepository {
         .prepare('UPDATE kb_transactions SET txn_status = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?')
         .run(TXN_STATUS_CANCELLED, txnId);
 
+      SyncEngineService.recordTransactionGraph(txnId, conn, true);
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',

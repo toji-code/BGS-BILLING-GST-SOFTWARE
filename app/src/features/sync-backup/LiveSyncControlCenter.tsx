@@ -1,0 +1,826 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Cloud,
+  Copy,
+  Database,
+  DownloadCloud,
+  Laptop,
+  Network,
+  Radio,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  Zap,
+} from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import {
+  DiscoveredLanHost,
+  DriveDeltaPollIntervalSec,
+  LanRole,
+  SyncMode,
+  SyncStatusSnapshot,
+} from '../../types/sync';
+
+interface LiveSyncControlCenterProps {
+  isOwner: boolean;
+  isGoogleConnected: boolean;
+  googleEmail: string;
+  onConnectGoogle: () => Promise<void>;
+  onFeedback: (type: 'success' | 'error', text: string) => void;
+}
+
+const SYNC_MODE_CARDS: Array<{
+  mode: SyncMode;
+  title: string;
+  badge: string;
+  desc: string;
+  diagram: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  {
+    mode: 'OFFLINE',
+    title: 'None (Standalone Offline PC)',
+    badge: 'Single PC',
+    desc: '100% local offline billing with zero network sync traffic.',
+    diagram: 'This PC -> Local SQLite Vault',
+    icon: WifiOff,
+  },
+  {
+    mode: 'LAN_ONLY',
+    title: 'Local Wi-Fi / LAN Sync Only',
+    badge: '<15ms Real-Time',
+    desc: 'Instant peer-to-peer sync between shop counters over Wi-Fi/Ethernet. Zero internet needed.',
+    diagram: 'LAN Host PC <-> WebSocket <-> Counter Terminals',
+    icon: Wifi,
+  },
+  {
+    mode: 'DRIVE_DELTA',
+    title: 'Google Drive Live Delta Sync',
+    badge: 'Cross-Internet',
+    desc: 'Polls compact JSON delta packets via Google Drive for shop-to-home or CA PCs.',
+    diagram: 'PC A -> /BGS_Live_Sync/ -> PC B (5-15s)',
+    icon: Cloud,
+  },
+  {
+    mode: 'HYBRID',
+    title: 'Hybrid Dual Sync (LAN + Drive)',
+    badge: 'Maximum Power',
+    desc: 'Counters sync in <15ms on LAN while Host relays deltas to Google Drive for remote Owner PCs.',
+    diagram: 'Counters <-> Host PC <-> Google Drive <-> Remote PC',
+    icon: Zap,
+  },
+];
+
+export const LiveSyncControlCenter: React.FC<LiveSyncControlCenterProps> = ({
+  isOwner,
+  isGoogleConnected,
+  googleEmail,
+  onConnectGoogle,
+  onFeedback,
+}) => {
+  const [status, setStatus] = useState<SyncStatusSnapshot | null>(null);
+  const [discoveredHosts, setDiscoveredHosts] = useState<DiscoveredLanHost[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  // Editable device identity
+  const [deviceName, setDeviceName] = useState('');
+  const [terminalPrefix, setTerminalPrefix] = useState('');
+  const [lanPortInput, setLanPortInput] = useState('47820');
+
+  // Client pairing inputs
+  const [pairIp, setPairIp] = useState('');
+  const [pairPort, setPairPort] = useState('47820');
+  const [pairPin, setPairPin] = useState('');
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const [stRes, discRes] = await Promise.all([
+        window.api.getSyncStatus(),
+        window.api.discoverLanHosts(),
+      ]);
+      if (stRes.success && stRes.status) {
+        setStatus(stRes.status);
+        setDeviceName(stRes.status.config.deviceName || '');
+        setTerminalPrefix(stRes.status.config.terminalPrefix || '');
+        setLanPortInput(String(stRes.status.config.lanPort || 47820));
+        if (stRes.status.config.pairedHostIp && !pairIp) {
+          setPairIp(stRes.status.config.pairedHostIp);
+          setPairPort(String(stRes.status.config.pairedHostPort || 47820));
+        }
+      }
+      if (discRes.success) {
+        setDiscoveredHosts(discRes.hosts || []);
+      }
+    } catch (err) {
+      console.error('[LiveSyncControlCenter] Failed fetching sync status:', err);
+    }
+  }, [pairIp]);
+
+  useEffect(() => {
+    void refreshStatus();
+    const unsub = window.api.onSyncStatusChanged?.((next) => {
+      setStatus(next);
+    });
+    const timer = setInterval(() => {
+      void window.api.discoverLanHosts().then((r) => {
+        if (r.success) setDiscoveredHosts(r.hosts || []);
+      });
+    }, 4000);
+    return () => {
+      unsub?.();
+      clearInterval(timer);
+    };
+  }, [refreshStatus]);
+
+  const updateCfg = async (partial: Record<string, any>, message?: string) => {
+    if (!isOwner) {
+      onFeedback('error', 'Only the Master Owner can modify multi-PC sync settings.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await window.api.updateSyncConfig(partial);
+      if (res.success && res.status) {
+        setStatus(res.status);
+        if (message) onFeedback('success', message);
+      } else {
+        onFeedback('error', res.error || 'Failed updating sync configuration.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updateCfg(
+      {
+        deviceName: deviceName.trim() || 'Billing-PC',
+        terminalPrefix: terminalPrefix.trim().toUpperCase(),
+        lanPort: Number(lanPortInput) || 47820,
+      },
+      'Updated local PC identity and terminal voucher prefix.'
+    );
+  };
+
+  const handlePairClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner) return;
+    if (!pairIp.trim() || !pairPin.trim()) {
+      onFeedback('error', 'Enter Host IP Address and 6-Digit Pairing PIN.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await window.api.pairLanHost({
+        hostIp: pairIp.trim(),
+        hostPort: Number(pairPort) || 47820,
+        pairingPin: pairPin.trim(),
+        bootstrap: true,
+      });
+      if (res.success) {
+        if (res.status) setStatus(res.status);
+        setPairPin('');
+        onFeedback(
+          'success',
+          `Paired with LAN Host "${res.hostDeviceName}" & synchronized ${res.upsertedRows || 0} records!`
+        );
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+      } else {
+        onFeedback('error', res.error || 'LAN pairing failed.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setBusy(true);
+    try {
+      const res = await window.api.syncNow();
+      if (res.status) setStatus(res.status);
+      if (res.success) {
+        onFeedback(
+          'success',
+          `Sync complete! LAN (↑${res.lanPushed || 0} ↓${res.lanPulled || 0}) • Drive (↑${res.drivePushed || 0} ↓${res.drivePulled || 0})`
+        );
+        window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+      } else {
+        onFeedback('error', res.error || 'Sync failed.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegeneratePin = async () => {
+    if (!isOwner) return;
+    setBusy(true);
+    try {
+      const res = await window.api.regenerateLanPairingPin();
+      if (res.success && res.status) {
+        setStatus(res.status);
+        onFeedback('success', 'Generated new 6-digit LAN Pairing PIN.');
+      } else {
+        onFeedback('error', res.error || 'Could not regenerate PIN.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!status) {
+    return (
+      <div className="p-8 rounded-2xl border border-border bg-card text-center text-xs text-muted-foreground">
+        Initializing Multi-PC Sync Engine telemetry...
+      </div>
+    );
+  }
+
+  const cfg = status.config;
+  const usesLan = cfg.syncMode === 'LAN_ONLY' || cfg.syncMode === 'HYBRID';
+  const usesDrive = cfg.syncMode === 'DRIVE_DELTA' || cfg.syncMode === 'HYBRID';
+
+  return (
+    <div className="space-y-6">
+      {/* 1. 4-Mode Strategy Selector */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-foreground">
+              Choose Multi-PC Synchronization Architecture
+            </h3>
+            <p className="text-[11px] text-muted-foreground">
+              {isOwner
+                ? 'Run standalone offline, instant Wi-Fi LAN between shop counters, Google Drive Delta across cities, or Hybrid Dual Sync'
+                : 'Manager view: live sync status & manual Sync Now enabled (Owner controls topology)'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={refreshStatus}
+              className="text-xs gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </Button>
+            {cfg.syncMode !== 'OFFLINE' && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={handleSyncNow}
+                className="text-xs font-bold gap-1.5 bg-primary text-primary-foreground"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>{busy ? 'Syncing...' : 'Sync Now'}</span>
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {SYNC_MODE_CARDS.map((card) => {
+            const Icon = card.icon;
+            const selected = cfg.syncMode === card.mode;
+            return (
+              <button
+                key={card.mode}
+                type="button"
+                disabled={!isOwner || busy}
+                onClick={() => updateCfg({ syncMode: card.mode }, `Switched sync mode to ${card.title}`)}
+                className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between gap-3 ${
+                  selected
+                    ? 'border-primary bg-primary/10 ring-1 ring-primary shadow-sm'
+                    : 'border-border bg-card hover:bg-secondary/40'
+                } ${!isOwner ? 'opacity-85 cursor-default' : 'cursor-pointer'}`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`p-2 rounded-xl ${
+                        selected ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono">
+                      {card.badge}
+                    </span>
+                  </div>
+                  <div className="font-bold text-xs text-foreground">{card.title}</div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">{card.desc}</p>
+                </div>
+                <div className="text-[10px] font-mono px-2 py-1 rounded-lg bg-secondary/60 text-muted-foreground truncate">
+                  {card.diagram}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2. Dynamic Configuration Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Device Identity + Drive Delta Controls (5 cols) */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Device Identity Card */}
+          <form
+            onSubmit={handleSaveIdentity}
+            className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-3.5 text-xs"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-border/60">
+              <div className="flex items-center gap-2">
+                <Laptop className="w-4 h-4 text-primary" />
+                <h4 className="text-sm font-bold text-foreground">This PC Identity &amp; Voucher Prefix</h4>
+              </div>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                ID: {cfg.deviceId.slice(0, 8)}
+              </span>
+            </div>
+
+            <div>
+              <label className="block font-semibold mb-1">This PC Name</label>
+              <input
+                type="text"
+                disabled={!isOwner}
+                value={deviceName}
+                onChange={(e) => setDeviceName(e.target.value)}
+                placeholder="e.g. Main Counter PC"
+                className="w-full px-3 py-2 rounded-xl bg-background border border-border disabled:opacity-60"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold mb-1">Terminal Voucher Prefix</label>
+                <input
+                  type="text"
+                  disabled={!isOwner}
+                  maxLength={8}
+                  value={terminalPrefix}
+                  onChange={(e) => setTerminalPrefix(e.target.value.toUpperCase())}
+                  placeholder="Optional e.g. T1-"
+                  className="w-full px-3 py-2 rounded-xl bg-background border border-border font-mono disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">LAN Server Port</label>
+                <input
+                  type="number"
+                  disabled={!isOwner}
+                  value={lanPortInput}
+                  onChange={(e) => setLanPortInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-background border border-border font-mono disabled:opacity-60"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Assigning distinct prefixes (e.g., <code>T1-</code> on Host, <code>T2-</code> on Counter 2) guarantees simultaneous offline/LAN billing never creates duplicate invoice numbers.
+            </p>
+
+            {isOwner && (
+              <Button type="submit" size="sm" variant="outline" disabled={busy} className="w-full font-bold">
+                Save Device Identity &amp; Prefix
+              </Button>
+            )}
+          </form>
+
+          {/* Google Drive Live Delta Sync Controls */}
+          {usesDrive && (
+            <div className="bg-card border border-sky-500/30 rounded-2xl p-5 shadow-xs space-y-4 text-xs">
+              <div className="flex items-center justify-between pb-2.5 border-b border-border/60">
+                <div className="flex items-center gap-2">
+                  <Cloud className="w-4 h-4 text-sky-500" />
+                  <h4 className="text-sm font-bold text-foreground">Google Drive Live Delta Relay</h4>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    status.drivePollingActive
+                      ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                      : 'bg-secondary text-muted-foreground'
+                  }`}
+                >
+                  {status.drivePollingActive ? `Polling ${cfg.drivePollIntervalSec}s` : 'Paused'}
+                </span>
+              </div>
+
+              {!isGoogleConnected ? (
+                <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 space-y-2">
+                  <div className="font-bold text-amber-700 dark:text-amber-300">
+                    Connect Google Account First
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Delta packets are written cleanly to <code>/BGS_Live_Sync/</code> without overwriting your <code>.bgsbak</code> snapshots.
+                  </p>
+                  <Button type="button" size="sm" onClick={onConnectGoogle} className="w-full text-xs font-bold">
+                    Sign in with Google Now
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-secondary/40 border border-border space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Connected Gmail:</span>
+                      <span className="font-bold text-foreground">{googleEmail}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Pending Outbox Deltas:</span>
+                      <span className="font-mono font-bold text-primary">{status.pendingDriveCount} packet(s)</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Last Cloud Delta Sync:</span>
+                      <span className="font-mono">
+                        {status.driveLastSyncUtc ? new Date(status.driveLastSyncUtc).toLocaleTimeString() : 'Never'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {status.driveLastError && (
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 text-[11px]">
+                      {status.driveLastError}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">Cloud Polling Interval</span>
+                    <select
+                      disabled={!isOwner}
+                      value={cfg.drivePollIntervalSec}
+                      onChange={(e) =>
+                        updateCfg(
+                          { drivePollIntervalSec: Number(e.target.value) as DriveDeltaPollIntervalSec },
+                          `Drive delta polling set to every ${e.target.value}s`
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-background border border-border font-medium"
+                    >
+                      <option value={5}>Every 5 seconds</option>
+                      <option value={10}>Every 10 seconds</option>
+                      <option value={30}>Every 30 seconds</option>
+                      <option value={60}>Every 60 seconds</option>
+                    </select>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={handleSyncNow}
+                    className="w-full font-bold gap-1.5 bg-sky-600 hover:bg-sky-700 text-white"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+                    <span>Sync Delta Packets Now</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: LAN Host/Client Controls + Peer Diagnostics (7 cols) */}
+        <div className="lg:col-span-7 space-y-5">
+          {usesLan && (
+            <div className="bg-card border border-emerald-500/30 rounded-2xl p-5 shadow-xs space-y-4 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border/60">
+                <div className="flex items-center gap-2">
+                  <Network className="w-5 h-5 text-emerald-500" />
+                  <div>
+                    <h4 className="text-sm font-bold text-foreground">Local Wi-Fi / LAN Sync Topology</h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      Embedded HTTP + WebSocket sync with UDP subnet discovery
+                    </p>
+                  </div>
+                </div>
+
+                {/* Role Toggle */}
+                <div className="inline-flex rounded-xl border border-border bg-secondary/40 p-1">
+                  {(['HOST', 'CLIENT'] as LanRole[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      disabled={!isOwner || busy}
+                      onClick={() => updateCfg({ lanRole: r }, `Configured PC as LAN ${r}`)}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        cfg.lanRole === r
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {r === 'HOST' ? 'LAN Host (Primary PC)' : 'LAN Client (Terminal)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {cfg.lanRole === 'HOST' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3.5 rounded-xl border border-border bg-secondary/35 space-y-1.5">
+                      <div className="text-[11px] text-muted-foreground font-semibold flex items-center gap-1.5">
+                        <Server className="w-3.5 h-3.5 text-emerald-500" /> Host LAN Address(es)
+                      </div>
+                      <div className="font-mono font-bold text-sm text-foreground space-y-0.5">
+                        {(status.lanHostIps.length > 0 ? status.lanHostIps : ['127.0.0.1']).map((ip) => (
+                          <div key={ip} className="flex items-center justify-between">
+                            <span>
+                              {ip}:{cfg.lanPort}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(`${ip}:${cfg.lanPort}`);
+                                onFeedback('success', `Copied ${ip}:${cfg.lanPort}`);
+                              }}
+                              className="p-1 hover:bg-secondary rounded"
+                              title="Copy IP:Port"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl border border-border bg-secondary/35 space-y-1.5">
+                      <div className="text-[11px] text-muted-foreground font-semibold">
+                        6-Digit Pairing PIN (Give to Client PCs)
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-2xl font-extrabold font-mono tracking-widest text-primary">
+                          {cfg.lanPairingPin}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(cfg.lanPairingPin);
+                              onFeedback('success', 'Copied Pairing PIN');
+                            }}
+                            className="p-1.5 rounded-lg border border-border hover:bg-secondary"
+                            title="Copy PIN"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          {isOwner && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={handleRegeneratePin}
+                              className="h-7 px-2 text-[11px]"
+                            >
+                              Regenerate
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold">
+                      <Radio className="w-4 h-4 animate-pulse" />
+                      <span>
+                        {status.lanHostRunning
+                          ? `LAN Host Active — ${status.lanConnectedClientsCount} Connected Terminal(s)`
+                          : 'Starting LAN Host Server...'}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                      UDP Beacon :47821
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-secondary/40 border border-border text-[11px] text-muted-foreground flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Windows Firewall Tip:</strong> On first Host startup, click <em>"Allow access on Private networks"</em> if Windows Security prompts so shop counter PCs can discover this PC automatically.
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Auto-discovered hosts */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">Auto-Discovered LAN Hosts on Wi-Fi</span>
+                      <span className="text-[11px] text-muted-foreground">{discoveredHosts.length} found</span>
+                    </div>
+                    {discoveredHosts.length === 0 ? (
+                      <div className="p-3 rounded-xl border border-dashed border-border text-muted-foreground text-[11px]">
+                        Scanning local subnet (UDP 47821)... Or enter Host IP &amp; PIN manually below.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {discoveredHosts.map((h) => (
+                          <button
+                            key={h.deviceId}
+                            type="button"
+                            onClick={() => {
+                              setPairIp(h.ip);
+                              setPairPort(String(h.port));
+                            }}
+                            className="p-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10 text-left flex items-center justify-between"
+                          >
+                            <div>
+                              <div className="font-bold text-foreground">{h.deviceName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">
+                                {h.ip}:{h.port} • {h.companyName}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-bold text-emerald-600">Select</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Manual Pairing Form */}
+                  <form onSubmit={handlePairClient} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-5">
+                      <label className="block font-semibold mb-1">Host IP Address *</label>
+                      <input
+                        type="text"
+                        required
+                        disabled={!isOwner}
+                        value={pairIp}
+                        onChange={(e) => setPairIp(e.target.value)}
+                        placeholder="e.g. 192.168.1.15"
+                        className="w-full px-3 py-2 rounded-xl bg-background border border-border font-mono"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-semibold mb-1">Port</label>
+                      <input
+                        type="number"
+                        disabled={!isOwner}
+                        value={pairPort}
+                        onChange={(e) => setPairPort(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-xl bg-background border border-border font-mono"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block font-semibold mb-1">6-Digit PIN *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        disabled={!isOwner}
+                        value={pairPin}
+                        onChange={(e) => setPairPin(e.target.value.replace(/\D/g, ''))}
+                        placeholder="123456"
+                        className="w-full px-3 py-2 rounded-xl bg-background border border-border font-mono tracking-widest"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Button type="submit" disabled={!isOwner || busy} className="w-full font-bold h-9">
+                        Pair
+                      </Button>
+                    </div>
+                  </form>
+
+                  {/* Client Status Strip */}
+                  <div className="p-3 rounded-xl border border-border bg-secondary/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {status.lanClientConnected ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-amber-500" />
+                      )}
+                      <div>
+                        <div className="font-bold">
+                          {status.lanClientConnected
+                            ? `Connected to ${cfg.pairedHostName || cfg.pairedHostIp} (${status.lanClientLatencyMs ?? 1}ms)`
+                            : status.lanClientError || 'Not connected to LAN Host'}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Pending LAN Outbox: {status.pendingLanCount} event(s)
+                        </div>
+                      </div>
+                    </div>
+
+                    {cfg.pairedHostIp && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            const r = await window.api.pullLanBootstrap();
+                            if (r.success) {
+                              onFeedback('success', `Full company sync pulled ${r.upsertedRows || 0} rows from Host!`);
+                              window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+                            } else {
+                              onFeedback('error', r.error || 'Full bootstrap failed.');
+                            }
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="text-xs gap-1.5"
+                      >
+                        <DownloadCloud className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Sync Full Company Data from Host</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Live Peer Diagnostics & Recent Packet Stream */}
+          <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2.5 border-b border-border/60">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-indigo-500" />
+                <h4 className="text-sm font-bold text-foreground">Live Peer Devices &amp; Sync Activity</h4>
+              </div>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {status.peers.length} Peer(s) • {status.recentEvents.length} Recent Packet(s)
+              </span>
+            </div>
+
+            {status.peers.length === 0 ? (
+              <div className="py-4 text-center text-muted-foreground text-[11px]">
+                No remote PCs paired or synced yet. Pair another terminal via LAN or Google Drive Delta Sync.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-border rounded-xl">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-secondary/50 text-[10px] uppercase text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="p-2.5">Peer Device</th>
+                      <th className="p-2.5">Transport</th>
+                      <th className="p-2.5">Address</th>
+                      <th className="p-2.5 text-right">Received</th>
+                      <th className="p-2.5">Last Seen</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {status.peers.map((peer) => (
+                      <tr key={peer.device_id}>
+                        <td className="p-2.5 font-semibold text-foreground">{peer.device_name}</td>
+                        <td className="p-2.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary">
+                            {peer.transport}
+                          </span>
+                        </td>
+                        <td className="p-2.5 font-mono text-muted-foreground">{peer.ip_address || '-'}</td>
+                        <td className="p-2.5 text-right font-mono font-bold">{peer.events_received}</td>
+                        <td className="p-2.5 font-mono text-[11px] text-muted-foreground">
+                          {new Date(peer.last_seen_utc).toLocaleTimeString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {status.recentEvents.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                  Recent Sync Packets
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-border/50 border border-border rounded-xl">
+                  {status.recentEvents.slice(0, 12).map((ev) => (
+                    <div key={ev.event_uuid} className="px-3 py-1.5 flex items-center justify-between text-[11px]">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-1.5 py-0.2 rounded font-mono font-bold text-[10px] ${
+                            ev.direction === 'OUT'
+                              ? 'bg-blue-500/15 text-blue-600'
+                              : 'bg-emerald-500/15 text-emerald-600'
+                          }`}
+                        >
+                          {ev.direction === 'OUT' ? 'PUSH ↑' : 'PULL ↓'}
+                        </span>
+                        <Database className="w-3 h-3 text-muted-foreground" />
+                        <span className="font-mono font-semibold">{ev.table_name}</span>
+                        <span className="text-muted-foreground">({ev.operation})</span>
+                      </div>
+                      <span className="font-mono text-muted-foreground">
+                        {ev.device_name} • {new Date(ev.created_at_utc).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

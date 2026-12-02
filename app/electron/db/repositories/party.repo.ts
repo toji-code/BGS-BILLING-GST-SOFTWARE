@@ -1,6 +1,7 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from '../../../src/types/party';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { SyncEngineService } from '../../services/sync-engine.service';
 
 export class PartyRepository {
   private db?: SQLiteConnection;
@@ -89,6 +90,7 @@ export class PartyRepository {
     );
 
     const insertedId = res.lastInsertRowid;
+    SyncEngineService.recordSyncMutation({ tableName: 'kb_names', pkValue: insertedId, operation: 'UPSERT' }, conn);
     const created = this.getPartyById(insertedId)!;
     ActivityLoggerService.log(
       {
@@ -141,6 +143,7 @@ export class PartyRepository {
       id
     );
 
+    SyncEngineService.recordSyncMutation({ tableName: 'kb_names', pkValue: id, operation: 'UPSERT' }, conn);
     const updated = this.getPartyById(id)!;
     ActivityLoggerService.log(
       {
@@ -160,6 +163,7 @@ export class PartyRepository {
     const party = this.getPartyById(id);
     const res = conn.prepare('UPDATE kb_names SET name_is_active = 0, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?').run(id);
     if (res.changes > 0) {
+      SyncEngineService.recordSyncMutation({ tableName: 'kb_names', pkValue: id, operation: 'DELETE' }, conn);
       ActivityLoggerService.log(
         {
           actionType: 'DELETE',

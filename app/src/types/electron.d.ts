@@ -117,6 +117,7 @@ import {
   RestoreBackupResult,
 } from './migration';
 import { ActivityActionType, ActivityLogFilter, ActivityLogRecord, CreateUserInput, User } from './user';
+import { DiscoveredLanHost, SyncDeviceConfig, SyncStatusSnapshot } from './sync';
 import { SearchResultItem } from './search';
 
 export interface ElectronAPI {
@@ -585,6 +586,30 @@ export interface ElectronAPI {
   deleteMarketingSavedDesign: (designId: number) => Promise<{ success: boolean; error?: string }>;
   listMarketingDispatchInvoices: (filter?: any) => Promise<any[]>;
   listMarketingDispatchPayments: (filter?: any) => Promise<any[]>;
+
+  // Phase 25: Multi-PC Live Sync APIs
+  getSyncStatus: () => Promise<{ success: boolean; status?: SyncStatusSnapshot; error?: string }>;
+  discoverLanHosts: () => Promise<{ success: boolean; hosts: DiscoveredLanHost[]; error?: string }>;
+  updateSyncConfig: (partial: Partial<SyncDeviceConfig>) => Promise<{ success: boolean; status?: SyncStatusSnapshot; error?: string }>;
+  regenerateLanPairingPin: () => Promise<{ success: boolean; status?: SyncStatusSnapshot; error?: string }>;
+  pairLanHost: (input: {
+    hostIp: string;
+    hostPort: number;
+    pairingPin: string;
+    bootstrap?: boolean;
+  }) => Promise<{ success: boolean; hostDeviceName?: string; upsertedRows?: number; status?: SyncStatusSnapshot; error?: string }>;
+  pullLanBootstrap: () => Promise<{ success: boolean; upsertedRows?: number; status?: SyncStatusSnapshot; error?: string }>;
+  syncNow: () => Promise<{
+    success: boolean;
+    lanPushed?: number;
+    lanPulled?: number;
+    drivePushed?: number;
+    drivePulled?: number;
+    status?: SyncStatusSnapshot;
+    error?: string;
+  }>;
+  onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => () => void;
+  onSyncRemoteApplied: (callback: (detail: any) => void) => () => void;
 }
 
 declare global {
