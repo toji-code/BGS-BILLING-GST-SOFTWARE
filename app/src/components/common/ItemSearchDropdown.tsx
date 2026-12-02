@@ -13,8 +13,7 @@ export function filterItemsForDropdown(items: Item[], query: string): Item[] {
         it.item_name.toLowerCase().includes(q) ||
         (it.item_code && it.item_code.toLowerCase().includes(q)) ||
         (it.item_hsn_sac_code && it.item_hsn_sac_code.toLowerCase().includes(q)) ||
-        (it.godown_name && it.godown_name.toLowerCase().includes(q)) ||
-        (it.purchased_from && it.purchased_from.toLowerCase().includes(q))
+        (it.godown_name && it.godown_name.toLowerCase().includes(q))
     )
     .slice(0, 40);
 }
@@ -28,6 +27,9 @@ interface ItemSearchDropdownProps {
   highlightedIndex?: number;
   onHoverIndex?: (index: number) => void;
 }
+
+const POPUP_GRID_COLS =
+  'grid-cols-[minmax(0,3.5fr)_minmax(72px,0.9fr)_minmax(90px,1.05fr)_minmax(108px,1.2fr)_minmax(86px,1fr)_minmax(140px,1.75fr)]';
 
 export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
   items,
@@ -48,29 +50,28 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
   }, [highlightedIndex]);
 
   const trimmedQuery = query.trim();
-  const columnGridTemplate =
-    'minmax(230px, 2.5fr) 82px 92px 106px 88px minmax(125px, 1.15fr) minmax(125px, 1.15fr)';
 
   return (
     <div
-      className="absolute left-0 top-full mt-1 z-50 w-[950px] xl:w-[1025px] max-w-[94vw] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
+      className="absolute left-0 top-full mt-1 z-50 w-[950px] xl:w-[1025px] max-w-[94vw] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-none shadow-2xl overflow-hidden"
       onMouseDown={(e) => e.preventDefault()}
     >
-      {/* Multi-Column Header (125% wide, ordered & proportioned by column) */}
+      {/* Squared Multi-Column Header (125% width) */}
       <div
-        style={{ gridTemplateColumns: columnGridTemplate }}
-        className="grid gap-3 px-4 py-2 bg-slate-100/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 items-center"
+        className={cn(
+          'grid gap-3 px-4 py-2.5 bg-slate-100 dark:bg-slate-800 border-b border-slate-300 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 items-center',
+          POPUP_GRID_COLS
+        )}
       >
         <div>Item Name ({filtered.length})</div>
         <div className="text-right">MRP</div>
         <div className="text-right">Sale Price</div>
         <div className="text-right">Purchase Price</div>
         <div className="text-right">Stock</div>
-        <div className="pl-2">Warehouse Name</div>
-        <div>Purchased From</div>
+        <div className="pl-3">Warehouse Name</div>
       </div>
 
-      <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+      <div className="max-h-72 overflow-y-auto divide-y divide-slate-200/80 dark:divide-slate-800">
         {filtered.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
             No matching items found.
@@ -78,8 +79,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
         ) : (
           filtered.map((item, idx) => {
             const isHighlighted = idx === highlightedIndex;
-            const godownLabel = item.godown_name || item.item_location || 'Main Warehouse';
-            const supplierLabel = item.purchased_from || '—';
+            const warehouseLabel = item.godown_name || item.item_location || 'Main Warehouse';
 
             return (
               <button
@@ -93,26 +93,24 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   e.preventDefault();
                   onSelectItem(item);
                 }}
-                style={{ gridTemplateColumns: columnGridTemplate }}
                 className={cn(
-                  'w-full grid gap-3 px-4 py-2.5 text-left items-center transition-colors text-xs',
+                  'w-full grid gap-3 px-4 py-2.5 text-left items-center transition-colors text-xs rounded-none',
+                  POPUP_GRID_COLS,
                   isHighlighted
                     ? 'bg-blue-600 text-white'
                     : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100'
                 )}
               >
-                {/* 1. Item Name & Code (largest column) */}
-                <div className="flex items-center gap-2 min-w-0">
+                {/* 1. Item Name (Large Space) */}
+                <div className="flex items-center gap-2.5 min-w-0">
                   <Package
                     className={cn(
-                      'w-3.5 h-3.5 shrink-0',
+                      'w-4 h-4 shrink-0',
                       isHighlighted ? 'text-white' : 'text-blue-500'
                     )}
                   />
                   <div className="min-w-0">
-                    <div className="font-semibold truncate leading-tight" title={item.item_name}>
-                      {item.item_name}
-                    </div>
+                    <div className="font-semibold truncate leading-tight text-xs">{item.item_name}</div>
                     {(item.item_code || item.item_hsn_sac_code) && (
                       <div
                         className={cn(
@@ -131,7 +129,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                 {/* 2. MRP */}
                 <div
                   className={cn(
-                    'text-right font-mono text-[11px] tabular-nums',
+                    'text-right font-mono text-xs',
                     isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
                   )}
                 >
@@ -141,7 +139,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                 {/* 3. Sale Price */}
                 <div
                   className={cn(
-                    'text-right font-mono font-bold text-[11px] tabular-nums',
+                    'text-right font-mono font-bold text-xs',
                     isHighlighted
                       ? 'text-white'
                       : mode === 'sale'
@@ -155,7 +153,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                 {/* 4. Purchase Price */}
                 <div
                   className={cn(
-                    'text-right font-mono text-[11px] tabular-nums',
+                    'text-right font-mono text-xs',
                     isHighlighted
                       ? 'text-white font-bold'
                       : mode === 'purchase'
@@ -169,7 +167,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                 {/* 5. Stock */}
                 <div
                   className={cn(
-                    'text-right font-mono font-semibold text-[11px] whitespace-nowrap tabular-nums',
+                    'text-right font-mono font-semibold text-xs whitespace-nowrap',
                     isHighlighted
                       ? 'text-white'
                       : item.item_stock_quantity > 0
@@ -183,23 +181,12 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                 {/* 6. Warehouse Name */}
                 <div
                   className={cn(
-                    'pl-2 text-[11px] truncate',
+                    'pl-3 text-xs truncate',
                     isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
                   )}
-                  title={godownLabel}
+                  title={warehouseLabel}
                 >
-                  {godownLabel}
-                </div>
-
-                {/* 7. Purchased From */}
-                <div
-                  className={cn(
-                    'text-[11px] truncate',
-                    isHighlighted ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'
-                  )}
-                  title={supplierLabel}
-                >
-                  {supplierLabel}
+                  {warehouseLabel}
                 </div>
               </button>
             );
@@ -208,7 +195,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
       </div>
 
       {/* Footer: Hints & Quick New Item */}
-      <div className="px-3.5 py-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-3">
+      <div className="px-4 py-2 border-t border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-3">
         <span className="text-[10px] text-slate-500 dark:text-slate-400">
           Use ↑ / ↓ arrows to browse and Enter to select item
         </span>
