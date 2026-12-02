@@ -17,6 +17,7 @@ import { WarehousesView } from './features/inventory/WarehousesView';
 import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerView';
 import { ManufacturingView } from './features/manufacturing/ManufacturingView';
 import { BankAccountsView } from './features/banking/BankAccountsView';
+import { BusinessUpiView } from './features/banking/BusinessUpiView';
 import { CashInHandView } from './features/banking/CashInHandView';
 import { ChequesSettlementsView } from './features/banking/ChequesSettlementsView';
 import { LoanAccountsView } from './features/banking/LoanAccountsView';
@@ -87,8 +88,9 @@ export const App: React.FC = () => {
         return <ExpensesView />;
       case 'banking':
       case 'banking-banks':
-      case 'banking-upi':
         return <BankAccountsView />;
+      case 'banking-upi':
+        return <BusinessUpiView />;
       case 'banking-cash':
         return <CashInHandView />;
       case 'banking-cheques':

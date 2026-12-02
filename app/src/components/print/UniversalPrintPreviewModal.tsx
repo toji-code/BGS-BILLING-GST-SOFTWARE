@@ -254,7 +254,12 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
   const copyCount = isInvoiceTarget && mode === 'regular' ? Math.max(1, Math.min(3, copies)) : 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 md:p-5">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 md:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-6xl h-[93vh] flex flex-col overflow-hidden text-slate-100">
         {/* TOP TOOLBAR */}
         <div className="px-4 py-3 border-b border-slate-700 bg-slate-900/95 flex flex-wrap items-center justify-between gap-2.5 shrink-0">

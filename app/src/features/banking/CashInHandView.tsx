@@ -485,7 +485,12 @@ export const CashInHandView: React.FC = () => {
 
       {/* ADJUST CASH MODAL */}
       {isAdjustOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAdjustOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Adjust Cash Drawer</h3>
@@ -572,7 +577,12 @@ export const CashInHandView: React.FC = () => {
 
       {/* DEPOSIT CASH TO BANK CONTRA MODAL */}
       {isContraOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsContraOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Deposit Cash into Bank</h3>

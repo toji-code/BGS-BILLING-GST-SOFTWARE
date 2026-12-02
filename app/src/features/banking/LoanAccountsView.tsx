@@ -309,7 +309,7 @@ export const LoanAccountsView: React.FC = () => {
           className="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-sm"
         >
           <Plus className="w-4 h-4" />
-          <span>+ Add Loan Account</span>
+          <span>Add Loan Account</span>
         </button>
       </div>
 
@@ -622,7 +622,12 @@ export const LoanAccountsView: React.FC = () => {
 
       {/* ADD / EDIT LOAN MODAL */}
       {isLoanModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsLoanModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">
@@ -784,7 +789,12 @@ export const LoanAccountsView: React.FC = () => {
 
       {/* RECORD EMI MODAL (Principal + Interest Split) */}
       {isEmiModalOpen && activeLoan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsEmiModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Record EMI — {activeLoan.account_name}</h3>
@@ -902,7 +912,12 @@ export const LoanAccountsView: React.FC = () => {
 
       {/* TOP-UP MODAL */}
       {isTopUpOpen && activeLoan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsTopUpOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Additional Loan / Top-Up</h3>

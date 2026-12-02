@@ -248,7 +248,12 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
   const accountOptions = allowedAccountsForType(voucherType);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="bg-card border border-border rounded-2xl w-full max-w-5xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden">
         {/* Top Modal Header */}
         <div className="px-6 py-4 border-b border-border bg-card/70 flex items-center justify-between">

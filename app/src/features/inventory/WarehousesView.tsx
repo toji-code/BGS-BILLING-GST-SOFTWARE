@@ -1170,7 +1170,12 @@ export const WarehousesView: React.FC = () => {
 
       {/* ADD / EDIT WAREHOUSE MODAL */}
       {isStoreModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeStoreModal();
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
@@ -1247,7 +1252,12 @@ export const WarehousesView: React.FC = () => {
 
       {/* INLINE RACK / BIN EDITOR MODAL */}
       {editingRackRow && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingRackRow(null);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
@@ -1312,7 +1322,12 @@ export const WarehousesView: React.FC = () => {
 
       {/* MULTI-ITEM INTER-WAREHOUSE TRANSFER MODAL */}
       {isTransferModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeTransferModal();
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-card/60">
               <div>

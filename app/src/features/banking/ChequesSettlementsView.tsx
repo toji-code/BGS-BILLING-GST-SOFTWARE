@@ -553,7 +553,12 @@ export const ChequesSettlementsView: React.FC = () => {
 
       {/* NEW CHEQUE ENTRY MODAL */}
       {isNewChequeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsNewChequeOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Record Cheque Entry (PDC / Clearing)</h3>
@@ -671,7 +676,12 @@ export const ChequesSettlementsView: React.FC = () => {
 
       {/* CLEAR / DEPOSIT CHEQUE MODAL */}
       {clearModalCheque && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setClearModalCheque(null);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Clear Cheque #{clearModalCheque.cheque_number}</h3>
@@ -736,7 +746,12 @@ export const ChequesSettlementsView: React.FC = () => {
 
       {/* BOUNCE CHEQUE MODAL */}
       {bounceModalCheque && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBounceModalCheque(null);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base text-rose-500">

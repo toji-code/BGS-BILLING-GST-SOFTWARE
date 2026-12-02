@@ -260,11 +260,11 @@ export const AccountingView: React.FC = () => {
     const q = coaSearch.trim().toLowerCase();
     const list = q
       ? accounts.filter(
-          (a) =>
-            a.account_name.toLowerCase().includes(q) ||
-            a.account_code.toLowerCase().includes(q) ||
-            (a.account_group || '').toLowerCase().includes(q)
-        )
+        (a) =>
+          a.account_name.toLowerCase().includes(q) ||
+          a.account_code.toLowerCase().includes(q) ||
+          (a.account_group || '').toLowerCase().includes(q)
+      )
       : accounts;
 
     return SCHEDULE_CATEGORY_ORDER.map((cat) => {
@@ -712,9 +712,8 @@ export const AccountingView: React.FC = () => {
               Net Profit / (Loss) — FY
             </span>
             <span
-              className={`text-lg font-bold font-mono ${
-                kpiNetProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
-              }`}
+              className={`text-lg font-bold font-mono ${kpiNetProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                }`}
             >
               {fmtINR(kpiNetProfit)}
             </span>
@@ -763,11 +762,10 @@ export const AccountingView: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${
-                active
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-all ${active
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+                }`}
             >
               <Icon className="w-3.5 h-3.5" />
               {tab.label}
@@ -814,11 +812,10 @@ export const AccountingView: React.FC = () => {
                     key={pill.id}
                     type="button"
                     onClick={() => setVoucherFilter(pill.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                      voucherFilter === pill.id
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground'
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${voucherFilter === pill.id
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-secondary/60 text-muted-foreground hover:text-foreground'
+                      }`}
                   >
                     {pill.label}
                   </button>
@@ -1061,9 +1058,8 @@ export const AccountingView: React.FC = () => {
                             <div
                               key={acc.account_id}
                               onClick={() => handleDrillToAccount(acc.account_id)}
-                              className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer group transition-colors ${
-                                active ? 'bg-primary/10 text-primary font-semibold' : 'hover:bg-secondary/40'
-                              }`}
+                              className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer group transition-colors ${active ? 'bg-primary/10 text-primary font-semibold' : 'hover:bg-secondary/40'
+                                }`}
                             >
                               <div className="min-w-0">
                                 <div className="truncate font-medium">
@@ -1262,18 +1258,16 @@ export const AccountingView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTrialViewMode('detailed')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                    trialViewMode === 'detailed' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${trialViewMode === 'detailed' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
+                    }`}
                 >
                   Detailed Ledger-Wise
                 </button>
                 <button
                   type="button"
                   onClick={() => setTrialViewMode('grouped')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                    trialViewMode === 'grouped' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${trialViewMode === 'grouped' ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground'
+                    }`}
                 >
                   Group-Wise Summary
                 </button>
@@ -1325,48 +1319,48 @@ export const AccountingView: React.FC = () => {
                 <tbody className="divide-y divide-border/60">
                   {trialViewMode === 'detailed'
                     ? (trialBalance?.items || []).map((item: TrialBalanceItem) => (
-                        <tr
-                          key={item.account_id}
-                          onClick={() => handleDrillToAccount(item.account_id)}
-                          className="hover:bg-primary/5 cursor-pointer"
-                        >
-                          <td className="py-2.5 px-4 font-mono text-muted-foreground">{item.account_code}</td>
-                          <td className="py-2.5 px-4 font-semibold text-foreground">{item.account_name}</td>
-                          <td className="py-2.5 px-4 text-muted-foreground">{item.account_group || item.account_type}</td>
-                          {trialSixCol && (
-                            <>
-                              <td className="py-2.5 px-4 text-right font-mono">{item.opening_debit > 0 ? fmtINR(item.opening_debit) : '—'}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{item.opening_credit > 0 ? fmtINR(item.opening_credit) : '—'}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{item.period_debit > 0 ? fmtINR(item.period_debit) : '—'}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{item.period_credit > 0 ? fmtINR(item.period_credit) : '—'}</td>
-                            </>
-                          )}
-                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
-                            {item.debit_balance > 0 ? fmtINR(item.debit_balance) : '—'}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
-                            {item.credit_balance > 0 ? fmtINR(item.credit_balance) : '—'}
-                          </td>
-                        </tr>
-                      ))
+                      <tr
+                        key={item.account_id}
+                        onClick={() => handleDrillToAccount(item.account_id)}
+                        className="hover:bg-primary/5 cursor-pointer"
+                      >
+                        <td className="py-2.5 px-4 font-mono text-muted-foreground">{item.account_code}</td>
+                        <td className="py-2.5 px-4 font-semibold text-foreground">{item.account_name}</td>
+                        <td className="py-2.5 px-4 text-muted-foreground">{item.account_group || item.account_type}</td>
+                        {trialSixCol && (
+                          <>
+                            <td className="py-2.5 px-4 text-right font-mono">{item.opening_debit > 0 ? fmtINR(item.opening_debit) : '—'}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{item.opening_credit > 0 ? fmtINR(item.opening_credit) : '—'}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{item.period_debit > 0 ? fmtINR(item.period_debit) : '—'}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{item.period_credit > 0 ? fmtINR(item.period_credit) : '—'}</td>
+                          </>
+                        )}
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                          {item.debit_balance > 0 ? fmtINR(item.debit_balance) : '—'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
+                          {item.credit_balance > 0 ? fmtINR(item.credit_balance) : '—'}
+                        </td>
+                      </tr>
+                    ))
                     : trialGroupRows.map((g, idx) => (
-                        <tr key={idx} className="hover:bg-secondary/20">
-                          <td className="py-2.5 px-4 font-semibold text-foreground">
-                            {g.group} <span className="text-[10px] text-muted-foreground">({g.count})</span>
-                          </td>
-                          <td className="py-2.5 px-4 text-muted-foreground">{g.account_type}</td>
-                          {trialSixCol && (
-                            <>
-                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_debit)}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_credit)}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_debit)}</td>
-                              <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_credit)}</td>
-                            </>
-                          )}
-                          <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.debit_balance)}</td>
-                          <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.credit_balance)}</td>
-                        </tr>
-                      ))}
+                      <tr key={idx} className="hover:bg-secondary/20">
+                        <td className="py-2.5 px-4 font-semibold text-foreground">
+                          {g.group} <span className="text-[10px] text-muted-foreground">({g.count})</span>
+                        </td>
+                        <td className="py-2.5 px-4 text-muted-foreground">{g.account_type}</td>
+                        {trialSixCol && (
+                          <>
+                            <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_debit)}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.opening_credit)}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_debit)}</td>
+                            <td className="py-2.5 px-4 text-right font-mono">{fmtINR(g.period_credit)}</td>
+                          </>
+                        )}
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.debit_balance)}</td>
+                        <td className="py-2.5 px-4 text-right font-mono font-semibold">{fmtINR(g.credit_balance)}</td>
+                      </tr>
+                    ))}
                   <tr className="bg-primary/10 font-bold text-sm">
                     <td colSpan={trialViewMode === 'detailed' ? 3 : 2} className="py-3 px-4">
                       GRAND TOTAL (TRIAL BALANCE EQUILIBRIUM)
@@ -1407,7 +1401,12 @@ export const AccountingView: React.FC = () => {
 
       {/* ADD / EDIT LEDGER ACCOUNT MODAL */}
       {accountModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAccountModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">

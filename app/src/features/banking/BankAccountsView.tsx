@@ -14,13 +14,10 @@ import {
   Printer,
   ExternalLink,
   XCircle,
-  Check,
   Building2,
 } from 'lucide-react';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
-import { usePrintStore } from '../../store/print.store';
-import { useCompanyStore } from '../../store/company.store';
 import { AccountStatementEntry, BankAccount } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { UpiQrCode } from '../../components/common/UpiQrCode';
@@ -56,9 +53,7 @@ export const BankAccountsView: React.FC = () => {
     transferBankToBank,
     adjustBankBalance,
   } = useBankingStore();
-  const { currentRoute, setCurrentRoute, setAnalyticsMode, openEditableTransaction } = useUIStore();
-  const { config: printConfig, loadConfig: loadPrintConfig, setBusinessUpi } = usePrintStore();
-  const { activeCompany } = useCompanyStore();
+  const { setCurrentRoute, setAnalyticsMode, openEditableTransaction } = useUIStore();
 
   const bankAccounts = useMemo(
     () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
@@ -114,16 +109,11 @@ export const BankAccountsView: React.FC = () => {
   });
 
   const [upiPreviewBank, setUpiPreviewBank] = useState<BankAccount | null>(null);
-  const [isBusinessUpiOpen, setIsBusinessUpiOpen] = useState(false);
-  const [businessUpiInput, setBusinessUpiInput] = useState('');
-  const [businessUpiPayeeInput, setBusinessUpiPayeeInput] = useState('');
-  const [upiSavedToast, setUpiSavedToast] = useState(false);
 
   useEffect(() => {
     loadAccounts();
     loadCashSummary();
-    loadPrintConfig();
-  }, [loadAccounts, loadCashSummary, loadPrintConfig]);
+  }, [loadAccounts, loadCashSummary]);
 
   useEffect(() => {
     const onChanged = () => {
@@ -147,13 +137,6 @@ export const BankAccountsView: React.FC = () => {
     }
   }, [selectedBankId, startDate, endDate, loadAccountStatement]);
 
-  useEffect(() => {
-    if (currentRoute === 'banking-upi') {
-      setBusinessUpiInput(printConfig.upiId || '');
-      setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
-      setIsBusinessUpiOpen(true);
-    }
-  }, [currentRoute, printConfig.upiId, printConfig.upiPayeeName, activeCompany?.name]);
 
   const activeBank = useMemo(
     () => bankAccounts.find((b) => b.account_id === selectedBankId) || null,
@@ -371,19 +354,6 @@ export const BankAccountsView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setBusinessUpiInput(printConfig.upiId || '');
-              setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
-              setIsBusinessUpiOpen(true);
-            }}
-            className="px-3 py-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-semibold flex items-center gap-1.5 transition"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>{printConfig.upiId ? `UPI: ${printConfig.upiId}` : 'Setup Business UPI'}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => openContraMode('BANK_TO_CASH')}
             className="px-3 py-1.5 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 transition"
           >
@@ -397,7 +367,7 @@ export const BankAccountsView: React.FC = () => {
             className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Add Bank</span>
+            <span>Add Bank</span>
           </button>
         </div>
       </div>
@@ -770,7 +740,12 @@ export const BankAccountsView: React.FC = () => {
 
       {/* ADD / EDIT BANK MODAL */}
       {isBankModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsBankModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">
@@ -876,7 +851,12 @@ export const BankAccountsView: React.FC = () => {
 
       {/* CONTRA TRANSFER MODAL */}
       {transferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setTransferModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Contra Transfer (Bank ↔ Cash)</h3>
@@ -971,7 +951,12 @@ export const BankAccountsView: React.FC = () => {
 
       {/* ADJUST BANK BALANCE MODAL */}
       {adjustModalOpen && activeBank && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAdjustModalOpen(false);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
               <h3 className="font-bold text-base">Adjust Balance — {activeBank.account_name}</h3>
@@ -1068,7 +1053,12 @@ export const BankAccountsView: React.FC = () => {
 
       {/* BANK ACCOUNT UPI QR MODAL */}
       {upiPreviewBank && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUpiPreviewBank(null);
+          }}
+        >
           <div className="bg-card border border-border rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <h3 className="font-bold text-base">{upiPreviewBank.account_name} — UPI QR</h3>
             <UpiQrCode
@@ -1084,112 +1074,6 @@ export const BankAccountsView: React.FC = () => {
             >
               Close
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* BUSINESS UPI ID SETUP MODAL */}
-      {isBusinessUpiOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
-              <div className="flex items-center gap-2">
-                <QrCode className="w-5 h-5 text-indigo-500" />
-                <div>
-                  <h3 className="font-bold text-base">Business UPI ID Setup</h3>
-                  <p className="text-[11px] text-muted-foreground">
-                    Automatically embedded as a dynamic payment QR on unpaid &amp; partial invoices
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setIsBusinessUpiOpen(false);
-                  if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
-                }}
-                className="text-muted-foreground"
-              >
-                <XCircle className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-muted-foreground mb-1">Business UPI ID *</label>
-                  <input
-                    value={businessUpiInput}
-                    onChange={(e) => setBusinessUpiInput(e.target.value)}
-                    placeholder="yourshop@okicici"
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-muted-foreground mb-1">Payee Name</label>
-                  <input
-                    value={businessUpiPayeeInput}
-                    onChange={(e) => setBusinessUpiPayeeInput(e.target.value)}
-                    placeholder={activeCompany?.name || 'Business Name'}
-                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
-                  />
-                </div>
-              </div>
-
-              {bankAccounts.some((b) => b.upi_id) && (
-                <div className="flex flex-wrap gap-1.5">
-                  {bankAccounts
-                    .filter((b) => b.upi_id)
-                    .map((b) => (
-                      <button
-                        key={b.account_id}
-                        type="button"
-                        onClick={() => setBusinessUpiInput(b.upi_id || '')}
-                        className="px-2.5 py-1 rounded border border-border bg-secondary text-[11px] font-mono"
-                      >
-                        Use {b.account_name}: {b.upi_id}
-                      </button>
-                    ))}
-                </div>
-              )}
-
-              <div className="flex justify-center">
-                <UpiQrCode
-                  upiId={businessUpiInput.trim()}
-                  payeeName={businessUpiPayeeInput.trim() || activeCompany?.name || 'Merchant'}
-                  size={150}
-                  showDetails
-                />
-              </div>
-
-              {upiSavedToast && (
-                <div className="flex items-center justify-center gap-1.5 text-emerald-500 font-semibold">
-                  <Check className="w-4 h-4" /> Saved Business UPI ID!
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsBusinessUpiOpen(false);
-                    if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
-                  }}
-                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await setBusinessUpi(businessUpiInput, businessUpiPayeeInput);
-                    setUpiSavedToast(true);
-                    setTimeout(() => setUpiSavedToast(false), 2500);
-                  }}
-                  className="px-5 py-2 rounded-lg bg-indigo-600 text-white font-bold"
-                >
-                  Save Business UPI
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}
