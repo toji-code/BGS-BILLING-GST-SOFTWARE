@@ -24,12 +24,14 @@ import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
 import { ShortcutsModal } from './ShortcutsModal';
+import { canRoleManageCompanies } from '../../utils/role-permissions';
 
 export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, setFiscalYearModalOpen, backupCompany } =
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
-  const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin } = useAuthStore();
+  const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin, canAccessRoute } = useAuthStore();
+  const canManageCompanies = canRoleManageCompanies(currentUser?.role);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
@@ -54,13 +56,17 @@ export const TopHeader: React.FC = () => {
   }, []);
 
   const handleSwitchUser = async (targetUser: User) => {
-    if (targetUser.has_pin) {
+    const needsSecret =
+      targetUser.role !== 'COUNTER_BILLER' || targetUser.require_password || targetUser.has_pin;
+    if (needsSecret) {
       setPromptPinUser(targetUser);
       setPinInput('');
       setPinError(false);
     } else {
-      await switchUser(targetUser);
-      setIsUserDropdownOpen(false);
+      const ok = await switchUser(targetUser);
+      if (ok) {
+        setIsUserDropdownOpen(false);
+      }
     }
   };
 
@@ -107,11 +113,16 @@ export const TopHeader: React.FC = () => {
 
   return (
     <header className="h-14 border-b border-slate-800/80 bg-gradient-to-r from-[#0B132B] to-[#050816] px-4 flex items-center justify-between gap-4 select-none z-30 shadow-md">
-      {/* Left: Company Switcher Dropdown */}
+      {/* Left: Company Switcher Dropdown (Owner interactive; locked display for Staff) */}
       <div className="relative">
         <button
-          onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-          className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 transition-all text-left group shadow-xs"
+          onClick={() => {
+            if (canManageCompanies) setIsDropdownOpen(!isDropdownOpen);
+          }}
+          title={canManageCompanies ? 'Switch or Manage Companies' : 'Active Company (Owner only can switch)'}
+          className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 transition-all text-left group shadow-xs ${
+            canManageCompanies ? 'hover:bg-white/20 cursor-pointer' : 'cursor-default opacity-90'
+          }`}
         >
           <div className="w-8 h-8 rounded-md bg-blue-500/30 text-white flex items-center justify-center font-bold text-sm">
             <Building2 className="w-4 h-4" />
@@ -121,7 +132,11 @@ export const TopHeader: React.FC = () => {
               <span className="text-sm font-semibold text-white tracking-tight max-w-[180px] truncate">
                 {activeCompany?.name || 'Select Company'}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-white/80 group-hover:text-white transition-transform duration-200" />
+              {canManageCompanies ? (
+                <ChevronDown className="w-3.5 h-3.5 text-white/80 group-hover:text-white transition-transform duration-200" />
+              ) : (
+                <Lock className="w-3 h-3 text-white/60" />
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] text-white/70 uppercase font-medium">
@@ -148,8 +163,8 @@ export const TopHeader: React.FC = () => {
           </div>
         </button>
 
-        {/* Dropdown Menu */}
-        {isDropdownOpen && (
+        {/* Dropdown Menu (Owner Only) */}
+        {isDropdownOpen && canManageCompanies && (
           <div
             className="absolute left-0 top-full mt-1.5 w-80 rounded-xl border border-border bg-card shadow-xl p-1.5 flex flex-col gap-1 z-50 animate-in fade-in zoom-in-95 duration-100"
             onMouseLeave={() => setIsDropdownOpen(false)}
@@ -295,18 +310,19 @@ export const TopHeader: React.FC = () => {
               {promptPinUser ? (
                 <form onSubmit={handleConfirmPinSwitch} className="p-2 space-y-2">
                   <p className="text-xs font-semibold text-foreground">
-                    Enter PIN for {promptPinUser.username}:
+                    {promptPinUser.role === 'OWNER'
+                      ? `Password or Owner PIN for ${promptPinUser.username}:`
+                      : `Enter Password for ${promptPinUser.username}:`}
                   </p>
                   <input
                     type="password"
-                    maxLength={8}
                     autoFocus
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
-                    placeholder="PIN"
+                    placeholder={promptPinUser.role === 'OWNER' ? 'Password or PIN' : 'Password'}
                     className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
                   />
-                  {pinError && <p className="text-[10px] text-destructive">Incorrect PIN!</p>}
+                  {pinError && <p className="text-[10px] text-destructive">Incorrect credentials!</p>}
                   <div className="flex justify-end gap-1.5 pt-1">
                     <Button
                       type="button"
@@ -367,7 +383,8 @@ export const TopHeader: React.FC = () => {
                           <div className="flex flex-col">
                             <span className="font-semibold">{u.username}</span>
                             <span className="text-[10px] text-muted-foreground font-mono">
-                              Role: {u.role} {u.has_pin ? '🔒' : ''}
+                              {u.role}
+                              {u.role === 'COUNTER_BILLER' && !u.require_password ? ' • 1-Click' : ' 🔒'}
                             </span>
                           </div>
                           {isActive && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
@@ -377,6 +394,18 @@ export const TopHeader: React.FC = () => {
                   </div>
 
                   <div className="border-t border-border mt-1 pt-1 flex flex-col gap-0.5">
+                    {canAccessRoute('sync-backup') && (
+                      <button
+                        onClick={() => {
+                          setIsUserDropdownOpen(false);
+                          setCurrentRoute('sync-backup');
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors"
+                      >
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Manage Accounts &amp; Roles</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setIsSettingPin(true);
@@ -434,15 +463,17 @@ export const TopHeader: React.FC = () => {
           {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-white" />}
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setCurrentRoute('settings')}
-          title="Settings"
-          className="w-9 h-9 p-0 text-white hover:bg-white/20 hover:text-white transition-colors"
-        >
-          <Settings className="w-4 h-4" />
-        </Button>
+        {canAccessRoute('settings') && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setCurrentRoute('settings')}
+            title="Settings"
+            className="w-9 h-9 p-0 text-white hover:bg-white/20 hover:text-white transition-colors"
+          >
+            <Settings className="w-4 h-4" />
+          </Button>
+        )}
       </div>
 
       <ShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />

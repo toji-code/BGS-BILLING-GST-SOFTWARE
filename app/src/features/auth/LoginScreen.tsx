@@ -12,10 +12,15 @@ import {
   Eye,
   EyeOff,
   Smartphone,
+  Zap,
+  Shield,
+  Users,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/auth.store';
 import { Button } from '../../components/ui/button';
 import { CloudCredentialsModal } from '../sync-backup/CloudCredentialsModal';
+import { User } from '../../types/user';
+import { ROLE_METADATA_MAP } from '../../utils/role-permissions';
 
 type ScreenMode = 'login' | 'forgot' | 'reset';
 
@@ -23,11 +28,13 @@ export const LoginScreen: React.FC = () => {
   const {
     needsOnboarding,
     pending2FA,
+    users,
     isLoading,
     error,
     checkAuthStatus,
     completeOnboarding,
     loginWithPassword,
+    loginWithQuickUser,
     loginWithGoogle,
     verify2FALogin,
     resend2FAEmailOtp,
@@ -36,6 +43,8 @@ export const LoginScreen: React.FC = () => {
 
   const [mode, setMode] = useState<ScreenMode>('login');
   const [isCredModalOpen, setIsCredModalOpen] = useState(false);
+  const [selectedQuickUser, setSelectedQuickUser] = useState<User | null>(null);
+  const [quickSecret, setQuickSecret] = useState('');
 
   // Onboarding state
   const [adminName, setAdminName] = useState('');
@@ -97,6 +106,29 @@ export const LoginScreen: React.FC = () => {
     await loginWithPassword({ identifier, password, rememberDevice });
   };
 
+  const handleQuickCardClick = async (u: User) => {
+    setLocalError(null);
+    if (u.role === 'COUNTER_BILLER' && !u.require_password) {
+      setSelectedQuickUser(null);
+      setQuickSecret('');
+      await loginWithQuickUser({ userId: u.user_id, rememberDevice });
+      return;
+    }
+    setSelectedQuickUser(u);
+    setQuickSecret('');
+  };
+
+  const handleQuickSecretSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedQuickUser) return;
+    setLocalError(null);
+    await loginWithQuickUser({
+      userId: selectedQuickUser.user_id,
+      passwordOrPin: quickSecret,
+      rememberDevice,
+    });
+  };
+
   const handleVerify2FA = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
@@ -151,10 +183,15 @@ export const LoginScreen: React.FC = () => {
   };
 
   const activeError = localError || error;
+  const showQuickStaffGrid = !pending2FA && !needsOnboarding && mode === 'login' && users.length > 0;
 
   return (
     <div className="min-h-screen w-screen bg-gradient-to-br from-[#0B132B] via-[#0F172A] to-[#050816] flex items-center justify-center p-4 text-foreground select-none">
-      <div className="w-full max-w-md bg-card border border-border rounded-3xl shadow-2xl overflow-hidden">
+      <div
+        className={`w-full ${
+          showQuickStaffGrid ? 'max-w-4xl' : 'max-w-md'
+        } bg-card border border-border rounded-3xl shadow-2xl overflow-hidden transition-all`}
+      >
         {/* Top Brand Header */}
         <div className="px-7 pt-7 pb-5 border-b border-border bg-secondary/20 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -465,99 +502,199 @@ export const LoginScreen: React.FC = () => {
               </button>
             </form>
           ) : (
-            /* STATE 4: RETURNING USER SIGN IN */
-            <div className="space-y-4">
-              <form onSubmit={handleLoginSubmit} className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-semibold mb-1">Email or Username *</label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="owner@gmail.com or Administrator"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
+            /* STATE 4: RETURNING USER SIGN IN + QUICK COUNTER & STAFF GRID */
+            <div className={showQuickStaffGrid ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : 'space-y-4'}>
+              {showQuickStaffGrid && (
+                <div className="lg:col-span-6 space-y-3 lg:border-r lg:border-border lg:pr-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-primary" />
+                        <span>Quick Counter &amp; Staff Sign-In</span>
+                      </h2>
+                      <p className="text-[11px] text-muted-foreground">
+                        1-click instant counter access or passworded staff login
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
+                      {users.length} Users
+                    </span>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                    {users.map((u) => {
+                      const meta = ROLE_METADATA_MAP[u.role] || ROLE_METADATA_MAP.COUNTER_BILLER;
+                      const isPasswordlessBiller = u.role === 'COUNTER_BILLER' && !u.require_password;
+                      const isSelected = selectedQuickUser?.user_id === u.user_id;
+                      return (
+                        <button
+                          key={u.user_id}
+                          type="button"
+                          disabled={isLoading}
+                          onClick={() => handleQuickCardClick(u)}
+                          className={`p-3 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
+                            isSelected
+                              ? 'border-primary bg-primary/10 ring-1 ring-primary'
+                              : 'border-border bg-secondary/30 hover:bg-secondary/70 hover:border-primary/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-foreground truncate">{u.username}</span>
+                            {isPasswordlessBiller ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded-full shrink-0">
+                                <Zap className="w-2.5 h-2.5" /> 1-Click
+                              </span>
+                            ) : (
+                              <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeColor}`}>
+                              {meta.label}
+                            </span>
+                            {u.counter_terminal_name && (
+                              <span className="text-[10px] text-muted-foreground truncate">
+                                {u.counter_terminal_name}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedQuickUser && (
+                    <form
+                      onSubmit={handleQuickSecretSubmit}
+                      className="p-3 rounded-2xl border border-primary/40 bg-primary/5 space-y-2.5 text-xs animate-in fade-in duration-100"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-foreground flex items-center gap-1.5">
+                          <Shield className="w-3.5 h-3.5 text-primary" />
+                          Sign in as {selectedQuickUser.username}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedQuickUser(null)}
+                          className="text-[11px] text-muted-foreground hover:text-foreground"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <input
+                        type="password"
+                        autoFocus
+                        required
+                        value={quickSecret}
+                        onChange={(e) => setQuickSecret(e.target.value)}
+                        placeholder={
+                          selectedQuickUser.role === 'OWNER'
+                            ? 'Enter Master Password or Owner PIN'
+                            : 'Enter staff password'
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                      />
+                      <Button type="submit" disabled={isLoading || !quickSecret} className="w-full h-9 text-xs font-bold">
+                        {isLoading ? 'Verifying...' : `Unlock ${selectedQuickUser.username}`}
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              <div className={showQuickStaffGrid ? 'lg:col-span-6 space-y-4' : 'space-y-4'}>
+                <form onSubmit={handleLoginSubmit} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">Email or Username *</label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        required
+                        autoFocus={!showQuickStaffGrid}
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder="owner@gmail.com or Manager"
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-semibold">Password or Master PIN *</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalError(null);
+                          setResetMessage(null);
+                          setMode('forgot');
+                        }}
+                        className="text-[11px] text-primary hover:underline font-medium"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+                      <input
+                        type={showPwd ? 'text' : 'password'}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter password (or Owner PIN)"
+                        className="w-full pl-9 pr-9 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPwd(!showPwd)}
+                        className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                      >
+                        {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer pt-1 text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={rememberDevice}
+                      onChange={(e) => setRememberDevice(e.target.checked)}
+                      className="rounded border-border"
+                    />
+                    <span>Remember this device for 7 days</span>
+                  </label>
+
+                  <Button type="submit" disabled={isLoading} className="w-full h-10 font-bold bg-red-600 hover:bg-red-700 text-white">
+                    {isLoading ? 'Authenticating...' : 'Sign In'}
+                  </Button>
+                </form>
+
+                <div className="relative flex items-center py-0.5">
+                  <div className="flex-grow border-t border-border" />
+                  <span className="shrink mx-3 text-[10px] uppercase font-bold text-muted-foreground">OR</span>
+                  <div className="flex-grow border-t border-border" />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold">Password *</label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLocalError(null);
-                        setResetMessage(null);
-                        setMode('forgot');
-                      }}
-                      className="text-[11px] text-primary hover:underline font-medium"
-                    >
-                      Forgot Password?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-                    <input
-                      type={showPwd ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter password"
-                      className="w-full pl-9 pr-9 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPwd(!showPwd)}
-                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-                    >
-                      {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer pt-1 text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={rememberDevice}
-                    onChange={(e) => setRememberDevice(e.target.checked)}
-                    className="rounded border-border"
-                  />
-                  <span>Remember this device for 7 days</span>
-                </label>
-
-                <Button type="submit" disabled={isLoading} className="w-full h-10 font-bold bg-red-600 hover:bg-red-700 text-white">
-                  {isLoading ? 'Authenticating...' : 'Sign In'}
-                </Button>
-              </form>
-
-              <div className="relative flex items-center py-0.5">
-                <div className="flex-grow border-t border-border" />
-                <span className="shrink mx-3 text-[10px] uppercase font-bold text-muted-foreground">OR</span>
-                <div className="flex-grow border-t border-border" />
-              </div>
-
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={() => loginWithGoogle(rememberDevice)}
-                className="w-full h-10 px-4 rounded-xl border border-border bg-background hover:bg-secondary text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-              >
-                <KeyRound className="w-4 h-4 text-blue-600" />
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="text-center">
                 <button
                   type="button"
-                  onClick={() => setIsCredModalOpen(true)}
-                  className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                  disabled={isLoading}
+                  onClick={() => loginWithGoogle(rememberDevice)}
+                  className="w-full h-10 px-4 rounded-xl border border-border bg-background hover:bg-secondary text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
-                  Configure Google OAuth Client / SMTP Settings
+                  <KeyRound className="w-4 h-4 text-blue-600" />
+                  <span>Continue with Google</span>
                 </button>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setIsCredModalOpen(true)}
+                    className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                  >
+                    Configure Google OAuth Client / SMTP Settings
+                  </button>
+                </div>
               </div>
             </div>
           )}

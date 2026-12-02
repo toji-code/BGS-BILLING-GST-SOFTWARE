@@ -18,6 +18,7 @@ import {
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { SERIAL_STATUS_IN_STOCK, SERIAL_STATUS_RETURNED } from '../../../src/types/inventory';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 export class PurchaseRepository {
   private db?: SQLiteConnection;
@@ -268,7 +269,18 @@ export class PurchaseRepository {
       // 5. Apply Accounting, Inventory, Batch & Serial Side Effects
       this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId, refNumber);
 
-      return this.getPurchaseTransactionById(txnId)!;
+      const created = this.getPurchaseTransactionById(txnId)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: 'Purchase',
+          description: `Created Purchase document ${created.txn_ref_number_char} (Supplier: ${created.supplier_name || 'Vendor'}, Amount: ₹${Number(created.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'purchase',
+          entityId: created.txn_ref_number_char || txnId,
+        },
+        conn
+      );
+      return created;
     });
   }
 
@@ -716,7 +728,18 @@ export class PurchaseRepository {
 
       this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId, refNumber);
 
-      return this.getPurchaseTransactionById(txnId)!;
+      const updated = this.getPurchaseTransactionById(txnId)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Purchase',
+          description: `Updated Purchase document ${updated.txn_ref_number_char} (Supplier: ${updated.supplier_name || 'Vendor'}, Amount: ₹${Number(updated.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'purchase',
+          entityId: updated.txn_ref_number_char || txnId,
+        },
+        conn
+      );
+      return updated;
     });
   }
 
@@ -735,6 +758,16 @@ export class PurchaseRepository {
         .prepare('UPDATE kb_transactions SET txn_status = ? WHERE txn_id = ?')
         .run(TXN_STATUS_CANCELLED, txnId);
 
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: 'Purchase',
+          description: `Cancelled Purchase document ${txn.txn_ref_number_char || `#${txnId}`} (Supplier: ${txn.supplier_name || 'Vendor'}, Amount: ₹${Number(txn.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'purchase',
+          entityId: txn.txn_ref_number_char || txnId,
+        },
+        conn
+      );
       return true;
     });
   }

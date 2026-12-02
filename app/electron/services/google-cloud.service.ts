@@ -1,6 +1,7 @@
 import { CompanyManager } from '../main/company-manager';
 import { SecureVaultService } from './secure-vault.service';
 import { GoogleOAuthService } from './google-oauth.service';
+import { ActivityLoggerService } from './activity-logger.service';
 import {
   GoogleDriveBackupService,
   DriveBackupItem,
@@ -15,7 +16,8 @@ export interface GoogleCloudUser {
   connectedAt: string;
   autoBackupEnabled: boolean;
   backupOnClose: boolean;
-  backupFrequency: 'DAILY' | 'HOURLY' | 'ON_SAVE';
+  backupFrequency: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+  retentionLimit?: number;
   lastSyncedAt?: string;
   driveFolderId?: string;
 }
@@ -57,6 +59,7 @@ export class GoogleCloudService {
         autoBackupEnabled: settings.autoBackupEnabled,
         backupOnClose: settings.backupOnClose,
         backupFrequency: settings.backupFrequency,
+        retentionLimit: settings.retentionLimit ?? 10,
         lastSyncedAt: settings.lastSyncedAt,
         driveFolderId: settings.driveFolderId || DRIVE_BACKUP_FOLDER_NAME,
       },
@@ -67,12 +70,31 @@ export class GoogleCloudService {
     const bundle = await GoogleOAuthService.startGoogleOAuthFlow();
     await GoogleDriveBackupService.ensureBackupFolder(bundle.access_token).catch(() => undefined);
     const status = this.getUserStatus();
+    ActivityLoggerService.log({
+      actionType: 'AUTH',
+      moduleName: 'Sync & Accounts',
+      description: `Connected Google Account (${bundle.email}) for Google Drive Sync`,
+      entityType: 'google_account',
+      entityId: bundle.email,
+    });
     return { success: true, user: status.user };
   }
 
   public static logout(): { success: boolean } {
+    const tokens = SecureVaultService.getGoogleTokens();
     GoogleOAuthService.logoutGoogle();
+    ActivityLoggerService.log({
+      actionType: 'AUTH',
+      moduleName: 'Sync & Accounts',
+      description: `Disconnected Google Account (${tokens?.email || 'Unknown'})`,
+      entityType: 'google_account',
+      entityId: tokens?.email || '',
+    });
     return { success: true };
+  }
+
+  public static async deleteCloudBackup(fileId: string): Promise<{ success: boolean }> {
+    return GoogleDriveBackupService.deleteDriveBackup(fileId);
   }
 
   public static async getQuota(): Promise<DriveAccountQuota | null> {

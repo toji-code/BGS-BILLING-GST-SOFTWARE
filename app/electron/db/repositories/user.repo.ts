@@ -4,6 +4,8 @@ import { CreateUserInput, TwoFactorMethod, User, UserRole } from '../../../src/t
 import { SecureVaultService } from '../../services/secure-vault.service';
 import { TwoFactorService } from '../../services/two-factor.service';
 import { GoogleOAuthService } from '../../services/google-oauth.service';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
+import { canRoleEditUser, normalizeRole } from '../../../src/utils/role-permissions';
 
 interface PendingChallenge {
   userId: number;
@@ -37,30 +39,52 @@ export class UserRepository {
   }
 
   private mapUserRow(r: any): User {
+    const role = normalizeRole(r.role || 'OWNER');
+    const hasPassword = Boolean(r.password_hash && String(r.password_hash).length > 0);
+    const rawRequirePwd =
+      r.require_password === undefined || r.require_password === null
+        ? role === 'COUNTER_BILLER'
+          ? hasPassword
+          : true
+        : Boolean(r.require_password);
+
     return {
       user_id: r.user_id,
       username: r.username,
       email: r.email || undefined,
-      role: (r.role || 'ADMIN') as UserRole,
+      role,
+      require_password: role === 'COUNTER_BILLER' ? rawRequirePwd : true,
       has_pin: Boolean(r.pin_hash && String(r.pin_hash).length > 0),
-      has_password: Boolean(r.password_hash && String(r.password_hash).length > 0),
+      has_password: hasPassword,
+      counter_terminal_name: r.counter_terminal_name || '',
+      created_by_user_id: r.created_by_user_id ?? null,
       two_factor_enabled: Boolean(r.two_factor_enabled),
       two_factor_method: (r.two_factor_method as TwoFactorMethod) || 'TOTP',
       email_verified: Boolean(r.email_verified),
       last_login_at: r.last_login_at || undefined,
-      is_active: r.is_active,
+      is_active: r.is_active ?? 1,
       created_at: r.created_at,
       updated_at: r.updated_at,
     };
   }
 
-  public listUsers(): User[] {
+  public listUsers(includeInactive = false): User[] {
     const conn = this.getConn();
+    const whereClause = includeInactive ? '' : 'WHERE is_active = 1';
     const rows = conn
       .prepare(
-        `SELECT user_id, username, email, role, pin_hash, password_hash, two_factor_enabled, two_factor_method,
-                email_verified, last_login_at, is_active, created_at, updated_at
-         FROM urp_users WHERE is_active = 1 ORDER BY user_id ASC`
+        `SELECT *
+         FROM urp_users
+         ${whereClause}
+         ORDER BY
+           CASE UPPER(role)
+             WHEN 'OWNER' THEN 1
+             WHEN 'ADMIN' THEN 1
+             WHEN 'MANAGER' THEN 2
+             WHEN 'ACCOUNTANT' THEN 3
+             ELSE 4
+           END,
+           user_id ASC`
       )
       .all() as any[];
 
@@ -69,13 +93,7 @@ export class UserRepository {
 
   public getUser(userId: number): User | null {
     const conn = this.getConn();
-    const r = conn
-      .prepare(
-        `SELECT user_id, username, email, role, pin_hash, password_hash, two_factor_enabled, two_factor_method,
-                email_verified, last_login_at, is_active, created_at, updated_at
-         FROM urp_users WHERE user_id = ?`
-      )
-      .get(userId) as any;
+    const r = conn.prepare(`SELECT * FROM urp_users WHERE user_id = ?`).get(userId) as any;
 
     if (!r) return null;
     return this.mapUserRow(r);
@@ -105,45 +123,148 @@ export class UserRepository {
   public setPin(userId: number, pin: string | null): boolean {
     const conn = this.getConn();
     let storedHash: string | null = null;
+    let storedSalt: string | null = null;
     if (pin && pin.trim().length > 0) {
       const { hash, salt } = SecureVaultService.hashSecret(pin.trim());
       storedHash = `scrypt:${salt}:${hash}`;
+      storedSalt = salt;
     }
-    const res = conn
-      .prepare('UPDATE urp_users SET pin_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-      .run(storedHash, userId);
-    return res.changes > 0;
+    try {
+      const res = conn
+        .prepare('UPDATE urp_users SET pin_hash = ?, pin_salt = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(storedHash, storedSalt, userId);
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Sync & Accounts',
+          description: storedHash
+            ? `Updated Quick PIN for user #${userId}`
+            : `Removed Quick PIN for user #${userId}`,
+          entityType: 'user',
+          entityId: userId,
+        },
+        conn
+      );
+      return res.changes > 0;
+    } catch {
+      const res = conn
+        .prepare('UPDATE urp_users SET pin_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(storedHash, userId);
+      return res.changes > 0;
+    }
   }
 
   public createUser(input: CreateUserInput): User {
     const conn = this.getConn();
+    const role = normalizeRole(input.role);
+    const username = (input.username || '').trim();
+    if (username.length < 2) {
+      throw new Error('Staff name / username must be at least 2 characters.');
+    }
+
+    // Singleton OWNER invariant
+    if (role === 'OWNER') {
+      const existingOwner = conn
+        .prepare(`SELECT user_id FROM urp_users WHERE UPPER(role) IN ('OWNER', 'ADMIN') LIMIT 1`)
+        .get() as any;
+      if (existingOwner) {
+        throw new Error(
+          'Only one Master Owner account is allowed per company. Create a Manager, Accountant, or Counter Biller instead.'
+        );
+      }
+    }
+
+    // Enforce password rules per role
+    const rawPassword = (input.password || '').trim();
+    const requirePassword = role === 'COUNTER_BILLER' ? Boolean(input.require_password) : true;
+    if (role !== 'COUNTER_BILLER' && rawPassword.length < 6) {
+      throw new Error(`${role} accounts require a password (minimum 6 characters).`);
+    }
+    if (role === 'COUNTER_BILLER' && requirePassword && rawPassword.length < 4) {
+      throw new Error('Password (minimum 4 characters) is required when password protection is enabled for Counter Biller.');
+    }
+
     let pinStored: string | null = null;
+    let pinSalt: string | null = null;
     if (input.pin && input.pin.trim().length > 0) {
       const { hash, salt } = SecureVaultService.hashSecret(input.pin.trim());
       pinStored = `scrypt:${salt}:${hash}`;
+      pinSalt = salt;
     }
+
     let passwordHash: string | null = null;
     let passwordSalt: string | null = null;
-    if (input.password && input.password.trim().length >= 6) {
-      const hashed = SecureVaultService.hashSecret(input.password);
+    if (rawPassword.length > 0 && (requirePassword || role !== 'COUNTER_BILLER')) {
+      const hashed = SecureVaultService.hashSecret(rawPassword);
       passwordHash = hashed.hash;
       passwordSalt = hashed.salt;
     }
 
     const cleanEmail = input.email?.trim() ? input.email.trim().toLowerCase() : null;
+    const counterName = (input.counter_terminal_name || '').trim();
+    const isActive = input.is_active === 0 ? 0 : 1;
+    const createdBy = input.created_by_user_id ?? ActivityLoggerService.getCurrentActor(conn).userId ?? null;
+
     const res = conn
       .prepare(
-        `INSERT INTO urp_users (username, email, role, pin_hash, password_hash, password_salt, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, 1)`
+        `INSERT INTO urp_users
+         (username, email, role, require_password, pin_hash, pin_salt, password_hash, password_salt, counter_terminal_name, created_by_user_id, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(input.username.trim(), cleanEmail, input.role, pinStored, passwordHash, passwordSalt);
+      .run(
+        username,
+        cleanEmail,
+        role,
+        requirePassword ? 1 : 0,
+        pinStored,
+        pinSalt,
+        passwordHash,
+        passwordSalt,
+        counterName,
+        createdBy,
+        isActive
+      );
 
-    return this.getUser(res.lastInsertRowid)!;
+    const created = this.getUser(Number(res.lastInsertRowid))!;
+    ActivityLoggerService.log(
+      {
+        actionType: 'CREATE',
+        moduleName: 'Sync & Accounts',
+        description: `Created ${role} user "${created.username}" (${requirePassword ? 'Password Protected' : '1-Click Passwordless'})`,
+        entityType: 'user',
+        entityId: created.user_id,
+      },
+      conn
+    );
+    return created;
   }
 
-  public updateUser(userId: number, input: Partial<CreateUserInput>): User {
+  public updateUser(userId: number, input: Partial<CreateUserInput>, actorRole?: UserRole): User {
     const conn = this.getConn();
-    if (input.username) {
+    const existingRow = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
+    if (!existingRow) {
+      throw new Error('User account not found.');
+    }
+
+    const existingRole = normalizeRole(existingRow.role);
+    if (actorRole && !canRoleEditUser(actorRole, existingRole)) {
+      throw new Error(`Permission denied: ${normalizeRole(actorRole)} cannot modify ${existingRole} accounts.`);
+    }
+
+    const nextRole = input.role ? normalizeRole(input.role) : existingRole;
+
+    // Protect singleton OWNER invariant
+    if (existingRole === 'OWNER' && nextRole !== 'OWNER') {
+      throw new Error('The Master Owner account cannot be reassigned to a lower role.');
+    }
+    if (existingRole !== 'OWNER' && nextRole === 'OWNER') {
+      throw new Error('Only one Master Owner account is allowed per company.');
+    }
+    if (existingRole === 'OWNER' && input.is_active === 0) {
+      throw new Error('The Master Owner account cannot be suspended or deactivated.');
+    }
+
+    if (input.username && input.username.trim().length >= 2) {
       conn
         .prepare('UPDATE urp_users SET username = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
         .run(input.username.trim(), userId);
@@ -154,23 +275,114 @@ export class UserRepository {
         .prepare('UPDATE urp_users SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
         .run(cleanEmail, userId);
     }
-    if (input.role) {
+    if (input.counter_terminal_name !== undefined) {
+      conn
+        .prepare('UPDATE urp_users SET counter_terminal_name = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(input.counter_terminal_name.trim(), userId);
+    }
+    if (input.role && existingRole !== 'OWNER') {
       conn
         .prepare('UPDATE urp_users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-        .run(input.role, userId);
+        .run(nextRole, userId);
     }
-    if (input.password && input.password.trim().length >= 6) {
-      const { hash, salt } = SecureVaultService.hashSecret(input.password);
+
+    const rawPwd = input.password ? input.password.trim() : '';
+    const nextRequirePwd =
+      nextRole === 'COUNTER_BILLER'
+        ? input.require_password !== undefined
+          ? input.require_password
+          : Boolean(existingRow.require_password)
+        : true;
+
+    if (nextRole === 'MANAGER' || nextRole === 'ACCOUNTANT' || nextRole === 'OWNER') {
+      const hasExistingPwd = Boolean(existingRow.password_hash);
+      if (!hasExistingPwd && rawPwd.length < 6) {
+        throw new Error(`${nextRole} accounts require a password (minimum 6 characters).`);
+      }
+      if (rawPwd.length > 0 && rawPwd.length < 6) {
+        throw new Error('Password must be at least 6 characters long.');
+      }
+    } else if (nextRequirePwd) {
+      const hasExistingPwd = Boolean(existingRow.password_hash);
+      if (!hasExistingPwd && rawPwd.length < 4) {
+        throw new Error('Enter a password (min 4 chars) to enable password protection for this Counter Biller.');
+      }
+      if (rawPwd.length > 0 && rawPwd.length < 4) {
+        throw new Error('Counter Biller password must be at least 4 characters long.');
+      }
+    }
+
+    conn
+      .prepare('UPDATE urp_users SET require_password = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+      .run(nextRequirePwd ? 1 : 0, userId);
+
+    if (rawPwd.length > 0 && nextRequirePwd) {
+      const { hash, salt } = SecureVaultService.hashSecret(rawPwd);
       conn
         .prepare(
-          'UPDATE urp_users SET password_hash = ?, password_salt = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?'
+          'UPDATE urp_users SET password_hash = ?, password_salt = ?, failed_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?'
         )
         .run(hash, salt, userId);
+    } else if (nextRole === 'COUNTER_BILLER' && !nextRequirePwd) {
+      conn
+        .prepare(
+          'UPDATE urp_users SET password_hash = NULL, password_salt = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?'
+        )
+        .run(userId);
     }
+
+    if (input.is_active !== undefined && existingRole !== 'OWNER') {
+      conn
+        .prepare('UPDATE urp_users SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(input.is_active ? 1 : 0, userId);
+    }
+
     if (input.pin !== undefined) {
       this.setPin(userId, input.pin);
     }
-    return this.getUser(userId)!;
+
+    const updated = this.getUser(userId)!;
+    ActivityLoggerService.log(
+      {
+        actionType: 'UPDATE',
+        moduleName: 'Sync & Accounts',
+        description: `Updated staff account "${updated.username}" [${updated.role}]`,
+        entityType: 'user',
+        entityId: updated.user_id,
+      },
+      conn
+    );
+    return updated;
+  }
+
+  public deleteUser(userId: number, actorRole?: UserRole): boolean {
+    const conn = this.getConn();
+    const row = conn.prepare('SELECT user_id, username, role FROM urp_users WHERE user_id = ?').get(userId) as any;
+    if (!row) {
+      throw new Error('User account not found.');
+    }
+    const targetRole = normalizeRole(row.role);
+    if (targetRole === 'OWNER') {
+      throw new Error('The Master Owner account cannot be deleted.');
+    }
+    if (actorRole && !canRoleEditUser(actorRole, targetRole)) {
+      throw new Error(`Permission denied: ${normalizeRole(actorRole)} cannot delete ${targetRole} accounts.`);
+    }
+
+    const res = conn.prepare('DELETE FROM urp_users WHERE user_id = ?').run(userId);
+    if (res.changes > 0) {
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: 'Sync & Accounts',
+          description: `Deleted ${targetRole} user "${row.username}" (ID #${userId})`,
+          entityType: 'user',
+          entityId: userId,
+        },
+        conn
+      );
+    }
+    return res.changes > 0;
   }
 
   // =========================================================================
@@ -202,6 +414,11 @@ export class UserRepository {
         const u = this.getUser(sess.userId);
         if (u && u.is_active === 1) {
           rememberedUser = u;
+          ActivityLoggerService.setCurrentActor({
+            userId: u.user_id,
+            userName: u.username,
+            userRole: u.role,
+          });
         }
       }
     }
@@ -264,7 +481,186 @@ export class UserRepository {
     if (input.rememberDevice !== false) {
       SecureVaultService.createRememberedSession(user);
     }
+    ActivityLoggerService.setCurrentActor({
+      userId: user.user_id,
+      userName: user.username,
+      userRole: user.role,
+    });
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: `Completed Owner onboarding for "${user.username}"`,
+        entityType: 'user',
+        entityId: user.user_id,
+      },
+      conn
+    );
     return { user };
+  }
+
+  public async loginWithQuickUser(input: {
+    userId: number;
+    passwordOrPin?: string;
+    rememberDevice?: boolean;
+  }): Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    twoFactorMethod?: TwoFactorMethod;
+    challengeToken?: string;
+    maskedEmail?: string;
+    user?: User;
+    error?: string;
+  }> {
+    const conn = this.getConn();
+    const row = conn
+      .prepare('SELECT * FROM urp_users WHERE user_id = ? AND is_active = 1 LIMIT 1')
+      .get(input.userId) as any;
+
+    if (!row) {
+      return { success: false, error: 'Selected user account is inactive or no longer exists.' };
+    }
+
+    const mapped = this.mapUserRow(row);
+    const rememberDevice = input.rememberDevice !== false;
+
+    // Counter Biller with require_password = false signs in immediately with 1 click
+    if (mapped.role === 'COUNTER_BILLER' && !mapped.require_password) {
+      conn
+        .prepare('UPDATE urp_users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(row.user_id);
+      const user = this.getUser(row.user_id)!;
+      if (rememberDevice) {
+        SecureVaultService.createRememberedSession(user);
+      } else {
+        SecureVaultService.clearRememberedSession();
+      }
+      ActivityLoggerService.setCurrentActor({
+        userId: user.user_id,
+        userName: user.username,
+        userRole: user.role,
+      });
+      ActivityLoggerService.log(
+        {
+          actionType: 'AUTH',
+          moduleName: 'Sync & Accounts',
+          description: `1-Click passwordless login as ${user.username} [COUNTER_BILLER]`,
+          entityType: 'user',
+          entityId: user.user_id,
+        },
+        conn
+      );
+      return { success: true, requires2FA: false, user };
+    }
+
+    const secret = (input.passwordOrPin || '').trim();
+    if (!secret) {
+      return {
+        success: false,
+        error:
+          mapped.role === 'OWNER'
+            ? 'Enter Master Password or Owner PIN to sign in.'
+            : `Password is required for ${mapped.username} (${mapped.role}).`,
+      };
+    }
+
+    if (row.locked_until) {
+      const lockExpiry = new Date(row.locked_until).getTime();
+      if (!Number.isNaN(lockExpiry) && lockExpiry > Date.now()) {
+        const minsLeft = Math.ceil((lockExpiry - Date.now()) / 60000);
+        return {
+          success: false,
+          error: `Account temporarily locked. Try again in ${minsLeft} minute(s).`,
+        };
+      }
+    }
+
+    const pwdValid =
+      Boolean(row.password_hash && row.password_salt) &&
+      SecureVaultService.verifySecret(secret, row.password_hash, row.password_salt);
+    const ownerPinValid =
+      mapped.role === 'OWNER' && Boolean(row.pin_hash) && this.verifyPin(row.user_id, secret);
+
+    if (!pwdValid && !ownerPinValid) {
+      const nextAttempts = Number(row.failed_attempts || 0) + 1;
+      const shouldLock = nextAttempts >= 5;
+      const lockedUntil = shouldLock ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+      conn
+        .prepare('UPDATE urp_users SET failed_attempts = ?, locked_until = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(nextAttempts, lockedUntil, row.user_id);
+      return {
+        success: false,
+        error: shouldLock
+          ? '5 failed login attempts. Account locked for 15 minutes.'
+          : `Incorrect credentials (${5 - nextAttempts} attempt${5 - nextAttempts === 1 ? '' : 's'} remaining).`,
+      };
+    }
+
+    conn
+      .prepare('UPDATE urp_users SET failed_attempts = 0, locked_until = NULL WHERE user_id = ?')
+      .run(row.user_id);
+
+    return this.finalizePrimaryLogin(row, rememberDevice);
+  }
+
+  public switchActiveUser(
+    userId: number,
+    secretOrPin?: string
+  ): { success: boolean; user?: User; error?: string } {
+    const conn = this.getConn();
+    const row = conn
+      .prepare('SELECT * FROM urp_users WHERE user_id = ? AND is_active = 1 LIMIT 1')
+      .get(userId) as any;
+    if (!row) {
+      return { success: false, error: 'Target user not found or suspended.' };
+    }
+    const target = this.mapUserRow(row);
+    const secret = (secretOrPin || '').trim();
+
+    if (target.role === 'COUNTER_BILLER' && !target.require_password && !target.has_pin) {
+      // 1-Click switch allowed
+    } else if (target.role === 'OWNER' && target.has_pin && this.verifyPin(target.user_id, secret)) {
+      // Valid Owner PIN switch
+    } else if (
+      row.password_hash &&
+      row.password_salt &&
+      secret &&
+      SecureVaultService.verifySecret(secret, row.password_hash, row.password_salt)
+    ) {
+      // Valid Password switch
+    } else if (target.has_pin && secret && this.verifyPin(target.user_id, secret)) {
+      // Valid User PIN switch
+    } else {
+      return {
+        success: false,
+        error: `Enter valid ${target.role === 'OWNER' ? 'Password or PIN' : 'Password'} to switch to ${target.username}.`,
+      };
+    }
+
+    conn
+      .prepare('UPDATE urp_users SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+      .run(row.user_id);
+
+    const switchedUser = this.getUser(row.user_id)!;
+    if (SecureVaultService.getValidRememberedSession()) {
+      SecureVaultService.createRememberedSession(switchedUser);
+    }
+    ActivityLoggerService.setCurrentActor({
+      userId: switchedUser.user_id,
+      userName: switchedUser.username,
+      userRole: switchedUser.role,
+    });
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: `Switched active user session to "${switchedUser.username}" [${switchedUser.role}]`,
+        entityType: 'user',
+        entityId: switchedUser.user_id,
+      },
+      conn
+    );
+    return { success: true, user: switchedUser };
   }
 
   public async loginWithPassword(input: {
@@ -282,8 +678,8 @@ export class UserRepository {
   }> {
     const conn = this.getConn();
     const ident = input.identifier.trim().toLowerCase();
-    if (!ident || !input.password) {
-      return { success: false, error: 'Username/Email and password are required.' };
+    if (!ident) {
+      return { success: false, error: 'Username or Email is required.' };
     }
 
     const row = conn
@@ -294,8 +690,18 @@ export class UserRepository {
       )
       .get(ident, ident) as any;
 
-    if (!row || !row.password_hash || !row.password_salt) {
+    if (!row) {
       return { success: false, error: 'Invalid credentials. Check your email/username and password.' };
+    }
+
+    const mapped = this.mapUserRow(row);
+    // Allow passwordless Counter Biller login even via standard login form
+    if (mapped.role === 'COUNTER_BILLER' && !mapped.require_password && !input.password) {
+      return this.loginWithQuickUser({ userId: row.user_id, rememberDevice: input.rememberDevice });
+    }
+
+    if (!input.password) {
+      return { success: false, error: 'Password is required.' };
     }
 
     // Check rate-limit lockout
@@ -310,8 +716,13 @@ export class UserRepository {
       }
     }
 
-    const validPwd = SecureVaultService.verifySecret(input.password, row.password_hash, row.password_salt);
-    if (!validPwd) {
+    const validPwd =
+      Boolean(row.password_hash && row.password_salt) &&
+      SecureVaultService.verifySecret(input.password, row.password_hash, row.password_salt);
+    const validOwnerPin =
+      mapped.role === 'OWNER' && Boolean(row.pin_hash) && this.verifyPin(row.user_id, input.password);
+
+    if (!validPwd && !validOwnerPin) {
       const nextAttempts = Number(row.failed_attempts || 0) + 1;
       const shouldLock = nextAttempts >= 5;
       const lockedUntil = shouldLock ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
@@ -390,6 +801,21 @@ export class UserRepository {
     } else {
       SecureVaultService.clearRememberedSession();
     }
+    ActivityLoggerService.setCurrentActor({
+      userId: user.user_id,
+      userName: user.username,
+      userRole: user.role,
+    });
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: `Signed in as "${user.username}" [${user.role}]`,
+        entityType: 'user',
+        entityId: user.user_id,
+      },
+      conn
+    );
     return { success: true, requires2FA: false, user };
   }
 
@@ -437,6 +863,21 @@ export class UserRepository {
     } else {
       SecureVaultService.clearRememberedSession();
     }
+    ActivityLoggerService.setCurrentActor({
+      userId: user.user_id,
+      userName: user.username,
+      userRole: user.role,
+    });
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: `Completed 2FA (${challenge.method}) sign-in for "${user.username}" [${user.role}]`,
+        entityType: 'user',
+        entityId: user.user_id,
+      },
+      conn
+    );
     return { success: true, user };
   }
 
@@ -666,6 +1107,15 @@ export class UserRepository {
   }
 
   public logoutSession(): void {
+    const actor = ActivityLoggerService.getCurrentActor();
+    ActivityLoggerService.log({
+      actionType: 'AUTH',
+      moduleName: 'Sync & Accounts',
+      description: `Signed out "${actor.userName}" [${actor.userRole}]`,
+      entityType: 'user',
+      entityId: actor.userId,
+    });
     SecureVaultService.clearRememberedSession();
+    ActivityLoggerService.setCurrentActor(null);
   }
 }

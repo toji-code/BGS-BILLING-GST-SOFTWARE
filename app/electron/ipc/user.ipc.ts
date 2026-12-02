@@ -1,13 +1,15 @@
 import { ipcMain } from 'electron';
 import { UserRepository } from '../db/repositories/user.repo';
 import { CreateUserInput } from '../../src/types/user';
+import { ActivityLoggerService } from '../services/activity-logger.service';
+import { canRoleCreateStaff } from '../../src/utils/role-permissions';
 
 export function registerUserIPC(): void {
   const repo = new UserRepository();
 
-  ipcMain.handle('user:list', async () => {
+  ipcMain.handle('user:list', async (_, includeInactive = false) => {
     try {
-      const users = repo.listUsers();
+      const users = repo.listUsers(Boolean(includeInactive));
       return { success: true, users };
     } catch (err: any) {
       return { success: false, users: [], error: err.message };
@@ -34,7 +36,11 @@ export function registerUserIPC(): void {
 
   ipcMain.handle('user:create', async (_, input: CreateUserInput) => {
     try {
-      const user = repo.createUser(input);
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleCreateStaff(actor.userRole)) {
+        return { success: false, error: 'Permission denied: Only Owner or Manager can create staff users.' };
+      }
+      const user = repo.createUser({ ...input, created_by_user_id: actor.userId });
       return { success: true, user };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -43,8 +49,38 @@ export function registerUserIPC(): void {
 
   ipcMain.handle('user:update', async (_, userId: number, input: Partial<CreateUserInput>) => {
     try {
-      const user = repo.updateUser(userId, input);
+      const actor = ActivityLoggerService.getCurrentActor();
+      const user = repo.updateUser(userId, input, actor.userRole);
       return { success: true, user };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('user:delete', async (_, userId: number) => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      const deleted = repo.deleteUser(userId, actor.userRole);
+      return { success: deleted };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(
+    'auth:loginQuickUser',
+    async (_, input: { userId: number; passwordOrPin?: string; rememberDevice?: boolean }) => {
+      try {
+        return await repo.loginWithQuickUser(input);
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('auth:switchUser', async (_, input: { userId: number; secretOrPin?: string }) => {
+    try {
+      return repo.switchActiveUser(input.userId, input.secretOrPin);
     } catch (err: any) {
       return { success: false, error: err.message };
     }

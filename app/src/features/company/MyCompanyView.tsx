@@ -81,7 +81,7 @@ export const MyCompanyView: React.FC = () => {
   const [newUsername, setNewUsername] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<UserRole>('BILLER');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('COUNTER_BILLER');
   const [newUserPin, setNewUserPin] = useState('');
 
   // Live 2FA & Email OTP State
@@ -951,7 +951,7 @@ export const MyCompanyView: React.FC = () => {
                     </div>
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-bold ${u.role === 'OWNER' || u.role === 'ADMIN'
+                      className={`text-[10px] font-bold ${u.role === 'OWNER'
                         ? 'bg-blue-500/10 text-blue-600 border-blue-400/30'
                         : u.role === 'MANAGER'
                           ? 'bg-indigo-500/10 text-indigo-600 border-indigo-400/30'
@@ -1098,11 +1098,9 @@ export const MyCompanyView: React.FC = () => {
                   onChange={(e) => setNewUserRole(e.target.value as UserRole)}
                   className="w-full bg-secondary/40 border border-border rounded p-2 text-foreground"
                 >
-                  <option value="BILLER">Counter Biller (Sales &amp; POS)</option>
+                  <option value="COUNTER_BILLER">Counter Biller (Sales &amp; POS)</option>
                   <option value="ACCOUNTANT">Accountant (Reports &amp; Ledger)</option>
                   <option value="MANAGER">Manager (Operations &amp; Billing)</option>
-                  <option value="ADMIN">Admin (Full Access)</option>
-                  <option value="OWNER">Owner (Full Root Access)</option>
                 </select>
               </div>
               <div>

@@ -44,7 +44,8 @@ export interface SmtpConfig {
 export interface DriveBackupSettings {
   autoBackupEnabled: boolean;
   backupOnClose: boolean;
-  backupFrequency: 'DAILY' | 'HOURLY' | 'ON_SAVE';
+  backupFrequency: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+  retentionLimit?: number;
   driveFolderId?: string;
   lastSyncedAt?: string;
 }
@@ -389,6 +390,7 @@ export class SecureVaultService {
       autoBackupEnabled: vault.driveBackupSettings?.autoBackupEnabled ?? true,
       backupOnClose: vault.driveBackupSettings?.backupOnClose ?? false,
       backupFrequency: vault.driveBackupSettings?.backupFrequency ?? 'DAILY',
+      retentionLimit: vault.driveBackupSettings?.retentionLimit ?? 10,
       driveFolderId: vault.driveBackupSettings?.driveFolderId,
       lastSyncedAt: vault.driveBackupSettings?.lastSyncedAt,
     };

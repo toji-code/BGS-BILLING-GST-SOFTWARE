@@ -33,6 +33,7 @@ export type AppRoute =
   | 'reports'
   | 'marketing'
   | 'sync-backup'
+  | 'activity-logs'
   | 'data-portability'
   | 'utilities'
   | 'utilities-import-items'

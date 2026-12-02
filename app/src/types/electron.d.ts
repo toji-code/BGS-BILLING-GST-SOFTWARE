@@ -116,7 +116,7 @@ import {
   RestoreBackupOptions,
   RestoreBackupResult,
 } from './migration';
-import { User, CreateUserInput } from './user';
+import { ActivityActionType, ActivityLogFilter, ActivityLogRecord, CreateUserInput, User } from './user';
 import { SearchResultItem } from './search';
 
 export interface ElectronAPI {
@@ -313,7 +313,8 @@ export interface ElectronAPI {
   updateEInvoice: (payload: { txnId: number; details: any }) => Promise<{ success: boolean; error?: string }>;
 
   // Data Portability, Migration & Backup APIs
-  openFileDialog: (filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak') => Promise<{ canceled: boolean; filePaths: string[] }>;
+  openFileDialog: (filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak' | 'backup_any') => Promise<{ canceled: boolean; filePaths: string[] }>;
+  openDirDialog: () => Promise<{ canceled: boolean; filePaths: string[] }>;
   saveFileDialog: (defaultName: string, ext: string) => Promise<{ canceled: boolean; filePath?: string }>;
   inspectVyp: (filePath: string) => Promise<VypPreviewSummary>;
   importVyp: (options: VypImportOptions) => Promise<VypImportResult>;
@@ -324,10 +325,20 @@ export interface ElectronAPI {
   downloadExcelTemplate: (entityType: 'items' | 'parties', savePath: string) => Promise<{ success: boolean; filePath?: string; error?: string }>;
   previewExcel: (filePath: string, entityType: 'items' | 'parties') => Promise<{ success: boolean; preview?: ExcelPreviewResult; error?: string }>;
   commitExcel: (validRows: ExcelRowValidation[], entityType: 'items' | 'parties') => Promise<ExcelImportResult>;
-  createEncryptedBackup: (options: CreateBackupOptions) => Promise<{ success: boolean; backup?: BackupVersionMeta; error?: string }>;
+  createEncryptedBackup: (options: CreateBackupOptions & { format?: 'bgsbak' | 'sqlite' }) => Promise<{ success: boolean; backup?: BackupVersionMeta; error?: string }>;
   restoreEncryptedBackup: (options: RestoreBackupOptions) => Promise<RestoreBackupResult>;
-  listBackupVersions: (companyId?: string) => Promise<{ success: boolean; backups: BackupVersionMeta[]; error?: string }>;
+  listBackupVersions: (companyId?: string) => Promise<{ success: boolean; backups: BackupVersionMeta[]; backupsDir?: string; error?: string }>;
   exportBackupPackage: (backupId: string, destPath: string) => Promise<{ success: boolean; destPath?: string; error?: string }>;
+  verifyBackupIntegrity: (backupIdOrPath: string, passphrase?: string) => Promise<{
+    valid: boolean;
+    checksumSha256: string;
+    expectedSha256?: string;
+    encrypted: boolean;
+    fileName: string;
+    sizeBytes: number;
+    error?: string;
+  }>;
+  openBackupFolder: (filePath?: string) => Promise<{ success: boolean; error?: string }>;
 
   // Utilities, Diagnostics & Year-End APIs
   getRecycleBin: () => Promise<{ success: boolean; data?: { transactions: any[]; items: any[]; parties: any[] }; error?: string }>;
@@ -350,11 +361,12 @@ export interface ElectronAPI {
   generateCaAuditPackage: () => Promise<{ success: boolean; packageDir?: string; filesCreated?: string[]; canceled?: boolean; error?: string }>;
 
   // User & RBAC APIs
-  listUsers: () => Promise<{ success: boolean; users?: User[]; error?: string }>;
+  listUsers: (includeInactive?: boolean) => Promise<{ success: boolean; users?: User[]; error?: string }>;
   verifyUserPin: (userId: number, pin: string) => Promise<{ success: boolean; isValid: boolean; error?: string }>;
   setUserPin: (userId: number, pin: string | null) => Promise<{ success: boolean; error?: string }>;
   createUser: (input: CreateUserInput) => Promise<{ success: boolean; user?: User; error?: string }>;
   updateUser: (userId: number, input: Partial<CreateUserInput>) => Promise<{ success: boolean; user?: User; error?: string }>;
+  deleteUser: (userId: number) => Promise<{ success: boolean; error?: string }>;
 
   // Live App Auth & 2FA APIs
   getAuthStatus: () => Promise<{
@@ -382,6 +394,24 @@ export interface ElectronAPI {
     twoFactorMethod?: 'TOTP' | 'EMAIL';
     challengeToken?: string;
     maskedEmail?: string;
+    user?: User;
+    error?: string;
+  }>;
+  loginWithQuickUser: (input: {
+    userId: number;
+    passwordOrPin?: string;
+    rememberDevice?: boolean;
+  }) => Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    challengeToken?: string;
+    maskedEmail?: string;
+    user?: User;
+    error?: string;
+  }>;
+  switchActiveUser: (input: { userId: number; secretOrPin?: string }) => Promise<{
+    success: boolean;
     user?: User;
     error?: string;
   }>;
@@ -503,12 +533,37 @@ export interface ElectronAPI {
   updateGoogleBackupSettings: (partial: {
     autoBackupEnabled?: boolean;
     backupOnClose?: boolean;
-    backupFrequency?: 'DAILY' | 'HOURLY' | 'ON_SAVE';
+    backupFrequency?: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+    retentionLimit?: number;
   }) => Promise<{ success: boolean; settings?: any; error?: string }>;
   logoutGoogle: () => Promise<{ success: boolean; error?: string }>;
   createGoogleCloudBackup: (passphrase?: string) => Promise<{ success: boolean; backup?: any; error?: string }>;
   listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
   restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  deleteGoogleCloudBackup: (fileId: string) => Promise<{ success: boolean; error?: string }>;
+
+  // Phase 24: Forensic Activity Audit Logs APIs
+  recordActivityLog: (input: {
+    actionType: ActivityActionType;
+    moduleName: string;
+    description: string;
+    entityType?: string | null;
+    entityId?: string | number | null;
+    metadata?: Record<string, any> | null;
+  }) => Promise<{ success: boolean; logId?: number | null; error?: string }>;
+  listActivityLogs: (filter?: ActivityLogFilter) => Promise<{
+    success: boolean;
+    logs: ActivityLogRecord[];
+    total: number;
+    summary: {
+      totalToday: number;
+      createdOrUpdated: number;
+      deletionsAndCancellations: number;
+      activeUsersCount: number;
+      uniqueUsers: Array<{ user_id: number | null; user_name: string; user_role: string }>;
+    };
+    error?: string;
+  }>;
 
   // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
   initWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;

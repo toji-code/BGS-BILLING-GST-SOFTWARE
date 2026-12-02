@@ -1,5 +1,6 @@
-import { ipcMain, dialog } from 'electron';
+import { ipcMain, dialog, shell } from 'electron';
 import fs from 'fs';
+import path from 'path';
 import { CompanyManager } from '../main/company-manager';
 import { VypReader } from '../db/migration-vyp/vyp-reader';
 import { VypImporter } from '../db/migration-vyp/vyp-importer';
@@ -16,7 +17,7 @@ import {
 
 export function registerMigrationIPC(companyManager: CompanyManager): void {
   // 1. File Dialog Handlers
-  ipcMain.handle('migration:openFileDialog', async (_, filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak') => {
+  ipcMain.handle('migration:openFileDialog', async (_, filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak' | 'backup_any') => {
     let filters: { name: string; extensions: string[] }[] = [];
     if (filterType === 'vyp') {
       filters = [{ name: 'Vyapar Backup Database', extensions: ['vyp', 'sqlite', 'db'] }];
@@ -26,11 +27,20 @@ export function registerMigrationIPC(companyManager: CompanyManager): void {
       filters = [{ name: 'Excel Workbook', extensions: ['xlsx', 'xls'] }];
     } else if (filterType === 'bgsbak') {
       filters = [{ name: 'Encrypted Backup Package', extensions: ['bgsbak'] }];
+    } else if (filterType === 'backup_any') {
+      filters = [{ name: 'Backup / Vyapar / SQLite Files', extensions: ['bgsbak', 'sqlite', 'db', 'vyp'] }];
     }
 
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
       filters,
+    });
+    return result;
+  });
+
+  ipcMain.handle('migration:openDirDialog', async () => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
     });
     return result;
   });
@@ -115,7 +125,7 @@ export function registerMigrationIPC(companyManager: CompanyManager): void {
   );
 
   // 5. Encrypted Backup Vault Handlers
-  ipcMain.handle('migration:createBackup', async (_, options: CreateBackupOptions) => {
+  ipcMain.handle('migration:createBackup', async (_, options: CreateBackupOptions & { format?: 'bgsbak' | 'sqlite' }) => {
     try {
       const backup = await BackupVaultService.createEncryptedBackup(options, companyManager);
       return { success: true, backup };
@@ -125,15 +135,71 @@ export function registerMigrationIPC(companyManager: CompanyManager): void {
   });
 
   ipcMain.handle('migration:restoreBackup', async (_, options: RestoreBackupOptions) => {
-    return await BackupVaultService.restoreEncryptedBackup(options, companyManager);
+    const filePath = (options.backupFilePath || '').toLowerCase();
+    if (filePath.endsWith('.vyp')) {
+      const targetName =
+        options.targetCompanyName || `Imported_${path.basename(options.backupFilePath || 'Vyapar', '.vyp')}`;
+      const vypRes = await VypImporter.importVyp(
+        { vypFilePath: options.backupFilePath!, targetCompanyName: targetName, setAsActive: true },
+        companyManager
+      );
+      return {
+        success: vypRes.success,
+        companyId: vypRes.companyId,
+        companyName: vypRes.companyName,
+        checksumSha256: 'vyp-imported',
+        restoredAt: new Date().toISOString(),
+        error: vypRes.error,
+      };
+    }
+    if (filePath.endsWith('.sqlite') || filePath.endsWith('.db')) {
+      return await BackupVaultService.restoreSqliteSnapshot(options.backupFilePath!, companyManager);
+    }
+    const res = await BackupVaultService.restoreEncryptedBackup(options, companyManager);
+    if (!res.success && res.error?.includes('passphrase') && options.passphrase !== 'bgs-cloud-vault') {
+      return await BackupVaultService.restoreEncryptedBackup(
+        { ...options, passphrase: 'bgs-cloud-vault' },
+        companyManager
+      );
+    }
+    return res;
   });
 
   ipcMain.handle('migration:listBackups', async (_, companyId?: string) => {
     try {
       const backups = BackupVaultService.listBackupVersions(companyManager, companyId);
-      return { success: true, backups };
+      return { success: true, backups, backupsDir: companyManager.getBackupsDir() };
     } catch (err: any) {
-      return { success: false, backups: [], error: err.message };
+      return { success: false, backups: [], backupsDir: companyManager.getBackupsDir(), error: err.message };
+    }
+  });
+
+  ipcMain.handle('migration:verifyBackup', async (_, backupIdOrPath: string, passphrase?: string) => {
+    try {
+      return BackupVaultService.verifyBackupIntegrity(backupIdOrPath, companyManager, passphrase);
+    } catch (err: any) {
+      return {
+        valid: false,
+        checksumSha256: '',
+        encrypted: false,
+        fileName: 'Unknown',
+        sizeBytes: 0,
+        error: err.message,
+      };
+    }
+  });
+
+  ipcMain.handle('migration:openBackupFolder', async (_, filePath?: string) => {
+    try {
+      if (filePath && fs.existsSync(filePath)) {
+        shell.showItemInFolder(filePath);
+        return { success: true };
+      }
+      const dir = companyManager.getBackupsDir();
+      await shell.openPath(dir);
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message };
     }
   });
 

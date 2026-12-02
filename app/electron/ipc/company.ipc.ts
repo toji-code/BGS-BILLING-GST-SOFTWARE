@@ -2,6 +2,8 @@ import { ipcMain } from 'electron';
 import { CompanyManager } from '../main/company-manager';
 import { CloseFiscalYearInput, CompanyProfile } from '../../src/types/company';
 import { CompanyRepository } from '../db/repositories/company.repo';
+import { ActivityLoggerService } from '../services/activity-logger.service';
+import { canRoleManageCompanies } from '../../src/utils/role-permissions';
 
 export function registerCompanyIPC(companyManager: CompanyManager): void {
   ipcMain.handle('company:list', async () => {
@@ -36,7 +38,18 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:create', async (_, profile: CompanyProfile) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can create a new company.' };
+      }
       const company = await companyManager.createCompany(profile);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Settings',
+        description: `Created new company "${company.name}"`,
+        entityType: 'company',
+        entityId: company.id,
+      });
       return { success: true, company };
     } catch (err: any) {
       console.error('[IPC] company:create error:', err);
@@ -46,7 +59,18 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:switch', async (_, companyId: string) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can switch active companies.' };
+      }
       const company = await companyManager.switchCompany(companyId);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Settings',
+        description: `Switched active company to "${company.name}"`,
+        entityType: 'company',
+        entityId: company.id,
+      });
       return { success: true, company };
     } catch (err: any) {
       console.error('[IPC] company:switch error:', err);
@@ -66,7 +90,18 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:closeFiscalYear', async (_, input: CloseFiscalYearInput) => {
     try {
-      return await companyManager.closeFiscalYearAndRollover(input);
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can close or roll over a fiscal year.' };
+      }
+      const res = await companyManager.closeFiscalYearAndRollover(input);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Utilities',
+        description: `Closed Fiscal Year & rolled over balances (${input.closingDate})`,
+        entityType: 'fiscal_year',
+      });
+      return res;
     } catch (err: any) {
       console.error('[IPC] company:closeFiscalYear error:', err);
       return { success: false, error: err.message || String(err) };
@@ -75,6 +110,10 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:renameFiscalYear', async (_, companyId: string, newLabel: string) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can manage fiscal years.' };
+      }
       const company = companyManager.renameFiscalYear(companyId, newLabel);
       return { success: true, company };
     } catch (err: any) {
@@ -85,6 +124,10 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:setFiscalYearArchived', async (_, companyId: string, archived: boolean) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can manage fiscal years.' };
+      }
       const company = companyManager.setFiscalYearArchived(companyId, archived);
       return { success: true, company };
     } catch (err: any) {
@@ -95,6 +138,10 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('company:deleteFiscalYear', async (_, companyId: string) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageCompanies(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can delete fiscal year archives.' };
+      }
       const res = await companyManager.deleteFiscalYear(companyId);
       return { success: true, ...res };
     } catch (err: any) {

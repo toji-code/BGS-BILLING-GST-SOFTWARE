@@ -16,6 +16,7 @@ import {
   getPrimaryStoreId,
   recomputeItemGlobalStockFromWarehouses,
 } from './stock-sync';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 export class ItemRepository {
   private db?: SQLiteConnection;
@@ -342,7 +343,18 @@ export class ItemRepository {
         `).run(itemId, data.base_unit_id ?? 1, data.secondary_unit_id, data.conversion_rate);
       }
 
-      return this.getItemById(itemId)!;
+      const created = this.getItemById(itemId)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: 'Items',
+          description: `Created item "${created.item_name}" (Sale Rate: ₹${Number(created.item_sale_unit_price || 0).toFixed(2)})`,
+          entityType: 'item',
+          entityId: created.item_id,
+        },
+        conn
+      );
+      return created;
     });
   }
 
@@ -435,13 +447,37 @@ export class ItemRepository {
         conn.prepare('DELETE FROM kb_item_units_mapping WHERE item_id = ?').run(id);
       }
 
-      return this.getItemById(id)!;
+      const updated = this.getItemById(id)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Items',
+          description: `Updated item "${updated.item_name}" (Sale Rate: ₹${Number(updated.item_sale_unit_price || 0).toFixed(2)})`,
+          entityType: 'item',
+          entityId: id,
+        },
+        conn
+      );
+      return updated;
     });
   }
 
   public archiveItem(id: number): boolean {
     const conn = this.getConn();
+    const item = this.getItemById(id);
     const res = conn.prepare('UPDATE kb_items SET item_is_active = 0, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?').run(id);
+    if (res.changes > 0) {
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: 'Items',
+          description: `Deleted / Archived item "${item?.item_name || `#${id}`}"`,
+          entityType: 'item',
+          entityId: id,
+        },
+        conn
+      );
+    }
     return res.changes > 0;
   }
 
@@ -508,6 +544,17 @@ export class ItemRepository {
 
       const updatedItem = this.getItemById(data.item_id)!;
       const adjustmentRecord = conn.prepare('SELECT * FROM kb_item_adjustments WHERE adjustment_id = ?').get(adjRes.lastInsertRowid) as StockAdjustment;
+
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Items',
+          description: `Adjusted stock for "${updatedItem.item_name}" (${data.adjustment_type === 'add' ? '+' : '-'}${data.quantity})`,
+          entityType: 'item',
+          entityId: data.item_id,
+        },
+        conn
+      );
 
       return { item: updatedItem, adjustment: adjustmentRecord };
     });

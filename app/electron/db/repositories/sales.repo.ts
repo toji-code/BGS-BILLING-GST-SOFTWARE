@@ -22,6 +22,7 @@ import {
 } from '../../../src/types/transaction';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 export class SalesRepository {
   private db?: SQLiteConnection;
@@ -231,7 +232,18 @@ export class SalesRepository {
       // 5. Accounting & Inventory Side Effects
       this.applyAccountingAndInventoryEffects(input.txn_type, { ...input, store_id: headerStoreId }, calc, txnId, refNumber);
 
-      return this.getSalesTransactionById(txnId)!;
+      const created = this.getSalesTransactionById(txnId)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: 'Sale',
+          description: `Created Sale document ${created.txn_ref_number_char} (Customer: ${created.customer_name || 'Walk-in'}, Amount: ₹${Number(created.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'invoice',
+          entityId: created.txn_ref_number_char || txnId,
+        },
+        conn
+      );
+      return created;
     });
   }
 
@@ -554,7 +566,18 @@ export class SalesRepository {
         refNumber
       );
 
-      return this.getSalesTransactionById(txnId)!;
+      const updated = this.getSalesTransactionById(txnId)!;
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Sale',
+          description: `Updated Sale document ${updated.txn_ref_number_char} (Customer: ${updated.customer_name || 'Walk-in'}, Amount: ₹${Number(updated.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'invoice',
+          entityId: updated.txn_ref_number_char || txnId,
+        },
+        conn
+      );
+      return updated;
     });
   }
 
@@ -574,6 +597,16 @@ export class SalesRepository {
         .prepare('UPDATE kb_transactions SET txn_status = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?')
         .run(TXN_STATUS_CANCELLED, txnId);
 
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: 'Sale',
+          description: `Cancelled Sale document ${txn.txn_ref_number_char || `#${txnId}`} (Customer: ${txn.customer_name || 'Walk-in'}, Amount: ₹${Number(txn.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'invoice',
+          entityId: txn.txn_ref_number_char || txnId,
+        },
+        conn
+      );
       return true;
     });
   }

@@ -30,6 +30,7 @@ import {
   TXN_TYPE_SALE_INVOICE,
   TXN_TYPE_SALE_RETURN,
 } from '../../../src/types/transaction';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -51,14 +52,16 @@ export class LedgerRepository {
     action: 'CREATED' | 'EDITED' | 'DELETED' | 'CANCELLED' | 'RECONCILED',
     beforeState: any,
     afterState: any,
-    userName = 'Admin / Owner'
+    userName?: string
   ): void {
     const conn = this.getConn();
+    const actor = ActivityLoggerService.getCurrentActor(conn);
+    const resolvedName = userName || actor.userName;
     conn
       .prepare(`
         INSERT INTO accounting_audit_log (
           entity_type, entity_id, voucher_number, action, before_state_json, after_state_json, user_id, user_name
-        ) VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         entityType,
@@ -67,8 +70,26 @@ export class LedgerRepository {
         action,
         beforeState ? JSON.stringify(beforeState) : '',
         afterState ? JSON.stringify(afterState) : '',
-        userName
+        actor.userId ?? 1,
+        resolvedName
       );
+
+    const mappedAction =
+      action === 'CREATED'
+        ? 'CREATE'
+        : action === 'DELETED' || action === 'CANCELLED'
+          ? 'DELETE'
+          : 'UPDATE';
+    ActivityLoggerService.log(
+      {
+        actionType: mappedAction,
+        moduleName: 'Accounting',
+        description: `${action} ${entityType} ${voucherNumber || `#${entityId}`}`,
+        entityType: entityType.toLowerCase(),
+        entityId: voucherNumber || entityId,
+      },
+      conn
+    );
   }
 
   private applyLineBalanceDelta(

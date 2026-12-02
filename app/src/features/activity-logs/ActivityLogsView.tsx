@@ -1,0 +1,519 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+  RefreshCw,
+  ScrollText,
+  Search,
+  ShieldAlert,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { useAuthStore } from '../../store/auth.store';
+import { useUIStore } from '../../store/ui.store';
+import { ActivityActionType, ActivityLogRecord } from '../../types/user';
+import {
+  canRoleViewActivityLogs,
+  getDefaultRouteForRole,
+  normalizeRole,
+  ROLE_METADATA_MAP,
+} from '../../utils/role-permissions';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import { Button } from '../../components/ui/button';
+import { exportReportToExcel, exportToCsv } from '../../utils/export-utils';
+import { buildPrintableHtmlDocument } from '../../utils/print-calculations';
+import { toLocalYMD } from '../../utils/date';
+
+const ACTION_BADGE_MAP: Record<ActivityActionType, { label: string; cls: string }> = {
+  DELETE: { label: 'DELETE / CANCEL', cls: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' },
+  CREATE: { label: 'CREATE', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' },
+  UPDATE: { label: 'UPDATE / EDIT', cls: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30' },
+  FEATURE_CLICK: { label: 'FEATURE CLICK', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30' },
+  PAGE_VIEW: { label: 'PAGE OPEN', cls: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30' },
+  AUTH: { label: 'AUTH / SWITCH', cls: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30' },
+  BACKUP: { label: 'BACKUP / RESTORE', cls: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/30' },
+  EXPORT: { label: 'EXPORT / PRINT', cls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30' },
+};
+
+function formatAuditTimestamp(raw: string): string {
+  if (!raw) return '';
+  const dt = new Date(raw.replace(' ', 'T'));
+  if (Number.isNaN(dt.getTime())) return raw;
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  const ss = String(dt.getSeconds()).padStart(2, '0');
+  return `${dd}-${mm}-${yyyy} ${hh}:${min}:${ss}`;
+}
+
+export const ActivityLogsView: React.FC = () => {
+  const { currentUser, users } = useAuthStore();
+  const { setCurrentRoute } = useUIStore();
+  const isOwner = canRoleViewActivityLogs(currentUser?.role);
+
+  const [logs, setLogs] = useState<ActivityLogRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState({
+    totalToday: 0,
+    createdOrUpdated: 0,
+    deletionsAndCancellations: 0,
+    activeUsersCount: 0,
+    uniqueUsers: [] as Array<{ user_id: number | null; user_name: string; user_role: string }>,
+  });
+  const [loading, setLoading] = useState(false);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState<string>('ALL');
+  const [roleFilter, setRoleFilter] = useState<string>('ALL');
+  const [actionFilter, setActionFilter] = useState<string>('ALL');
+  const [datePreset, setDatePreset] = useState<'TODAY' | 'WEEK' | 'MONTH' | 'ALL'>('ALL');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+
+  // Strict Owner Guard
+  useEffect(() => {
+    if (currentUser && !isOwner) {
+      setCurrentRoute(getDefaultRouteForRole(currentUser.role));
+    }
+  }, [currentUser, isOwner, setCurrentRoute]);
+
+  const applyDatePreset = (preset: 'TODAY' | 'WEEK' | 'MONTH' | 'ALL') => {
+    setDatePreset(preset);
+    const now = new Date();
+    const today = toLocalYMD(now);
+    if (preset === 'ALL') {
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'TODAY') {
+      setStartDate(today);
+      setEndDate(today);
+    } else if (preset === 'WEEK') {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      setStartDate(toLocalYMD(start));
+      setEndDate(today);
+    } else if (preset === 'MONTH') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setStartDate(toLocalYMD(start));
+      setEndDate(today);
+    }
+  };
+
+  const loadLogs = useCallback(async () => {
+    if (!isOwner) return;
+    setLoading(true);
+    try {
+      const res = await window.api.listActivityLogs({
+        search: search.trim() || undefined,
+        userId: selectedUserId === 'ALL' ? undefined : Number(selectedUserId),
+        role: roleFilter,
+        actionType: actionFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        limit: 500,
+      });
+      if (res.success) {
+        setLogs(res.logs || []);
+        setTotal(res.total || 0);
+        if (res.summary) setSummary(res.summary);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [isOwner, search, selectedUserId, roleFilter, actionFilter, startDate, endDate]);
+
+  useEffect(() => {
+    if (isOwner) {
+      void loadLogs();
+    }
+  }, [isOwner, loadLogs]);
+
+  if (!isOwner) {
+    return (
+      <div className="max-w-lg mx-auto my-20 p-8 rounded-2xl border border-rose-500/30 bg-card text-center space-y-3">
+        <ShieldAlert className="w-10 h-10 text-rose-600 mx-auto" />
+        <h2 className="text-base font-bold text-foreground">Owner-Only Forensic Audit Trail</h2>
+        <p className="text-xs text-muted-foreground">
+          Activity Logs are strictly restricted to the Master Owner account. Redirecting to your authorized workspace...
+        </p>
+      </div>
+    );
+  }
+
+  const handleExportExcel = () => {
+    const rows = logs.map((l) => ({
+      Timestamp: formatAuditTimestamp(l.created_at),
+      User: l.user_name,
+      Role: l.user_role,
+      Action: l.action_type,
+      Module: l.module_name,
+      Reference: l.entity_id || '-',
+      Description: l.description,
+    }));
+    exportReportToExcel(`Activity_Audit_Logs_${toLocalYMD(new Date())}`, [
+      { name: 'Activity Logs', data: rows },
+    ]);
+  };
+
+  const handleExportCsv = () => {
+    exportToCsv(
+      `Activity_Audit_Logs_${toLocalYMD(new Date())}`,
+      ['Timestamp', 'User', 'Role', 'Action Type', 'Module', 'Reference', 'Description'],
+      logs.map((l) => [
+        formatAuditTimestamp(l.created_at),
+        l.user_name,
+        l.user_role,
+        l.action_type,
+        l.module_name,
+        l.entity_id || '-',
+        l.description,
+      ])
+    );
+  };
+
+  const handleExportPdfOrPrint = async (mode: 'pdf' | 'print') => {
+    const esc = (s: string) =>
+      String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const bodyHtml = `
+      <div style="font-family: Arial, sans-serif; color: #0f172a; padding: 12px;">
+        <h2 style="margin:0 0 4px 0;">Forensic Activity Audit Trail</h2>
+        <p style="margin:0 0 12px 0; font-size:11px; color:#475569;">
+          Generated by ${esc(currentUser?.username || 'Owner')} on ${new Date().toLocaleString()} • ${logs.length} Events
+        </p>
+        <table style="width:100%; border-collapse:collapse; font-size:10px;">
+          <thead>
+            <tr style="background:#f1f5f9; border-bottom:1px solid #cbd5e1;">
+              <th style="text-align:left; padding:6px;">Timestamp</th>
+              <th style="text-align:left; padding:6px;">User & Role</th>
+              <th style="text-align:left; padding:6px;">Action</th>
+              <th style="text-align:left; padding:6px;">Module</th>
+              <th style="text-align:left; padding:6px;">Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${logs
+              .slice(0, 400)
+              .map(
+                (l) => `
+              <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="padding:5px; white-space:nowrap;">${esc(formatAuditTimestamp(l.created_at))}</td>
+                <td style="padding:5px;"><strong>${esc(l.user_name)}</strong> (${esc(l.user_role)})</td>
+                <td style="padding:5px;">${esc(l.action_type)}</td>
+                <td style="padding:5px;">${esc(l.module_name)}</td>
+                <td style="padding:5px;">${esc(l.description)}</td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    const html = buildPrintableHtmlDocument({
+      bodyHtml,
+      title: 'Forensic Activity Logs',
+      paperSize: 'A4',
+      orientation: 'landscape',
+      marginTopMm: 8,
+      marginBottomMm: 8,
+      marginLeftMm: 8,
+      marginRightMm: 8,
+    });
+    if (mode === 'pdf') {
+      await window.api.exportPdf(html, {
+        defaultFileName: `Activity_Logs_${toLocalYMD(new Date())}`,
+        paperSize: 'A4',
+        orientation: 'landscape',
+      });
+    } else {
+      await window.api.printHtml(html, { silent: false, paperSize: 'A4', orientation: 'landscape' });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
+      {/* Header */}
+      <div className="border-b border-border pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2.5 flex-wrap">
+            <ScrollText className="w-6 h-6 text-rose-500" />
+            <span>Forensic Activity Logs</span>
+            <span className="text-[11px] px-2.5 py-0.5 rounded-full font-mono bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-bold">
+              OWNER ONLY
+            </span>
+          </h1>
+          <p className="text-xs text-muted-foreground mt-1">
+            Immutable audit trail recording every page open, feature click, bill create/edit, deletion, and backup across all staff accounts
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => loadLogs()} className="text-xs gap-1.5">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={handleExportExcel} className="text-xs gap-1.5">
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Excel</span>
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={handleExportCsv} className="text-xs gap-1.5">
+            <Download className="w-3.5 h-3.5 text-sky-600" />
+            <span>CSV</span>
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => handleExportPdfOrPrint('pdf')} className="text-xs gap-1.5">
+            <FileText className="w-3.5 h-3.5 text-rose-600" />
+            <span>PDF</span>
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => handleExportPdfOrPrint('print')} className="text-xs gap-1.5">
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* 4 Executive Audit KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Total Actions Today</span>
+            <Activity className="w-4 h-4 text-primary" />
+          </div>
+          <div className="text-2xl font-extrabold font-mono text-foreground">{summary.totalToday}</div>
+          <div className="text-[11px] text-muted-foreground">Showing {logs.length} of {total} matching records</div>
+        </div>
+
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Records Created / Edited</span>
+            <FileText className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
+            {summary.createdOrUpdated}
+          </div>
+          <div className="text-[11px] text-muted-foreground">Invoices, bills, payments, items &amp; vouchers</div>
+        </div>
+
+        <div className="bg-card border border-rose-500/35 bg-rose-500/5 rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-rose-600 dark:text-rose-400 font-bold">
+            <span>Deletions &amp; Cancellations</span>
+            <Trash2 className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400">
+            {summary.deletionsAndCancellations}
+          </div>
+          <div className="text-[11px] text-rose-600/80 dark:text-rose-300/80">Voided bills, cancelled entries &amp; purged items</div>
+        </div>
+
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Active Staff Accounts</span>
+            <Users className="w-4 h-4 text-indigo-500" />
+          </div>
+          <div className="text-2xl font-extrabold font-mono text-foreground">{summary.activeUsersCount || users.length}</div>
+          <div className="text-[11px] text-muted-foreground">Monitored across Owner, Manager, Accountant &amp; Biller</div>
+        </div>
+      </div>
+
+      {/* Rich Forensic Filter Bar */}
+      <div className="bg-card border border-border rounded-2xl p-4 shadow-xs space-y-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <div className="md:col-span-4 relative">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search user, action description, reference ID..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <select
+              value={selectedUserId}
+              onChange={(e) => setSelectedUserId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-background border border-border"
+            >
+              <option value="ALL">All Staff Users</option>
+              {users.map((u) => (
+                <option key={u.user_id} value={u.user_id}>
+                  {u.username} [{u.role}]
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-5 flex flex-wrap items-center gap-2 justify-end">
+            {(['TODAY', 'WEEK', 'MONTH', 'ALL'] as const).map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => applyDatePreset(preset)}
+                className={`px-2.5 py-1.5 rounded-lg font-semibold border transition-colors ${
+                  datePreset === preset
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {preset === 'TODAY'
+                  ? 'Today'
+                  : preset === 'WEEK'
+                    ? 'This Week'
+                    : preset === 'MONTH'
+                      ? 'This Month'
+                      : 'All Dates'}
+              </button>
+            ))}
+            <CalendarDatePicker
+              value={startDate}
+              onChange={(d) => {
+                setDatePreset('ALL');
+                setStartDate(d);
+              }}
+              placeholder="From"
+              variant="compact"
+              allowClear
+            />
+            <CalendarDatePicker
+              value={endDate}
+              onChange={(d) => {
+                setDatePreset('ALL');
+                setEndDate(d);
+              }}
+              placeholder="To"
+              variant="compact"
+              allowClear
+            />
+          </div>
+        </div>
+
+        {/* Role & Action Type Pills */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-muted-foreground mr-1">Role:</span>
+            {[
+              { id: 'ALL', label: 'All Roles' },
+              { id: 'OWNER', label: 'Owner' },
+              { id: 'MANAGER', label: 'Manager' },
+              { id: 'ACCOUNTANT', label: 'Accountant' },
+              { id: 'COUNTER_BILLER', label: 'Counter Biller' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setRoleFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  roleFilter === pill.id
+                    ? 'bg-foreground text-background border-foreground'
+                    : 'bg-secondary/40 text-muted-foreground border-border hover:text-foreground'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-muted-foreground mr-1">Action:</span>
+            {[
+              { id: 'ALL', label: 'All Actions' },
+              { id: 'DELETE', label: 'Deletions' },
+              { id: 'CREATES_UPDATES', label: 'Creates & Edits' },
+              { id: 'FEATURE_CLICK', label: 'Feature Clicks' },
+              { id: 'PAGE_VIEW', label: 'Page Opens' },
+              { id: 'AUTH_BACKUP', label: 'Logins & Backups' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setActionFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  actionFilter === pill.id
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-secondary/40 text-muted-foreground border-border hover:text-foreground'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Forensic Timeline Table (Full Page Flow) */}
+      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-secondary/60 text-[11px] uppercase text-muted-foreground border-b border-border">
+              <tr>
+                <th className="p-3 whitespace-nowrap">Timestamp</th>
+                <th className="p-3">User &amp; Role</th>
+                <th className="p-3">Action Type</th>
+                <th className="p-3">Module / Page</th>
+                <th className="p-3">Detailed Description</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {logs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-10 text-center text-muted-foreground">
+                    {loading ? 'Loading forensic logs...' : 'No activity logs match the active filters.'}
+                  </td>
+                </tr>
+              ) : (
+                logs.map((log) => {
+                  const actionMeta = ACTION_BADGE_MAP[log.action_type] || ACTION_BADGE_MAP.FEATURE_CLICK;
+                  const roleMeta = ROLE_METADATA_MAP[normalizeRole(log.user_role)];
+                  return (
+                    <tr
+                      key={log.log_id}
+                      className={`hover:bg-secondary/25 transition-colors ${
+                        log.action_type === 'DELETE' ? 'bg-rose-500/[0.03]' : ''
+                      }`}
+                    >
+                      <td className="p-3 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                        {formatAuditTimestamp(log.created_at)}
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-foreground">{log.user_name}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeColor}`}>
+                            {roleMeta.label}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${actionMeta.cls}`}>
+                          {actionMeta.label}
+                        </span>
+                      </td>
+                      <td className="p-3 whitespace-nowrap font-semibold text-foreground">
+                        {log.module_name}
+                      </td>
+                      <td className="p-3 text-foreground">
+                        <span>{log.description}</span>
+                        {log.entity_id && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-secondary font-mono text-[10px] text-muted-foreground">
+                            {log.entity_id}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,231 @@
+import { AppRoute } from '../types/route';
+import { CanonicalUserRole, UserRole } from '../types/user';
+
+export interface RoleMetadata {
+  role: CanonicalUserRole;
+  label: string;
+  badgeColor: string;
+  summary: string;
+  passwordPolicy: string;
+  allowedModules: string[];
+  lockedModules: string[];
+}
+
+export function normalizeRole(role?: string | null): CanonicalUserRole {
+  const upper = String(role || '').trim().toUpperCase();
+  if (upper === 'OWNER' || upper === 'ADMIN') return 'OWNER';
+  if (upper === 'MANAGER') return 'MANAGER';
+  if (upper === 'ACCOUNTANT') return 'ACCOUNTANT';
+  if (upper === 'COUNTER_BILLER' || upper === 'BILLER') return 'COUNTER_BILLER';
+  return 'COUNTER_BILLER';
+}
+
+export const COUNTER_BILLER_ALLOWED_ROUTES: ReadonlySet<string> = new Set([
+  'sales',
+  'sales-invoices',
+  'sale-invoice-new',
+  'sales-pos',
+  'pos',
+  'sales-payment-in',
+  'sales-estimates',
+  'sales-proforma',
+  'sales-orders',
+  'sales-challans',
+  'sales-returns',
+]);
+
+export const ACCOUNTANT_ALLOWED_ROUTES: ReadonlySet<AppRoute> = new Set([
+  'dashboard',
+  'accounting',
+  'reports',
+]);
+
+export const MANAGER_BLOCKED_ROUTES: ReadonlySet<AppRoute> = new Set([
+  'activity-logs',
+  'my-company',
+  'utilities-close-fy',
+  'utilities-setup-business',
+]);
+
+export function canRoleAccessRoute(roleInput: UserRole | string | undefined | null, route: AppRoute | string): boolean {
+  if (!roleInput) return false;
+  const role = normalizeRole(roleInput);
+
+  if (role === 'OWNER') return true;
+
+  if (role === 'MANAGER') {
+    return !MANAGER_BLOCKED_ROUTES.has(route as AppRoute);
+  }
+
+  if (role === 'ACCOUNTANT') {
+    return ACCOUNTANT_ALLOWED_ROUTES.has(route as AppRoute);
+  }
+
+  if (role === 'COUNTER_BILLER') {
+    return COUNTER_BILLER_ALLOWED_ROUTES.has(route);
+  }
+
+  return false;
+}
+
+export function getDefaultRouteForRole(roleInput?: UserRole | string | null): AppRoute {
+  const role = normalizeRole(roleInput);
+  if (role === 'COUNTER_BILLER') return 'sales-invoices';
+  if (role === 'ACCOUNTANT') return 'accounting';
+  return 'dashboard';
+}
+
+export function canRoleManageCompanies(roleInput?: UserRole | string | null): boolean {
+  return normalizeRole(roleInput) === 'OWNER';
+}
+
+export function canRoleManageOAuthKeys(roleInput?: UserRole | string | null): boolean {
+  return normalizeRole(roleInput) === 'OWNER';
+}
+
+export function canRoleViewActivityLogs(roleInput?: UserRole | string | null): boolean {
+  return normalizeRole(roleInput) === 'OWNER';
+}
+
+export function canRoleEditUser(
+  actorRoleInput?: UserRole | string | null,
+  targetRoleInput?: UserRole | string | null
+): boolean {
+  const actor = normalizeRole(actorRoleInput);
+  const target = normalizeRole(targetRoleInput);
+  if (actor === 'OWNER') return true;
+  if (actor === 'MANAGER') {
+    return target !== 'OWNER' && target !== 'MANAGER';
+  }
+  return false;
+}
+
+export function canRoleCreateStaff(actorRoleInput?: UserRole | string | null): boolean {
+  const actor = normalizeRole(actorRoleInput);
+  return actor === 'OWNER' || actor === 'MANAGER';
+}
+
+export const ROLE_METADATA_MAP: Record<CanonicalUserRole, RoleMetadata> = {
+  OWNER: {
+    role: 'OWNER',
+    label: 'Owner (Master)',
+    badgeColor: 'bg-red-600/15 text-red-600 dark:text-red-400 border-red-500/30',
+    summary: 'Single master business proprietor with 100% unrestricted system control.',
+    passwordPolicy: 'Password or Master PIN + Optional 2FA',
+    allowedModules: [
+      'All Sales, Purchases, Inventory & Banking',
+      'Company Switcher, Fiscal Year Closing & Setup',
+      'Google OAuth / Drive Backup & Staff Management',
+      'Owner-Only Forensic Activity Logs',
+    ],
+    lockedModules: [],
+  },
+  MANAGER: {
+    role: 'MANAGER',
+    label: 'Manager',
+    badgeColor: 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
+    summary: 'Full operational access across billing, stock, parties, banking & reports.',
+    passwordPolicy: 'Mandatory Password (Min 6 chars)',
+    allowedModules: [
+      'Home, Parties, Items, Inventory & BOM',
+      'All Sales, POS, Purchases & Cash/Bank pages',
+      'Accounting, Reports, Marketing & Utilities',
+      'Manage Accountants & Counter Billers',
+    ],
+    lockedModules: [
+      'Create / Switch Companies & FY Closing',
+      'Activity Logs (Owner Only)',
+      'Edit/Delete Owner or Google OAuth API Keys',
+    ],
+  },
+  ACCOUNTANT: {
+    role: 'ACCOUNTANT',
+    label: 'Accountant',
+    badgeColor: 'bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+    summary: 'Focused statutory accounting, GST audit, ledger & financial reporting access.',
+    passwordPolicy: 'Mandatory Password (Min 6 chars)',
+    allowedModules: [
+      'Accounting & General Ledger (All 8 Vouchers, P&L, BS)',
+      'Reports & GST Compliance Suite',
+      'Home Financial Summary',
+    ],
+    lockedModules: [
+      'POS / Sale & Purchase Entry Screens',
+      'Parties, Items, Warehouse, Banking & Marketing',
+      'Users, Settings, Backup & Activity Logs',
+    ],
+  },
+  COUNTER_BILLER: {
+    role: 'COUNTER_BILLER',
+    label: 'Counter Biller',
+    badgeColor: 'bg-amber-600/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
+    summary: 'High-speed billing desk operator restricted exclusively to Sale & POS flows.',
+    passwordPolicy: 'Passwordless 1-Click Login (Optional Password)',
+    allowedModules: [
+      'Sale Invoices & Create/Edit Sale Invoice',
+      'High-Speed POS Billing Terminal',
+      'Payment-In, Estimates, Proforma, Orders, Challans & Returns',
+    ],
+    lockedModules: [
+      'Standalone Parties, Items, Purchase & Cash/Bank',
+      'Accounting, Reports, Marketing & Utilities',
+      'Settings, Company Switcher, Backups & Activity Logs',
+    ],
+  },
+};
+
+export const ROUTE_TITLES: Record<string, { moduleName: string; pageTitle: string }> = {
+  dashboard: { moduleName: 'Home', pageTitle: 'Home Dashboard' },
+  'sales-analytics': { moduleName: 'Home', pageTitle: 'Sales & Profit Analytics' },
+  parties: { moduleName: 'Parties', pageTitle: 'Parties Directory' },
+  items: { moduleName: 'Items', pageTitle: 'Items & Pricing' },
+  sales: { moduleName: 'Sale', pageTitle: 'Sale Invoices' },
+  'sales-invoices': { moduleName: 'Sale', pageTitle: 'Sale Invoices' },
+  'sales-estimates': { moduleName: 'Sale', pageTitle: 'Estimate / Quotation' },
+  'sales-proforma': { moduleName: 'Sale', pageTitle: 'Proforma Invoices' },
+  'sales-payment-in': { moduleName: 'Sale', pageTitle: 'Payment-In Receipts' },
+  'sales-orders': { moduleName: 'Sale', pageTitle: 'Sale Orders' },
+  'sales-challans': { moduleName: 'Sale', pageTitle: 'Delivery Challans' },
+  'sales-returns': { moduleName: 'Sale', pageTitle: 'Sale Return / Credit Note' },
+  'sales-pos': { moduleName: 'Sale', pageTitle: 'POS Sales History' },
+  pos: { moduleName: 'Sale', pageTitle: 'POS Billing Terminal' },
+  purchases: { moduleName: 'Purchase', pageTitle: 'Purchase Bills' },
+  'purchase-bills': { moduleName: 'Purchase', pageTitle: 'Purchase Bills' },
+  'purchase-payment-out': { moduleName: 'Purchase', pageTitle: 'Payment-Out Vouchers' },
+  'purchase-expenses': { moduleName: 'Purchase', pageTitle: 'Business Expenses' },
+  'purchase-orders': { moduleName: 'Purchase', pageTitle: 'Purchase Orders' },
+  'purchase-returns': { moduleName: 'Purchase', pageTitle: 'Purchase Return / Debit Note' },
+  banking: { moduleName: 'Cash & Bank', pageTitle: 'Bank Accounts' },
+  'banking-banks': { moduleName: 'Cash & Bank', pageTitle: 'Bank Accounts' },
+  'banking-cash': { moduleName: 'Cash & Bank', pageTitle: 'Cash in Hand Ledger' },
+  'banking-cheques': { moduleName: 'Cash & Bank', pageTitle: 'Cheques & Settlements' },
+  'banking-loans': { moduleName: 'Cash & Bank', pageTitle: 'Loan Accounts & EMI' },
+  'banking-assets': { moduleName: 'Cash & Bank', pageTitle: 'Fixed Assets Register' },
+  'banking-upi': { moduleName: 'Cash & Bank', pageTitle: 'Business UPI IDs' },
+  warehouses: { moduleName: 'Inventory', pageTitle: 'Godowns & Stores' },
+  'batch-serial': { moduleName: 'Inventory', pageTitle: 'Batch & Serial Tracker' },
+  manufacturing: { moduleName: 'Inventory', pageTitle: 'Manufacturing & BOM' },
+  accounting: { moduleName: 'Accounting', pageTitle: 'Accounting & General Ledger' },
+  reports: { moduleName: 'Reports', pageTitle: 'Reports & GST Compliance' },
+  marketing: { moduleName: 'Marketing', pageTitle: 'Marketing & WhatsApp Studio' },
+  utilities: { moduleName: 'Utilities', pageTitle: 'Business Utilities' },
+  'utilities-import-items': { moduleName: 'Utilities', pageTitle: 'Import Items Wizard' },
+  'utilities-setup-business': { moduleName: 'Utilities', pageTitle: 'Set Up My Business' },
+  'utilities-ca-access': { moduleName: 'Utilities', pageTitle: 'Accountant / CA Access' },
+  'utilities-barcode': { moduleName: 'Utilities', pageTitle: 'Barcode Generator' },
+  'utilities-bulk-items': { moduleName: 'Utilities', pageTitle: 'Update Items in Bulk' },
+  'utilities-import-tally': { moduleName: 'Utilities', pageTitle: 'Import From Tally XML' },
+  'utilities-import-parties': { moduleName: 'Utilities', pageTitle: 'Import Parties' },
+  'utilities-salesmen': { moduleName: 'Utilities', pageTitle: 'Track Your Salesmen' },
+  'utilities-export-tally': { moduleName: 'Utilities', pageTitle: 'Export To Tally XML' },
+  'utilities-export-masters': { moduleName: 'Utilities', pageTitle: 'Export Items & Parties' },
+  'utilities-export-data': { moduleName: 'Utilities', pageTitle: 'Export Full Data' },
+  'utilities-verify-data': { moduleName: 'Utilities', pageTitle: 'Verify & Heal My Data' },
+  'utilities-recycle-bin': { moduleName: 'Utilities', pageTitle: 'Recycle Bin' },
+  'utilities-close-fy': { moduleName: 'Utilities', pageTitle: 'Close Financial Year' },
+  'sync-backup': { moduleName: 'Sync & Accounts', pageTitle: 'Sync, Backup & Manage Accounts' },
+  'activity-logs': { moduleName: 'Activity Logs', pageTitle: 'Forensic Activity Logs' },
+  'data-portability': { moduleName: 'Utilities', pageTitle: 'Data Portability' },
+  settings: { moduleName: 'Settings', pageTitle: 'Application Settings' },
+  'my-company': { moduleName: 'Settings', pageTitle: 'My Company & Profile' },
+};

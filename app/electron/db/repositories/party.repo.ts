@@ -1,5 +1,6 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from '../../../src/types/party';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 export class PartyRepository {
   private db?: SQLiteConnection;
@@ -88,7 +89,18 @@ export class PartyRepository {
     );
 
     const insertedId = res.lastInsertRowid;
-    return this.getPartyById(insertedId)!;
+    const created = this.getPartyById(insertedId)!;
+    ActivityLoggerService.log(
+      {
+        actionType: 'CREATE',
+        moduleName: 'Parties',
+        description: `Created party "${created.full_name}" (${created.name_type === 2 ? 'Supplier' : created.name_type === 3 ? 'Customer & Supplier' : 'Customer'})`,
+        entityType: 'party',
+        entityId: created.name_id,
+      },
+      conn
+    );
+    return created;
   }
 
   public updateParty(id: number, data: PartyInput): Party {
@@ -129,12 +141,36 @@ export class PartyRepository {
       id
     );
 
-    return this.getPartyById(id)!;
+    const updated = this.getPartyById(id)!;
+    ActivityLoggerService.log(
+      {
+        actionType: 'UPDATE',
+        moduleName: 'Parties',
+        description: `Updated party details for "${updated.full_name}"`,
+        entityType: 'party',
+        entityId: id,
+      },
+      conn
+    );
+    return updated;
   }
 
   public archiveParty(id: number): boolean {
     const conn = this.getConn();
+    const party = this.getPartyById(id);
     const res = conn.prepare('UPDATE kb_names SET name_is_active = 0, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?').run(id);
+    if (res.changes > 0) {
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: 'Parties',
+          description: `Deleted / Archived party "${party?.full_name || `#${id}`}"`,
+          entityType: 'party',
+          entityId: id,
+        },
+        conn
+      );
+    }
     return res.changes > 0;
   }
 

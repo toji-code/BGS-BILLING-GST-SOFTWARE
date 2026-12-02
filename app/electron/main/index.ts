@@ -22,6 +22,7 @@ import { registerPrintIPC } from '../ipc/print.ipc';
 import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 import { registerGoogleIPC } from '../ipc/google.ipc';
 import { registerWhatsAppIPC } from '../ipc/whatsapp.ipc';
+import { registerActivityLogsIPC } from '../ipc/logs.ipc';
 import { SecureVaultService } from '../services/secure-vault.service';
 import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
 
@@ -98,10 +99,11 @@ app.whenReady().then(async () => {
   registerUtilitiesIPC();
   registerGoogleIPC(companyManager);
   registerWhatsAppIPC();
+  registerActivityLogsIPC();
 
   await createWindow();
 
-  // Periodic automatic cloud backup check (runs hourly, uploads when DAILY/HOURLY threshold elapsed)
+  // Periodic automatic cloud backup check (runs hourly, uploads when configured interval elapsed)
   autoBackupTimer = setInterval(async () => {
     try {
       if (!companyManager) return;
@@ -110,7 +112,14 @@ app.whenReady().then(async () => {
       if (!tokens?.access_token || !settings.autoBackupEnabled) return;
 
       const lastMs = settings.lastSyncedAt ? new Date(settings.lastSyncedAt).getTime() : 0;
-      const intervalMs = settings.backupFrequency === 'HOURLY' ? 3600_000 : 24 * 3600_000;
+      const intervalMs =
+        settings.backupFrequency === 'HOURLY'
+          ? 3600_000
+          : settings.backupFrequency === 'EVERY_6_HOURS'
+            ? 6 * 3600_000
+            : settings.backupFrequency === 'WEEKLY'
+              ? 7 * 24 * 3600_000
+              : 24 * 3600_000;
       if (Date.now() - lastMs >= intervalMs) {
         console.log('[AutoBackup] Running scheduled Google Drive backup...');
         await GoogleDriveBackupService.uploadBackupToDrive(companyManager);

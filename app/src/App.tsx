@@ -26,19 +26,29 @@ import { AccountingView } from './features/accounting/AccountingView';
 import { ReportsView } from './features/reports/ReportsView';
 import { DataPortabilityView } from './features/data-portability/DataPortabilityView';
 import { SyncBackupView } from './features/sync-backup/SyncBackupView';
+import { ActivityLogsView } from './features/activity-logs/ActivityLogsView';
 import { UtilitiesView } from './features/utilities/UtilitiesView';
 import { MarketingView } from './features/marketing/MarketingView';
 import { MyCompanyView } from './features/company/MyCompanyView';
 import { useUIStore } from './store/ui.store';
 import { useAuthStore } from './store/auth.store';
+import { getDefaultRouteForRole } from './utils/role-permissions';
 
 export const App: React.FC = () => {
-  const { currentRoute } = useUIStore();
-  const { authInitialized, isAuthenticated, checkAuthStatus } = useAuthStore();
+  const { currentRoute, setCurrentRoute } = useUIStore();
+  const { authInitialized, isAuthenticated, currentUser, canAccessRoute, checkAuthStatus } = useAuthStore();
 
   useEffect(() => {
     checkAuthStatus();
   }, [checkAuthStatus]);
+
+  const routeAllowed = canAccessRoute(currentRoute);
+
+  useEffect(() => {
+    if (isAuthenticated && currentUser && !routeAllowed) {
+      setCurrentRoute(getDefaultRouteForRole(currentUser.role));
+    }
+  }, [isAuthenticated, currentUser, routeAllowed, setCurrentRoute]);
 
   if (!authInitialized) {
     return (
@@ -54,6 +64,16 @@ export const App: React.FC = () => {
   }
 
   const renderContent = () => {
+    if (!routeAllowed && currentUser) {
+      return (
+        <div className="max-w-md mx-auto my-20 p-6 rounded-2xl border border-amber-500/30 bg-card text-center space-y-2">
+          <h2 className="text-sm font-bold text-foreground">Access Restricted for {currentUser.role}</h2>
+          <p className="text-xs text-muted-foreground">
+            Redirecting to your permitted workspace...
+          </p>
+        </div>
+      );
+    }
     switch (currentRoute) {
       case 'dashboard':
         return <DashboardView />;
@@ -113,6 +133,8 @@ export const App: React.FC = () => {
         return <DataPortabilityView />;
       case 'sync-backup':
         return <SyncBackupView />;
+      case 'activity-logs':
+        return <ActivityLogsView />;
       case 'utilities':
       case 'utilities-import-items':
       case 'utilities-setup-business':

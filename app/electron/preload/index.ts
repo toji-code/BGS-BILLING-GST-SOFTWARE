@@ -207,8 +207,9 @@ contextBridge.exposeInMainWorld('api', {
   updateEInvoice: (payload: any) => ipcRenderer.invoke('gst:updateEInvoice', payload),
 
   // Data Portability, Migration & Backup APIs
-  openFileDialog: (filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak') =>
+  openFileDialog: (filterType: 'vyp' | 'xml' | 'xlsx' | 'bgsbak' | 'backup_any') =>
     ipcRenderer.invoke('migration:openFileDialog', filterType),
+  openDirDialog: () => ipcRenderer.invoke('migration:openDirDialog'),
   saveFileDialog: (defaultName: string, ext: string) =>
     ipcRenderer.invoke('migration:saveFileDialog', defaultName, ext),
   inspectVyp: (filePath: string) => ipcRenderer.invoke('migration:inspectVyp', filePath),
@@ -232,6 +233,10 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('migration:listBackups', companyId),
   exportBackupPackage: (backupId: string, destPath: string) =>
     ipcRenderer.invoke('migration:exportBackup', backupId, destPath),
+  verifyBackupIntegrity: (backupIdOrPath: string, passphrase?: string) =>
+    ipcRenderer.invoke('migration:verifyBackup', backupIdOrPath, passphrase),
+  openBackupFolder: (filePath?: string) =>
+    ipcRenderer.invoke('migration:openBackupFolder', filePath),
 
   // Utilities, Diagnostics & Year-End APIs
   getRecycleBin: () => ipcRenderer.invoke('utilities:getRecycleBin'),
@@ -263,16 +268,21 @@ contextBridge.exposeInMainWorld('api', {
   generateCaAuditPackage: () => ipcRenderer.invoke('utilities:generateCaAuditPackage'),
 
   // User & RBAC APIs
-  listUsers: () => ipcRenderer.invoke('user:list'),
+  listUsers: (includeInactive?: boolean) => ipcRenderer.invoke('user:list', includeInactive),
   verifyUserPin: (userId: number, pin: string) => ipcRenderer.invoke('user:verifyPin', userId, pin),
   setUserPin: (userId: number, pin: string | null) => ipcRenderer.invoke('user:setPin', userId, pin),
   createUser: (input: any) => ipcRenderer.invoke('user:create', input),
   updateUser: (userId: number, input: any) => ipcRenderer.invoke('user:update', userId, input),
+  deleteUser: (userId: number) => ipcRenderer.invoke('user:delete', userId),
 
   // Live App Auth & 2FA APIs
   getAuthStatus: () => ipcRenderer.invoke('auth:getStatus'),
   completeOnboarding: (input: any) => ipcRenderer.invoke('auth:completeOnboarding', input),
   loginWithPassword: (input: any) => ipcRenderer.invoke('auth:loginWithPassword', input),
+  loginWithQuickUser: (input: { userId: number; passwordOrPin?: string; rememberDevice?: boolean }) =>
+    ipcRenderer.invoke('auth:loginQuickUser', input),
+  switchActiveUser: (input: { userId: number; secretOrPin?: string }) =>
+    ipcRenderer.invoke('auth:switchUser', input),
   loginWithGoogle: (rememberDevice?: boolean) => ipcRenderer.invoke('auth:loginWithGoogle', rememberDevice),
   verify2FALogin: (input: { challengeToken: string; code: string }) => ipcRenderer.invoke('auth:verify2FA', input),
   resend2FAEmailOtp: (challengeToken: string) => ipcRenderer.invoke('auth:resend2FAEmailOtp', challengeToken),
@@ -313,6 +323,18 @@ contextBridge.exposeInMainWorld('api', {
   listGoogleCloudBackups: () => ipcRenderer.invoke('google:listBackups'),
   restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) =>
     ipcRenderer.invoke('google:restoreBackup', fileIdOrName, passphrase),
+  deleteGoogleCloudBackup: (fileId: string) => ipcRenderer.invoke('google:deleteBackup', fileId),
+
+  // Phase 24: Forensic Activity Audit Logs APIs
+  recordActivityLog: (input: {
+    actionType: string;
+    moduleName: string;
+    description: string;
+    entityType?: string | null;
+    entityId?: string | number | null;
+    metadata?: Record<string, any> | null;
+  }) => ipcRenderer.invoke('logs:record', input),
+  listActivityLogs: (filter?: any) => ipcRenderer.invoke('logs:list', filter),
 
   // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
   initWhatsAppSession: () => ipcRenderer.invoke('whatsapp:init-session'),

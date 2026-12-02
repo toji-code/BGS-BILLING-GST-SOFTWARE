@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { BankingRepository } from '../db/repositories/banking.repo';
 import { LoanRepository } from '../db/repositories/loan.repo';
+import { ActivityLoggerService } from '../services/activity-logger.service';
 import {
   CreateBankAccountInput,
   UpdateBankAccountInput,
@@ -28,6 +29,13 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:create-account', async (_event, input: CreateBankAccountInput) => {
     try {
       const account = bankingRepo.createBankAccount(input);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Cash & Bank',
+        description: `Created bank/UPI account "${account.account_name}"`,
+        entityType: 'bank_account',
+        entityId: account.account_id,
+      });
       return { success: true, account };
     } catch (err: any) {
       console.error('[IPC] banking:create-account error:', err);
@@ -38,6 +46,13 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:update-account', async (_event, id: number, input: UpdateBankAccountInput) => {
     try {
       const account = bankingRepo.updateBankAccount(id, input);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Cash & Bank',
+        description: `Updated bank/UPI account "${account.account_name}"`,
+        entityType: 'bank_account',
+        entityId: id,
+      });
       return { success: true, account };
     } catch (err: any) {
       console.error('[IPC] banking:update-account error:', err);
@@ -58,6 +73,12 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:adjust-cash', async (_event, input: AdjustCashInput) => {
     try {
       const adjustment = bankingRepo.adjustCash(input);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Cash & Bank',
+        description: `Adjusted Cash-in-Hand (${input.adj_type === 19 ? 'Add' : 'Reduce'} ₹${Number(input.amount || 0).toFixed(2)})`,
+        entityType: 'cash',
+      });
       return { success: true, adjustment };
     } catch (err: any) {
       console.error('[IPC] banking:adjust-cash error:', err);
@@ -68,6 +89,13 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:transfer', async (_event, input: BankTransferInput) => {
     try {
       const result = bankingRepo.transferBankToBank(input);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Cash & Bank',
+        description: `Recorded Contra transfer ${result.ref_number} (₹${Number(input.amount || 0).toFixed(2)})`,
+        entityType: 'contra',
+        entityId: result.ref_number,
+      });
       return { success: true, result };
     } catch (err: any) {
       console.error('[IPC] banking:transfer error:', err);
@@ -169,6 +197,15 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:delete-loan', async (_event, loanId: number) => {
     try {
       const ok = loanRepo.deleteLoan(loanId);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Deleted Loan account #${loanId}`,
+          entityType: 'loan',
+          entityId: loanId,
+        });
+      }
       return { success: ok };
     } catch (err: any) {
       console.error('[IPC] banking:delete-loan error:', err);
@@ -260,6 +297,15 @@ export function registerBankingIPC(): void {
   ipcMain.handle('banking:delete-fixed-asset', async (_event, assetId: number) => {
     try {
       const ok = loanRepo.deleteFixedAsset(assetId);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Deleted Fixed Asset #${assetId}`,
+          entityType: 'fixed_asset',
+          entityId: assetId,
+        });
+      }
       return { success: ok };
     } catch (err: any) {
       console.error('[IPC] banking:delete-fixed-asset error:', err);

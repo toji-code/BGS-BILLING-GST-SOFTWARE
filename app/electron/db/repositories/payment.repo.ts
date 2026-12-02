@@ -22,6 +22,7 @@ import {
   TXN_STATUS_CANCELLED,
 } from '../../../src/types/transaction';
 import { CHEQUE_STATUS_PENDING } from '../../../src/types/banking';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 
 export class PaymentRepository {
   private db?: SQLiteConnection;
@@ -272,6 +273,17 @@ export class PaymentRepository {
       // Fetch party info for return
       const party = conn.prepare('SELECT full_name, phone_number FROM kb_names WHERE name_id = ?').get(input.party_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
+
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: input.txn_type === TXN_TYPE_PAYMENT_IN ? 'Sale' : 'Purchase',
+          description: `Recorded ${input.txn_type === TXN_TYPE_PAYMENT_IN ? 'Payment-In' : 'Payment-Out'} ${refNumber} (Party: ${party?.full_name || 'Party'}, Amount: ₹${Number(input.total_amount || 0).toFixed(2)})`,
+          entityType: 'payment',
+          entityId: refNumber,
+        },
+        conn
+      );
 
       return {
         txn_id: paymentTxnId,
@@ -568,6 +580,16 @@ export class PaymentRepository {
 
       const updated = this.listPayments({ txn_type: input.txn_type, party_id: input.party_id }).find((x) => x.txn_id === txnId);
       if (!updated) throw new Error('Failed to reload updated payment voucher');
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: input.txn_type === TXN_TYPE_PAYMENT_IN ? 'Sale' : 'Purchase',
+          description: `Updated payment voucher ${updated.txn_ref_number_char} (Party: ${updated.party_name}, Amount: ₹${Number(updated.total_amount || 0).toFixed(2)})`,
+          entityType: 'payment',
+          entityId: updated.txn_ref_number_char || txnId,
+        },
+        conn
+      );
       return updated;
     });
   }
@@ -584,6 +606,16 @@ export class PaymentRepository {
       // 5. Mark payment transaction as cancelled
       conn.prepare('UPDATE kb_transactions SET txn_status = ?, txn_description = txn_description || " [CANCELLED]" WHERE txn_id = ?').run(TXN_STATUS_CANCELLED, txnId);
 
+      ActivityLoggerService.log(
+        {
+          actionType: 'DELETE',
+          moduleName: p.txn_type === TXN_TYPE_PAYMENT_IN ? 'Sale' : 'Purchase',
+          description: `Deleted payment/expense voucher ${p.txn_ref_number_char || `#${txnId}`} (Amount: ₹${Number(p.txn_total_amount || 0).toFixed(2)})`,
+          entityType: 'payment',
+          entityId: p.txn_ref_number_char || txnId,
+        },
+        conn
+      );
       return true;
     });
   }
@@ -684,6 +716,17 @@ export class PaymentRepository {
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
 
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: 'Purchase',
+          description: `Recorded Expense ${refNumber} (${cat?.category_name || 'General'}, Amount: ₹${Number(totalExpenseAmount || 0).toFixed(2)})`,
+          entityType: 'expense',
+          entityId: refNumber,
+        },
+        conn
+      );
+
       return {
         txn_id: txnId,
         txn_ref_number_char: refNumber,
@@ -777,6 +820,17 @@ export class PaymentRepository {
 
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
+
+      ActivityLoggerService.log(
+        {
+          actionType: 'CREATE',
+          moduleName: 'Purchase',
+          description: `Recorded Expense ${refNumber} (${cat?.category_name || 'General'}, Amount: ₹${Number(totalExpenseAmount || 0).toFixed(2)})`,
+          entityType: 'expense',
+          entityId: refNumber,
+        },
+        conn
+      );
 
       return {
         txn_id: txnId,

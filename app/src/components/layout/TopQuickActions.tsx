@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useUIStore } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
 import {
@@ -37,8 +38,15 @@ import {
 export const TopQuickActions: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const { currentRoute, setCurrentRoute } = useUIStore();
+  const { canAccessRoute } = useAuthStore();
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
+
+  const canSale = canAccessRoute('sales-invoices');
+  const canPurchase = canAccessRoute('purchase-bills');
+  const canExpense = canAccessRoute('purchase-expenses');
+  const canBank = canAccessRoute('banking-banks');
+  const canHome = canAccessRoute('dashboard');
 
   const handleAddSale = (docType: number = TXN_TYPE_SALE_INVOICE) => {
     openSaleEditor(docType);
@@ -55,7 +63,7 @@ export const TopQuickActions: React.FC = () => {
   return (
     <div className="h-11 border-b border-border bg-card/60 backdrop-blur-sm px-4 flex items-center justify-between gap-3 select-none">
       <div className="flex items-center gap-2">
-        {currentRoute !== 'dashboard' && (
+        {currentRoute !== 'dashboard' && canHome && (
           <>
             <Button
               size="sm"
@@ -71,31 +79,36 @@ export const TopQuickActions: React.FC = () => {
           </>
         )}
 
-        {/* + Add Sale (Alt+S) -> Red Button per Vyapar */}
-        <Button
-          size="sm"
-          className="bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
-          title="Add New Sale Invoice (Alt+S)"
-          onClick={() => handleAddSale(TXN_TYPE_SALE_INVOICE)}
-        >
-          <ShoppingCart className="w-3.5 h-3.5" />
-          <span>+ Add Sale</span>
-          <kbd className="ml-1 text-[10px] bg-red-800/80 px-1 py-0.5 rounded font-mono">Alt+S</kbd>
-        </Button>
+        {/* + Add Sale (Alt+S) */}
+        {canSale && (
+          <Button
+            size="sm"
+            className="bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
+            title="Add New Sale Invoice (Alt+S)"
+            onClick={() => handleAddSale(TXN_TYPE_SALE_INVOICE)}
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+            <span>+ Add Sale</span>
+            <kbd className="ml-1 text-[10px] bg-red-800/80 px-1 py-0.5 rounded font-mono">Alt+S</kbd>
+          </Button>
+        )}
 
-        {/* + Add Purchase (Alt+P) -> Blue Button per Vyapar */}
-        <Button
-          size="sm"
-          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
-          title="Add New Purchase Bill (Alt+P)"
-          onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_BILL)}
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          <span>+ Add Purchase</span>
-          <kbd className="ml-1 text-[10px] bg-blue-800/80 px-1 py-0.5 rounded font-mono">Alt+P</kbd>
-        </Button>
+        {/* + Add Purchase (Alt+P) */}
+        {canPurchase && (
+          <Button
+            size="sm"
+            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-sm h-8 text-xs gap-1.5"
+            title="Add New Purchase Bill (Alt+P)"
+            onClick={() => handleAddPurchase(TXN_TYPE_PURCHASE_BILL)}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>+ Add Purchase</span>
+            <kbd className="ml-1 text-[10px] bg-blue-800/80 px-1 py-0.5 rounded font-mono">Alt+P</kbd>
+          </Button>
+        )}
 
-        {/* + Add More (Alt+M) -> 3-Column Flyout (Screenshot 174052.png) */}
+        {/* + Add More (Alt+M) */}
+        {(canSale || canPurchase || canExpense || canBank) && (
         <div className="relative">
           <Button
             size="sm"
@@ -128,7 +141,7 @@ export const TopQuickActions: React.FC = () => {
                 <button
                   onClick={() => {
                     setIsMoreOpen(false);
-                    setCurrentRoute('banking');
+                    setCurrentRoute('sales-payment-in');
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left"
                 >
@@ -183,6 +196,7 @@ export const TopQuickActions: React.FC = () => {
               </div>
 
               {/* Column 2: Purchase */}
+              {canPurchase && (
               <div className="space-y-1 border-r border-slate-100 pr-3">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-blue-600 block px-2 pb-1">
                   Purchase Transactions
@@ -219,12 +233,15 @@ export const TopQuickActions: React.FC = () => {
                   <span>Purchase Order</span>
                 </button>
               </div>
+              )}
 
               {/* Column 3: Others */}
+              {(canExpense || canBank) && (
               <div className="space-y-1">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block px-2 pb-1">
                   Other Entries
                 </span>
+                {canExpense && (
                 <button
                   onClick={() => {
                     setIsMoreOpen(false);
@@ -235,6 +252,8 @@ export const TopQuickActions: React.FC = () => {
                   <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Business Expenses</span>
                 </button>
+                )}
+                {canBank && (
                 <button
                   onClick={() => {
                     setIsMoreOpen(false);
@@ -245,10 +264,13 @@ export const TopQuickActions: React.FC = () => {
                   <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-600" />
                   <span>Bank-to-Bank Transfer</span>
                 </button>
+                )}
               </div>
+              )}
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

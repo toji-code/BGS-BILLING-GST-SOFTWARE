@@ -250,6 +250,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 015_utilities_salesmen is already applied.');
     }
+
+    // 16. Check if 016_rbac_and_activity_logs is applied
+    const applied016 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('016_rbac_and_activity_logs');
+
+    if (!applied016) {
+      console.log('[Migration] Applying 016_rbac_and_activity_logs.sql...');
+      this.applyPhase24RbacAndActivityLogs();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('016_rbac_and_activity_logs');
+      console.log('[Migration] 016_rbac_and_activity_logs applied successfully.');
+    } else {
+      console.log('[Migration] 016_rbac_and_activity_logs is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -716,6 +732,34 @@ export class MigrationRunner {
 
     this.db.transaction(() => {
       this.ensureColumn('kb_transactions', 'salesman_id', 'INTEGER DEFAULT NULL');
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private applyPhase24RbacAndActivityLogs(): void {
+    const possiblePaths = [
+      path.join(__dirname, '016_rbac_and_activity_logs.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/016_rbac_and_activity_logs.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/016_rbac_and_activity_logs.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/016_rbac_and_activity_logs.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/016_rbac_and_activity_logs.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 016_rbac_and_activity_logs.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.ensureColumn('urp_users', 'require_password', 'INTEGER DEFAULT 1');
+      this.ensureColumn('urp_users', 'pin_salt', 'TEXT');
+      this.ensureColumn('urp_users', 'counter_terminal_name', "TEXT DEFAULT ''");
+      this.ensureColumn('urp_users', 'created_by_user_id', 'INTEGER');
       this.db.exec(sqlContent);
     });
   }

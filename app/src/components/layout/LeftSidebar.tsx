@@ -34,9 +34,11 @@ import {
   Cloud,
   Edit2,
   Search,
+  ScrollText,
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
+import { canRoleViewActivityLogs, normalizeRole } from '../../utils/role-permissions';
 import { useCompanyStore } from '../../store/company.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
@@ -67,7 +69,9 @@ export const LeftSidebar: React.FC = () => {
     setCompanyProfileModalOpen,
     setSearchOpen,
   } = useUIStore();
-  const { canAccessRoute } = useAuthStore();
+  const { canAccessRoute, currentUser } = useAuthStore();
+  const normalizedRole = normalizeRole(currentUser?.role);
+  const isOwner = canRoleViewActivityLogs(currentUser?.role);
   const { activeCompany, setCreateModalOpen } = useCompanyStore();
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
@@ -80,11 +84,19 @@ export const LeftSidebar: React.FC = () => {
     return pref === 'true' || pref === '1';
   };
 
-  const [saleExpanded, setSaleExpanded] = useState(getInitialSubmenuState);
+  const [saleExpanded, setSaleExpanded] = useState(
+    () => getInitialSubmenuState() || normalizedRole === 'COUNTER_BILLER'
+  );
   const [purchaseExpanded, setPurchaseExpanded] = useState(getInitialSubmenuState);
   const [bankingExpanded, setBankingExpanded] = useState(getInitialSubmenuState);
   const [inventoryExpanded, setInventoryExpanded] = useState(getInitialSubmenuState);
   const [utilitiesExpanded, setUtilitiesExpanded] = useState(getInitialSubmenuState);
+
+  React.useEffect(() => {
+    if (normalizedRole === 'COUNTER_BILLER') {
+      setSaleExpanded(true);
+    }
+  }, [normalizedRole]);
 
   React.useEffect(() => {
     const handlePrefChange = () => {
@@ -189,81 +201,88 @@ export const LeftSidebar: React.FC = () => {
         )}
 
         {/* 1. Home / Dashboard */}
-        <button
-          onClick={() => navigate('dashboard')}
-          className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left group',
-            currentRoute === 'dashboard'
-              ? 'bg-red-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-          )}
-          title={sidebarCollapsed ? 'Dashboard' : undefined}
-        >
-          <LayoutDashboard className="w-4 h-4 shrink-0" />
-          {!sidebarCollapsed && <span className="truncate">Home</span>}
-        </button>
-
-        {/* 2. Parties (Point 10: bold font, hover + opens Add Party modal immediately) */}
-        <div className="flex items-center group relative">
+        {canAccessRoute('dashboard') && (
           <button
-            onClick={() => navigate('parties')}
+            onClick={() => navigate('dashboard')}
             className={cn(
-              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
-              currentRoute === 'parties'
+              'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left group',
+              currentRoute === 'dashboard'
                 ? 'bg-red-600 text-white font-bold shadow-sm'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             )}
-            title={sidebarCollapsed ? 'Parties' : undefined}
+            title={sidebarCollapsed ? 'Dashboard' : undefined}
           >
-            <Users className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span className="truncate">Parties</span>}
+            <LayoutDashboard className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span className="truncate">Home</span>}
           </button>
-          {!sidebarCollapsed && (
+        )}
+
+        {/* 2. Parties */}
+        {canAccessRoute('parties') && (
+          <div className="flex items-center group relative">
             <button
-              onClick={(e) => {
-                e.stopPropagation();
-                openPartyModal();
-                navigate('parties');
-              }}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Add Party Now (+)"
+              onClick={() => navigate('parties')}
+              className={cn(
+                'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+                currentRoute === 'parties'
+                  ? 'bg-red-600 text-white font-bold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              )}
+              title={sidebarCollapsed ? 'Parties' : undefined}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Users className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Parties</span>}
             </button>
-          )}
-        </div>
+            {!sidebarCollapsed && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openPartyModal();
+                  navigate('parties');
+                }}
+                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                title="Add Party Now (+)"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 3. Items */}
-        <div className="flex items-center group relative">
-          <button
-            onClick={() => navigate('items')}
-            className={cn(
-              'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
-              currentRoute === 'items'
-                ? 'bg-red-600 text-white font-bold shadow-sm'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            )}
-            title={sidebarCollapsed ? 'Items & Stock' : undefined}
-          >
-            <Package className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span className="truncate">Items</span>}
-          </button>
-          {!sidebarCollapsed && (
+        {canAccessRoute('items') && (
+          <div className="flex items-center group relative">
             <button
-              onClick={(e) => {
-                e.stopPropagation();
-                openItemModal();
-              }}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-              title="Add New Item (+)"
+              onClick={() => navigate('items')}
+              className={cn(
+                'flex-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+                currentRoute === 'items'
+                  ? 'bg-red-600 text-white font-bold shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              )}
+              title={sidebarCollapsed ? 'Items & Stock' : undefined}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Package className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Items</span>}
             </button>
-          )}
-        </div>
+            {!sidebarCollapsed && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openItemModal();
+                }}
+                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded opacity-0 group-hover/item:opacity-100 group-hover:opacity-100 transition-opacity"
+                title="Add New Item (+)"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
-        {/* 4. Sale Group (Expandable - Point 18 & 19) */}
-        <div>
+        {/* 4. Sale Group */}
+        {canAccessRoute('sales-invoices') && (
+          <div>
           <button
             onClick={() => {
               navigate('sales-invoices');
@@ -444,8 +463,10 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* 5. Purchase Group (Expandable - Point 18 & 19) */}
+        {canAccessRoute('purchase-bills') && (
         <div>
           <button
             onClick={() => {
@@ -579,8 +600,10 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* 6. Cash & Bank */}
+        {canAccessRoute('banking-banks') && (
         <div>
           <button
             onClick={() => {
@@ -667,8 +690,10 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* 7. Inventory & Manufacturing */}
+        {canAccessRoute('warehouses') && (
         <div>
           <button
             onClick={() => {
@@ -728,8 +753,10 @@ export const LeftSidebar: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         {/* 8. Accounting & Ledger */}
+        {canAccessRoute('accounting') && (
         <button
           onClick={() => navigate('accounting')}
           className={cn(
@@ -743,8 +770,10 @@ export const LeftSidebar: React.FC = () => {
           <BookOpen className="w-4 h-4 shrink-0" />
           {!sidebarCollapsed && <span className="truncate">Accounting</span>}
         </button>
+        )}
 
         {/* 9. Reports */}
+        {canAccessRoute('reports') && (
         <button
           onClick={() => navigate('reports')}
           className={cn(
@@ -758,8 +787,10 @@ export const LeftSidebar: React.FC = () => {
           <FileBarChart2 className="w-4 h-4 shrink-0 text-emerald-400" />
           {!sidebarCollapsed && <span className="truncate">Reports</span>}
         </button>
+        )}
 
         {/* 10. Grow Your Business */}
+        {canAccessRoute('marketing') && (
         <button
           onClick={() => navigate('marketing')}
           className={cn(
@@ -773,8 +804,10 @@ export const LeftSidebar: React.FC = () => {
           <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
           {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
         </button>
+        )}
 
         {/* 11. Utilities & Data Operations (Expandable 14-Tool Submenu) */}
+        {canAccessRoute('utilities') && (
         <div>
           <button
             onClick={() => {
@@ -821,25 +854,29 @@ export const LeftSidebar: React.FC = () => {
                   { route: 'utilities-recycle-bin', label: 'Recycle Bin' },
                   { route: 'utilities-close-fy', label: 'Close Financial Year' },
                 ] as { route: AppRoute; label: string }[]
-              ).map((sub) => (
-                <button
-                  key={sub.route}
-                  onClick={() => navigate(sub.route)}
-                  className={cn(
-                    'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors truncate',
-                    currentRoute === sub.route
-                      ? 'text-emerald-400 font-bold bg-emerald-500/10'
-                      : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  {sub.label}
-                </button>
-              ))}
+              )
+                .filter((sub) => canAccessRoute(sub.route))
+                .map((sub) => (
+                  <button
+                    key={sub.route}
+                    onClick={() => navigate(sub.route)}
+                    className={cn(
+                      'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors truncate',
+                      currentRoute === sub.route
+                        ? 'text-emerald-400 font-bold bg-emerald-500/10'
+                        : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
             </div>
           )}
         </div>
+        )}
 
-        {/* 12. Sync & Google Cloud Backup */}
+        {/* 12. Sync, Backup & Manage Accounts */}
+        {canAccessRoute('sync-backup') && (
         <button
           onClick={() => navigate('sync-backup')}
           className={cn(
@@ -848,13 +885,32 @@ export const LeftSidebar: React.FC = () => {
               ? 'bg-red-600 text-white font-bold shadow-sm'
               : 'text-slate-300 hover:bg-slate-800 hover:text-white'
           )}
-          title={sidebarCollapsed ? 'Sync & Cloud Backup' : undefined}
+          title={sidebarCollapsed ? 'Sync, Backup & Manage Accounts' : undefined}
         >
           <Cloud className="w-4 h-4 shrink-0 text-cyan-400" />
-          {!sidebarCollapsed && <span className="truncate">Sync & Backup</span>}
+          {!sidebarCollapsed && <span className="truncate">Sync, Backup &amp; Manage Accounts</span>}
         </button>
+        )}
+
+        {/* 12b. Activity Logs (STRICTLY OWNER ONLY) */}
+        {isOwner && (
+        <button
+          onClick={() => navigate('activity-logs')}
+          className={cn(
+            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+            currentRoute === 'activity-logs'
+              ? 'bg-red-600 text-white font-bold shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+          )}
+          title={sidebarCollapsed ? 'Activity Logs (Owner Only)' : undefined}
+        >
+          <ScrollText className="w-4 h-4 shrink-0 text-rose-400" />
+          {!sidebarCollapsed && <span className="truncate">Activity Logs</span>}
+        </button>
+        )}
 
         {/* 13. Settings */}
+        {canAccessRoute('settings') && (
         <button
           onClick={() => navigate('settings')}
           className={cn(
@@ -868,34 +924,48 @@ export const LeftSidebar: React.FC = () => {
           <Settings className="w-4 h-4 shrink-0" />
           {!sidebarCollapsed && <span className="truncate">Settings</span>}
         </button>
+        )}
       </div>
 
-      {/* Bottom Footer Area: My Company strictly at the very bottom (Point 23 / Step 2) */}
+      {/* Bottom Footer Area: My Company strictly at the very bottom (Owner Only clickable) */}
       <div className="p-2 border-t border-slate-800 space-y-1.5 mt-auto">
-        {/* Active Company Switcher & Profile Button */}
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate('my-company');
-          }}
-          className={cn(
-            'w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group',
-            currentRoute === 'my-company' && 'bg-slate-800 text-white'
-          )}
-          title="My Company (Click to View/Edit Profile & Security)"
-        >
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-6 h-6 rounded bg-primary/25 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-              {activeCompany?.name ? activeCompany.name.charAt(0).toUpperCase() : 'B'}
+        {canAccessRoute('my-company') ? (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate('my-company');
+            }}
+            className={cn(
+              'w-full flex items-center justify-between p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer text-left text-xs group',
+              currentRoute === 'my-company' && 'bg-slate-800 text-white'
+            )}
+            title="My Company (Click to View/Edit Profile & Security)"
+          >
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-6 h-6 rounded bg-primary/25 text-primary flex items-center justify-center font-bold text-xs shrink-0">
+                {activeCompany?.name ? activeCompany.name.charAt(0).toUpperCase() : 'B'}
+              </div>
+              {!sidebarCollapsed && (
+                <span className="font-semibold text-white truncate">{activeCompany?.name || 'My Company'}</span>
+              )}
             </div>
             {!sidebarCollapsed && (
-              <span className="font-semibold text-white truncate">{activeCompany?.name || 'My Company'}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors" />
             )}
           </div>
-          {!sidebarCollapsed && (
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors" />
-          )}
-        </div>
+        ) : (
+          <div
+            className="w-full flex items-center gap-2.5 p-2 rounded-lg text-slate-400 text-left text-xs opacity-75"
+            title="Company profile locked for non-Owner role"
+          >
+            <div className="w-6 h-6 rounded bg-slate-800 text-slate-300 flex items-center justify-center font-bold text-xs shrink-0">
+              <Lock className="w-3 h-3" />
+            </div>
+            {!sidebarCollapsed && (
+              <span className="font-semibold truncate">{activeCompany?.name || 'Active Company'}</span>
+            )}
+          </div>
+        )}
 
         {/* Collapse Toggle */}
         <button

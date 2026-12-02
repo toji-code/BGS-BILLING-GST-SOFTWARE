@@ -5,6 +5,8 @@ import { TopQuickActions } from './TopQuickActions';
 import { BottomStatusBar } from './BottomStatusBar';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
+import { canRoleAccessRoute, canRoleManageCompanies, ROUTE_TITLES } from '../../utils/role-permissions';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
 import { usePartyStore } from '../../store/party.store';
@@ -71,89 +73,107 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         return;
       }
 
-      // 2. Alt + Key -> Voucher & Master Creation Actions (direct open)
+      const actorRole = useAuthStore.getState().currentUser?.role;
+      const navigateIfAllowed = (route: any, after?: () => void) => {
+        if (!canRoleAccessRoute(actorRole, route)) return;
+        setCurrentRoute(route);
+        after?.();
+      };
+
+      // 2. Alt + Key -> Voucher & Master Creation Actions (RBAC enforced)
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         switch (key) {
           case 's':
             e.preventDefault();
-            setCurrentRoute('sales-invoices');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_INVOICE);
+            navigateIfAllowed('sales-invoices', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_INVOICE)
+            );
             return;
           case 'z':
             e.preventDefault();
-            setCurrentRoute('pos');
+            navigateIfAllowed('pos');
             return;
           case 'm':
             e.preventDefault();
-            setCurrentRoute('sales-estimates');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_ESTIMATE);
+            navigateIfAllowed('sales-estimates', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_ESTIMATE)
+            );
             return;
           case 'f':
             e.preventDefault();
-            setCurrentRoute('sales-proforma');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_PROFORMA_INVOICE);
+            navigateIfAllowed('sales-proforma', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_PROFORMA_INVOICE)
+            );
             return;
           case 'g':
             e.preventDefault();
-            setCurrentRoute('sales-orders');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_ORDER);
+            navigateIfAllowed('sales-orders', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_ORDER)
+            );
             return;
           case 'd':
             e.preventDefault();
-            setCurrentRoute('sales-challans');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_DELIVERY_CHALLAN);
+            navigateIfAllowed('sales-challans', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_DELIVERY_CHALLAN)
+            );
             return;
           case 'r':
             e.preventDefault();
-            setCurrentRoute('sales-returns');
-            useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_RETURN);
+            navigateIfAllowed('sales-returns', () =>
+              useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_RETURN)
+            );
             return;
           case 'i':
             e.preventDefault();
-            setCurrentRoute('sales-payment-in');
-            dispatchShortcutAction('new-payment-in');
+            navigateIfAllowed('sales-payment-in', () => dispatchShortcutAction('new-payment-in'));
             return;
           case 'p':
             e.preventDefault();
-            setCurrentRoute('purchase-bills');
-            usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_BILL);
+            navigateIfAllowed('purchase-bills', () =>
+              usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_BILL)
+            );
             return;
           case 'k':
             e.preventDefault();
-            setCurrentRoute('purchase-orders');
-            usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_ORDER);
+            navigateIfAllowed('purchase-orders', () =>
+              usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_ORDER)
+            );
             return;
           case 'l':
             e.preventDefault();
-            setCurrentRoute('purchase-returns');
-            usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_RETURN);
+            navigateIfAllowed('purchase-returns', () =>
+              usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_RETURN)
+            );
             return;
           case 'o':
             e.preventDefault();
-            setCurrentRoute('purchase-payment-out');
-            dispatchShortcutAction('new-payment-out');
+            navigateIfAllowed('purchase-payment-out', () => dispatchShortcutAction('new-payment-out'));
             return;
           case 'e':
             e.preventDefault();
-            setCurrentRoute('purchase-expenses');
-            dispatchShortcutAction('new-expense');
+            navigateIfAllowed('purchase-expenses', () => dispatchShortcutAction('new-expense'));
             return;
           case 'b':
             e.preventDefault();
-            setCurrentRoute('banking-banks');
-            dispatchShortcutAction('new-bank-account');
+            navigateIfAllowed('banking-banks', () => dispatchShortcutAction('new-bank-account'));
             return;
           case 'n':
             e.preventDefault();
-            usePartyStore.getState().openCreateModal();
+            if (canRoleAccessRoute(actorRole, 'parties')) {
+              usePartyStore.getState().openCreateModal();
+            }
             return;
           case 'a':
             e.preventDefault();
-            useItemStore.getState().openCreateModal();
+            if (canRoleAccessRoute(actorRole, 'items')) {
+              useItemStore.getState().openCreateModal();
+            }
             return;
           case 'c':
             e.preventDefault();
-            setCreateModalOpen(true);
+            if (canRoleManageCompanies(actorRole)) {
+              setCreateModalOpen(true);
+            }
             return;
           default:
             break;
@@ -164,7 +184,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableElement(e.target)) {
         if (e.key === '!') {
           e.preventDefault();
-          setCurrentRoute('settings');
+          navigateIfAllowed('settings');
           return;
         }
         if (e.key === '?') {
@@ -175,39 +195,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         switch (key) {
           case 'h':
             e.preventDefault();
-            setCurrentRoute('dashboard');
+            navigateIfAllowed('dashboard');
             return;
           case 'p':
             e.preventDefault();
-            setCurrentRoute('parties');
+            navigateIfAllowed('parties');
             return;
           case 'i':
             e.preventDefault();
-            setCurrentRoute('items');
+            navigateIfAllowed('items');
             return;
           case 's':
             e.preventDefault();
-            setCurrentRoute('sales-invoices');
+            navigateIfAllowed('sales-invoices');
             return;
           case 'u':
             e.preventDefault();
-            setCurrentRoute('purchase-bills');
+            navigateIfAllowed('purchase-bills');
             return;
           case 'r':
             e.preventDefault();
-            setCurrentRoute('reports');
+            navigateIfAllowed('reports');
             return;
           case 'b':
             e.preventDefault();
-            setCurrentRoute('banking-banks');
+            navigateIfAllowed('banking-banks');
             return;
           case 'c':
             e.preventDefault();
-            setCurrentRoute('accounting');
+            navigateIfAllowed('accounting');
             return;
           case 'e':
             e.preventDefault();
-            setCurrentRoute('purchase-expenses');
+            navigateIfAllowed('purchase-expenses');
             return;
           default:
             break;
@@ -216,7 +236,59 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    // Global delegated click telemetry for Owner-only Forensic Activity Logs
+    let lastClickKey = '';
+    let lastClickTs = 0;
+    const handleGlobalFeatureClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const btn = target.closest('button, [role="button"]') as HTMLElement | null;
+      if (!btn || btn.hasAttribute('disabled')) return;
+
+      const rawLabel =
+        btn.getAttribute('data-audit-label') ||
+        btn.getAttribute('aria-label') ||
+        btn.innerText ||
+        btn.getAttribute('title') ||
+        '';
+      const label = rawLabel.replace(/\s+/g, ' ').trim().slice(0, 72);
+      if (!label || label.length < 2) return;
+
+      const route = useUIStore.getState().currentRoute;
+      const routeMeta = ROUTE_TITLES[route];
+      const moduleName = routeMeta?.moduleName || 'Navigation';
+
+      const dedupeKey = `${moduleName}:${label}`;
+      const now = Date.now();
+      if (dedupeKey === lastClickKey && now - lastClickTs < 1200) return;
+      lastClickKey = dedupeKey;
+      lastClickTs = now;
+
+      const lower = label.toLowerCase();
+      const actionType =
+        lower.includes('export') || lower.includes('excel') || lower.includes('csv') || lower.includes('pdf') || lower.includes('print')
+          ? 'EXPORT'
+          : lower.includes('backup') || lower.includes('restore')
+            ? 'BACKUP'
+            : 'FEATURE_CLICK';
+
+      window.api
+        ?.recordActivityLog?.({
+          actionType,
+          moduleName,
+          description: `Clicked "${label}" in ${routeMeta?.pageTitle || route}`,
+          entityType: 'ui_action',
+          entityId: label,
+        })
+        .catch(() => undefined);
+    };
+
+    document.addEventListener('click', handleGlobalFeatureClick, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('click', handleGlobalFeatureClick, true);
+    };
   }, [fetchCompanies, fetchDbHealth, setSearchOpen, setCreateModalOpen, setCurrentRoute]);
 
   return (

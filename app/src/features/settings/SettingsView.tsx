@@ -1138,7 +1138,7 @@ export const SettingsView: React.FC = () => {
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-semibold text-foreground">{u.username}</span>
-                            <Badge variant={u.role === 'ADMIN' ? 'default' : 'secondary'} className="text-[10px]">
+                            <Badge variant={u.role === 'OWNER' ? 'default' : 'secondary'} className="text-[10px]">
                               {u.role}
                             </Badge>
                             {u.has_pin && (
@@ -1148,11 +1148,13 @@ export const SettingsView: React.FC = () => {
                             )}
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            {u.role === 'ADMIN'
-                              ? 'Unrestricted access to all accounting, settings, and reports'
-                              : u.role === 'ACCOUNTANT'
-                                ? 'Access to ledgers, reports, and tax compliance without destructive settings'
-                                : 'Restricted to POS and sales billing only'}
+                            {u.role === 'OWNER'
+                              ? 'Unrestricted master access across all accounting, settings, backups & activity logs'
+                              : u.role === 'MANAGER'
+                                ? 'Full operations & billing access except company switching, FY close & activity logs'
+                                : u.role === 'ACCOUNTANT'
+                                  ? 'Access to accounting, ledgers, reports, and GST compliance only'
+                                  : 'Restricted to POS and sales billing only'}
                           </p>
                         </div>
                       </div>

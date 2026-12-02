@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { CompanyManager } from '../main/company-manager';
 import { BackupVaultService } from './backup-vault.service';
 import { SecureVaultService } from './secure-vault.service';
+import { ActivityLoggerService } from './activity-logger.service';
 
 export const DRIVE_BACKUP_FOLDER_NAME = 'BGS_Billing_Backups';
 
@@ -176,7 +177,31 @@ export class GoogleDriveBackupService {
     }
 
     const syncedAt = new Date().toISOString();
-    SecureVaultService.updateDriveBackupSettings({ lastSyncedAt: syncedAt });
+    const settings = SecureVaultService.updateDriveBackupSettings({ lastSyncedAt: syncedAt });
+
+    // Retention cleanup on Google Drive
+    const retention = Number(settings.retentionLimit || 10);
+    if (retention > 0) {
+      try {
+        const allDriveBackups = await this.listDriveBackups();
+        if (allDriveBackups.length > retention) {
+          const extras = allDriveBackups.slice(retention);
+          for (const extra of extras) {
+            await this.deleteDriveBackup(extra.id, token).catch(() => undefined);
+          }
+        }
+      } catch {
+        // Ignore retention pruning error
+      }
+    }
+
+    ActivityLoggerService.log({
+      actionType: 'BACKUP',
+      moduleName: 'Sync & Accounts',
+      description: `Uploaded encrypted backup "${uploaded.name || meta.fileName}" to Google Drive`,
+      entityType: 'backup',
+      entityId: uploaded.id,
+    });
 
     return {
       id: uploaded.id,
@@ -186,6 +211,26 @@ export class GoogleDriveBackupService {
       companyName: uploaded.appProperties?.companyName || meta.companyName,
       sha256: uploaded.appProperties?.sha256 || meta.checksumSha256,
     };
+  }
+
+  public static async deleteDriveBackup(fileId: string, accessToken?: string): Promise<{ success: boolean }> {
+    const token = accessToken || (await SecureVaultService.getValidGoogleAccessToken());
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok && res.status !== 204) {
+      const json = (await res.json().catch(() => ({}))) as any;
+      throw new Error(json?.error?.message || `Failed to delete Drive backup (HTTP ${res.status})`);
+    }
+    ActivityLoggerService.log({
+      actionType: 'DELETE',
+      moduleName: 'Sync & Accounts',
+      description: `Deleted cloud backup snapshot (Drive ID: ${fileId}) from Google Drive`,
+      entityType: 'backup',
+      entityId: fileId,
+    });
+    return { success: true };
   }
 
   /**
@@ -264,6 +309,14 @@ export class GoogleDriveBackupService {
       if (target?.sha256 && restoreRes.checksumSha256 && target.sha256 !== restoreRes.checksumSha256) {
         throw new Error('SHA-256 checksum mismatch between Drive metadata and restored database.');
       }
+
+      ActivityLoggerService.log({
+        actionType: 'BACKUP',
+        moduleName: 'Sync & Accounts',
+        description: `Restored company database from Google Drive snapshot "${target?.fileName || fileId}"`,
+        entityType: 'backup',
+        entityId: fileId,
+      });
 
       return {
         success: true,

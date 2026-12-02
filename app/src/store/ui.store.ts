@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DatabaseHealth } from '../types/database';
 import { AppRoute } from '../types/route';
+import { ROUTE_TITLES } from '../utils/role-permissions';
 
 export type { AppRoute };
 
@@ -109,7 +110,23 @@ export const useUIStore = create<UIState>((set) => ({
   },
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
-  setCurrentRoute: (route: AppRoute) => set({ currentRoute: route }),
+  setCurrentRoute: (route: AppRoute) => {
+    set((state) => {
+      if (state.currentRoute !== route && typeof window !== 'undefined' && window.api?.recordActivityLog) {
+        const meta = ROUTE_TITLES[route];
+        void window.api
+          .recordActivityLog({
+            actionType: 'PAGE_VIEW',
+            moduleName: meta?.moduleName || 'Navigation',
+            description: `Opened ${meta?.pageTitle || route}`,
+            entityType: 'route',
+            entityId: route,
+          })
+          .catch(() => undefined);
+      }
+      return { currentRoute: route };
+    });
+  },
   setAnalyticsMode: (mode: 'sales' | 'purchase') => set({ analyticsMode: mode }),
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
   setCompanyProfileModalOpen: (open: boolean) => set({ isCompanyProfileModalOpen: open }),

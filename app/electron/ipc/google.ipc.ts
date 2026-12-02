@@ -2,6 +2,8 @@ import { ipcMain } from 'electron';
 import { GoogleCloudService } from '../services/google-cloud.service';
 import { SecureVaultService, SmtpConfig } from '../services/secure-vault.service';
 import { CompanyManager } from '../main/company-manager';
+import { ActivityLoggerService } from '../services/activity-logger.service';
+import { canRoleManageOAuthKeys } from '../../src/utils/role-permissions';
 
 export function registerGoogleIPC(companyManager: CompanyManager): void {
   ipcMain.handle('google:getStatus', async () => {
@@ -15,7 +17,17 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('google:setOAuthConfig', async (_event, config: { clientId: string; clientSecret?: string } | null) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageOAuthKeys(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can modify Google OAuth API credentials.' };
+      }
       SecureVaultService.setGoogleOAuthClient(config);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Sync & Accounts',
+        description: config ? 'Updated Google OAuth 2.0 Client credentials' : 'Cleared Google OAuth credentials',
+        entityType: 'google_oauth',
+      });
       return { success: true, status: GoogleCloudService.getUserStatus() };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -37,7 +49,17 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle('google:setSmtpConfig', async (_event, config: SmtpConfig | null) => {
     try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (!canRoleManageOAuthKeys(actor.userRole)) {
+        return { success: false, error: 'Only the Master Owner can modify SMTP mailer credentials.' };
+      }
       SecureVaultService.setSmtpConfig(config);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Sync & Accounts',
+        description: config ? `Updated SMTP configuration (${config.host})` : 'Cleared SMTP configuration',
+        entityType: 'smtp',
+      });
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -84,7 +106,12 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
     'google:updateBackupSettings',
     async (
       _event,
-      partial: { autoBackupEnabled?: boolean; backupOnClose?: boolean; backupFrequency?: 'DAILY' | 'HOURLY' | 'ON_SAVE' }
+      partial: {
+        autoBackupEnabled?: boolean;
+        backupOnClose?: boolean;
+        backupFrequency?: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+        retentionLimit?: number;
+      }
     ) => {
       try {
         const settings = SecureVaultService.updateDriveBackupSettings(partial);
@@ -129,6 +156,15 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
       return await GoogleCloudService.restoreCloudBackup(fileIdOrName, companyManager, passphrase);
     } catch (err: any) {
       console.error('[IPC] google:restoreBackup error:', err);
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('google:deleteBackup', async (_event, fileId: string) => {
+    try {
+      return await GoogleCloudService.deleteCloudBackup(fileId);
+    } catch (err: any) {
+      console.error('[IPC] google:deleteBackup error:', err);
       return { success: false, error: err.message };
     }
   });

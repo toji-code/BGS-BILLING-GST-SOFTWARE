@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import { InventoryRepository } from '../db/repositories/inventory.repo';
+import { ActivityLoggerService } from '../services/activity-logger.service';
 import { BatchFilter, SerialFilter, StockMovementFilter, StoreInput, StoreTransferInput, UpsertBatchInput } from '../../src/types/inventory';
 
 export function registerInventoryIPC(): void {
@@ -18,6 +19,13 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:createStore', async (_event, input: StoreInput) => {
     try {
       const store = invRepo.createStore(input);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Inventory',
+        description: `Created warehouse/godown "${store.store_name}"`,
+        entityType: 'warehouse',
+        entityId: store.store_id,
+      });
       return { success: true, store };
     } catch (err: any) {
       console.error('[IPC] inventory:createStore error:', err);
@@ -48,6 +56,13 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:transferStock', async (_event, input: StoreTransferInput) => {
     try {
       const transfer = invRepo.transferStock(input);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Inventory',
+        description: `Transferred stock between warehouses (Ref: ${input.reference_no || `#${transfer.transfer_id}`})`,
+        entityType: 'stock_transfer',
+        entityId: transfer.transfer_id,
+      });
       return { success: true, transfer };
     } catch (err: any) {
       console.error('[IPC] inventory:transferStock error:', err);
@@ -137,6 +152,15 @@ export function registerInventoryIPC(): void {
   ipcMain.handle('inventory:deleteBatch', async (_event, batchId: number) => {
     try {
       const success = invRepo.deleteItemBatch(batchId);
+      if (success) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Inventory',
+          description: `Deleted batch #${batchId}`,
+          entityType: 'batch',
+          entityId: batchId,
+        });
+      }
       return { success };
     } catch (err: any) {
       console.error('[IPC] inventory:deleteBatch error:', err);
