@@ -111,3 +111,106 @@ export interface CashRegisterSummary {
   pendingChequesOutwardAmount: number;
   recentAdjustments: CashAdjustment[];
 }
+
+export interface AccountStatementEntry {
+  id: string;
+  txn_id?: number | null;
+  txn_type?: number | null;
+  type_label: string;
+  ref_number: string;
+  party_or_desc: string;
+  entry_date: string;
+  deposit_amount: number;
+  withdrawal_amount: number;
+  running_balance: number;
+}
+
+export interface AccountStatementResult {
+  account: BankAccount;
+  openingBalance: number;
+  closingBalance: number;
+  totalDeposits: number;
+  totalWithdrawals: number;
+  entries: AccountStatementEntry[];
+}
+
+export const AdjustBankBalanceSchema = z.object({
+  account_id: z.number(),
+  adj_date: z.string().min(1),
+  direction: z.enum(['ADD', 'REDUCE']),
+  reason: z.enum(['INTEREST', 'CHARGES', 'OPENING_ADJ', 'OTHER']).default('OTHER'),
+  amount: z.number().positive('Adjustment amount must be positive'),
+  description: z.string().optional().default(''),
+});
+
+export type AdjustBankBalanceInput = z.infer<typeof AdjustBankBalanceSchema>;
+
+export const CreateChequeSchema = z.object({
+  cheque_number: z.string().min(1, 'Cheque number is required'),
+  cheque_date: z.string().min(1, 'Cheque date is required'),
+  direction: z.enum(['INWARD', 'OUTWARD']),
+  amount: z.number().positive('Cheque amount must be positive'),
+  party_id: z.number().nullable().optional(),
+  bank_name: z.string().optional().default(''),
+  target_bank_id: z.number().nullable().optional(),
+});
+
+export type CreateChequeInput = z.infer<typeof CreateChequeSchema>;
+
+export interface LoanTransactionRecord {
+  txn_id: number;
+  loan_id: number;
+  payment_date: string;
+  txn_kind: 'DISBURSAL' | 'EMI' | 'TOP_UP';
+  principal_paid: number;
+  interest_paid: number;
+  total_amount?: number;
+  payment_mode: string;
+  bank_account_id?: number;
+  bank_account_name?: string;
+  ref_no?: string;
+  notes?: string;
+  remaining_after?: number;
+  created_at?: string;
+}
+
+export interface LoanAccount {
+  loan_id: number;
+  account_name: string;
+  lender_borrower_name: string;
+  loan_type: 'BORROWED' | 'LENT';
+  principal_amount: number;
+  interest_rate: number;
+  term_months: number;
+  current_balance: number;
+  remaining_balance?: number;
+  total_principal_paid?: number;
+  total_interest_paid?: number;
+  payment_count?: number;
+  account_number?: string;
+  processing_fee?: number;
+  start_date: string;
+  bank_account_id?: number;
+  notes?: string;
+  is_closed: number;
+  payments?: LoanTransactionRecord[];
+  created_at?: string;
+}
+
+export interface FixedAsset {
+  asset_id: number;
+  asset_name: string;
+  category: string;
+  serial_number?: string;
+  purchase_date: string;
+  purchase_cost: number;
+  current_value: number;
+  accumulated_depreciation: number;
+  depreciation_rate: number;
+  depreciation_method: 'SLM' | 'WDV' | string;
+  status: 'ACTIVE' | 'DISPOSED' | string;
+  disposed_date?: string | null;
+  disposal_amount?: number;
+  notes?: string;
+  created_at?: string;
+}

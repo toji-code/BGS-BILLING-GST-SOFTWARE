@@ -44,6 +44,8 @@ import {
   ManufacturingOrder,
 } from './manufacturing';
 import {
+  AccountStatementResult,
+  AdjustBankBalanceInput,
   BankAccount,
   CreateBankAccountInput,
   UpdateBankAccountInput,
@@ -52,7 +54,10 @@ import {
   AdjustCashInput,
   BankTransferInput,
   ChequeRecord,
+  CreateChequeInput,
   UpdateChequeStatusInput,
+  LoanAccount,
+  FixedAsset,
 } from './banking';
 import {
   UnpaidInvoice,
@@ -211,16 +216,25 @@ export interface ElectronAPI {
   updateBankAccount: (id: number, data: UpdateBankAccountInput) => Promise<{ success: boolean; account?: BankAccount; error?: string }>;
   getCashRegisterSummary: () => Promise<{ success: boolean; summary?: CashRegisterSummary; error?: string }>;
   adjustCash: (data: AdjustCashInput) => Promise<{ success: boolean; adjustment?: CashAdjustment; error?: string }>;
-  transferBankToBank: (data: BankTransferInput) => Promise<{ success: boolean; txn_id?: number; ref_number?: string; error?: string }>;
+  adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<{ success: boolean; result?: any; error?: string }>;
+  transferBankToBank: (data: BankTransferInput) => Promise<{ success: boolean; txn_id?: number; ref_number?: string; result?: any; error?: string }>;
+  getAccountStatement: (accountId: number, filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; statement?: AccountStatementResult; error?: string }>;
   listCheques: (filter?: any) => Promise<{ success: boolean; cheques?: ChequeRecord[]; error?: string }>;
+  createCheque: (data: CreateChequeInput) => Promise<{ success: boolean; cheque?: ChequeRecord; error?: string }>;
   updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<{ success: boolean; error?: string }>;
-  listLoans: () => Promise<{ success: boolean; loans?: any[]; error?: string }>;
-  getLoan: (loanId: number) => Promise<{ success: boolean; loan?: any; error?: string }>;
-  createLoan: (data: any) => Promise<{ success: boolean; loan?: any; error?: string }>;
-  recordLoanPayment: (data: any) => Promise<{ success: boolean; loan?: any; error?: string }>;
+  listLoans: () => Promise<{ success: boolean; loans?: LoanAccount[]; error?: string }>;
+  getLoan: (loanId: number) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
+  createLoan: (data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
+  updateLoan: (loanId: number, data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
+  topUpLoan: (data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
+  recordLoanPayment: (data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
   deleteLoan: (loanId: number) => Promise<{ success: boolean; error?: string }>;
-  listFixedAssets: () => Promise<{ success: boolean; assets?: any[]; error?: string }>;
-  createFixedAsset: (data: any) => Promise<{ success: boolean; asset?: any; error?: string }>;
+  listFixedAssets: () => Promise<{ success: boolean; assets?: FixedAsset[]; error?: string }>;
+  createFixedAsset: (data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;
+  updateFixedAsset: (assetId: number, data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;
+  recordAssetDepreciation: (data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;
+  runAnnualDepreciation: (depDate?: string) => Promise<{ success: boolean; summary?: { updatedCount: number; totalDepreciation: number }; error?: string }>;
+  disposeFixedAsset: (data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;
   deleteFixedAsset: (assetId: number) => Promise<{ success: boolean; error?: string }>;
 
   // Payment & Settlement APIs

@@ -169,6 +169,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 010_auth_and_2fa is already applied.');
     }
+
+    // 11. Check if 011_phase18_treasury is applied
+    const applied011 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('011_phase18_treasury');
+
+    if (!applied011) {
+      console.log('[Migration] Applying 011_phase18_treasury.sql...');
+      this.applyPhase18Treasury();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('011_phase18_treasury');
+      console.log('[Migration] 011_phase18_treasury applied successfully.');
+    } else {
+      console.log('[Migration] 011_phase18_treasury is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -473,6 +489,42 @@ export class MigrationRunner {
       this.ensureColumn('urp_users', 'locked_until', 'TEXT');
       this.ensureColumn('urp_users', 'last_login_at', 'TEXT');
       this.db.exec(sqlContent);
+    });
+  }
+
+  private applyPhase18Treasury(): void {
+    const possiblePaths = [
+      path.join(__dirname, '011_phase18_treasury.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/011_phase18_treasury.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/011_phase18_treasury.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/011_phase18_treasury.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/011_phase18_treasury.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 011_phase18_treasury.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.ensureColumn('kb_transactions', 'from_bank_account_id', 'INTEGER DEFAULT NULL');
+      this.ensureColumn('kb_loans', 'bank_account_id', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_loan_transactions', 'bank_account_id', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_loan_transactions', 'txn_kind', "VARCHAR(32) DEFAULT 'EMI'");
+      this.ensureColumn('kb_fixed_assets', 'category', "VARCHAR(64) DEFAULT 'Machinery & Equipment'");
+      this.ensureColumn('kb_fixed_assets', 'serial_number', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('kb_fixed_assets', 'accumulated_depreciation', 'REAL DEFAULT 0.0');
+      this.ensureColumn('kb_fixed_assets', 'status', "VARCHAR(32) DEFAULT 'ACTIVE'");
+      this.ensureColumn('kb_fixed_assets', 'disposed_date', 'VARCHAR(32) DEFAULT NULL');
+      this.ensureColumn('kb_fixed_assets', 'disposal_amount', 'REAL DEFAULT 0.0');
+      this.db.exec(sqlContent);
+      this.db.exec('CREATE INDEX IF NOT EXISTS idx_txn_from_bank_acc ON kb_transactions(from_bank_account_id);');
+      this.db.exec('CREATE INDEX IF NOT EXISTS idx_fixed_assets_status ON kb_fixed_assets(status);');
     });
   }
 

@@ -5,7 +5,9 @@ import {
   CreateBankAccountInput,
   UpdateBankAccountInput,
   AdjustCashInput,
+  AdjustBankBalanceInput,
   BankTransferInput,
+  CreateChequeInput,
   UpdateChequeStatusInput,
 } from '../../src/types/banking';
 
@@ -70,6 +72,36 @@ export function registerBankingIPC(): void {
     } catch (err: any) {
       console.error('[IPC] banking:transfer error:', err);
       return { success: false, error: err.message || 'Failed to transfer funds' };
+    }
+  });
+
+  ipcMain.handle('banking:adjust-bank-balance', async (_event, input: AdjustBankBalanceInput) => {
+    try {
+      const result = bankingRepo.adjustBankBalance(input);
+      return { success: true, result };
+    } catch (err: any) {
+      console.error('[IPC] banking:adjust-bank-balance error:', err);
+      return { success: false, error: err.message || 'Failed to adjust bank balance' };
+    }
+  });
+
+  ipcMain.handle('banking:get-account-statement', async (_event, accountId: number, filter?: { startDate?: string; endDate?: string }) => {
+    try {
+      const statement = bankingRepo.getAccountStatement(accountId, filter);
+      return { success: true, statement };
+    } catch (err: any) {
+      console.error('[IPC] banking:get-account-statement error:', err);
+      return { success: false, error: err.message || 'Failed to load account statement' };
+    }
+  });
+
+  ipcMain.handle('banking:create-cheque', async (_event, input: CreateChequeInput) => {
+    try {
+      const cheque = bankingRepo.createChequeEntry(input);
+      return { success: true, cheque };
+    } catch (err: any) {
+      console.error('[IPC] banking:create-cheque error:', err);
+      return { success: false, error: err.message || 'Failed to create cheque entry' };
     }
   });
 
@@ -144,6 +176,26 @@ export function registerBankingIPC(): void {
     }
   });
 
+  ipcMain.handle('banking:update-loan', async (_event, loanId: number, data: any) => {
+    try {
+      const loan = loanRepo.updateLoan(loanId, data);
+      return { success: true, loan };
+    } catch (err: any) {
+      console.error('[IPC] banking:update-loan error:', err);
+      return { success: false, error: err.message || 'Failed to update loan' };
+    }
+  });
+
+  ipcMain.handle('banking:topup-loan', async (_event, data: any) => {
+    try {
+      const loan = loanRepo.topUpLoan(data);
+      return { success: true, loan };
+    } catch (err: any) {
+      console.error('[IPC] banking:topup-loan error:', err);
+      return { success: false, error: err.message || 'Failed to record loan top-up' };
+    }
+  });
+
   // --- FIXED ASSETS ---
   ipcMain.handle('banking:list-fixed-assets', async () => {
     try {
@@ -162,6 +214,46 @@ export function registerBankingIPC(): void {
     } catch (err: any) {
       console.error('[IPC] banking:create-fixed-asset error:', err);
       return { success: false, error: err.message || 'Failed to create fixed asset' };
+    }
+  });
+
+  ipcMain.handle('banking:update-fixed-asset', async (_event, assetId: number, data: any) => {
+    try {
+      const asset = loanRepo.updateFixedAsset(assetId, data);
+      return { success: true, asset };
+    } catch (err: any) {
+      console.error('[IPC] banking:update-fixed-asset error:', err);
+      return { success: false, error: err.message || 'Failed to update fixed asset' };
+    }
+  });
+
+  ipcMain.handle('banking:record-asset-depreciation', async (_event, data: any) => {
+    try {
+      const asset = loanRepo.recordAssetDepreciation(data);
+      return { success: true, asset };
+    } catch (err: any) {
+      console.error('[IPC] banking:record-asset-depreciation error:', err);
+      return { success: false, error: err.message || 'Failed to record asset depreciation' };
+    }
+  });
+
+  ipcMain.handle('banking:run-annual-depreciation', async (_event, depDate?: string) => {
+    try {
+      const summary = loanRepo.runAnnualDepreciation(depDate);
+      return { success: true, summary };
+    } catch (err: any) {
+      console.error('[IPC] banking:run-annual-depreciation error:', err);
+      return { success: false, error: err.message || 'Failed to run annual depreciation' };
+    }
+  });
+
+  ipcMain.handle('banking:dispose-fixed-asset', async (_event, data: any) => {
+    try {
+      const asset = loanRepo.disposeFixedAsset(data);
+      return { success: true, asset };
+    } catch (err: any) {
+      console.error('[IPC] banking:dispose-fixed-asset error:', err);
+      return { success: false, error: err.message || 'Failed to dispose fixed asset' };
     }
   });
 

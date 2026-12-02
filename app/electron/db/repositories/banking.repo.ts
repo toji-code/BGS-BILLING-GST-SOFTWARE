@@ -1,5 +1,9 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import {
+  AccountStatementEntry,
+  AccountStatementResult,
+  AdjustBankBalanceInput,
+  AdjustBankBalanceSchema,
   BankAccount,
   CreateBankAccountInput,
   CreateBankAccountSchema,
@@ -11,6 +15,8 @@ import {
   BankTransferInput,
   BankTransferSchema,
   ChequeRecord,
+  CreateChequeInput,
+  CreateChequeSchema,
   UpdateChequeStatusInput,
   UpdateChequeStatusSchema,
   CashRegisterSummary,
@@ -23,6 +29,14 @@ import {
   TXN_TYPE_BANK_TO_BANK,
   TXN_TYPE_CASH_ADD,
   TXN_TYPE_CASH_REDUCE,
+  TXN_TYPE_EXPENSE,
+  TXN_TYPE_PAYMENT_IN,
+  TXN_TYPE_PAYMENT_OUT,
+  TXN_TYPE_PURCHASE_BILL,
+  TXN_TYPE_PURCHASE_RETURN,
+  TXN_TYPE_SALE_INVOICE,
+  TXN_TYPE_SALE_RETURN,
+  TXN_TYPE_POS_SALE,
   TXN_STATUS_PAID,
   TXN_STATUS_UNPAID,
   TXN_STATUS_PARTIAL,
@@ -37,6 +51,80 @@ export class BankingRepository {
 
   private getConn(): SQLiteConnection {
     return this.db || getDatabaseConnection();
+  }
+
+  private getOrCreateCoaId(
+    conn: SQLiteConnection,
+    accountCode: string,
+    accountName: string,
+    accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
+  ): number {
+    const existing = conn
+      .prepare('SELECT account_id FROM chart_of_accounts WHERE account_code = ?')
+      .get(accountCode) as { account_id?: number } | undefined;
+    if (existing?.account_id) return Number(existing.account_id);
+
+    const res = conn
+      .prepare(
+        `INSERT INTO chart_of_accounts (account_code, account_name, account_type, is_system, is_active)
+         VALUES (?, ?, ?, 1, 1)`
+      )
+      .run(accountCode, accountName, accountType);
+    return Number(res.lastInsertRowid);
+  }
+
+  private postDoubleEntry(
+    conn: SQLiteConnection,
+    params: {
+      entryNumber: string;
+      entryDate: string;
+      referenceNumber: string;
+      txnId?: number | null;
+      notes: string;
+      debitCoaId: number;
+      creditCoaId: number;
+      amount: number;
+      debitNarration: string;
+      creditNarration: string;
+    }
+  ): void {
+    if (params.amount <= 0) return;
+
+    const existingJv = conn
+      .prepare('SELECT entry_id FROM journal_entries WHERE entry_number = ?')
+      .get(params.entryNumber) as { entry_id?: number } | undefined;
+    const finalEntryNum = existingJv
+      ? `${params.entryNumber}-${Date.now().toString(36).slice(-4)}`
+      : params.entryNumber;
+
+    const jvRes = conn
+      .prepare(`
+        INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
+        VALUES (?, ?, ?, ?, ?)
+      `)
+      .run(
+        finalEntryNum,
+        params.entryDate,
+        params.referenceNumber,
+        params.txnId ?? null,
+        params.notes
+      );
+
+    const entryId = Number(jvRes.lastInsertRowid);
+
+    conn
+      .prepare(`
+        INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
+        VALUES (?, ?, ?, 0, ?)
+      `)
+      .run(entryId, params.debitCoaId, params.amount, params.debitNarration);
+
+    conn
+      .prepare(`
+        INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
+        VALUES (?, ?, 0, ?, ?)
+      `)
+      .run(entryId, params.creditCoaId, params.amount, params.creditNarration);
   }
 
   public listBankAccounts(): BankAccount[] {
@@ -198,7 +286,6 @@ export class BankingRepository {
   public getCashRegisterSummary(): CashRegisterSummary {
     const conn = this.getConn();
 
-    // Cash-in-hand (account_id = 1 or account_type = 2 or account_name like '%Cash%')
     const cashRow = conn
       .prepare(`
         SELECT current_balance FROM kb_bank_accounts 
@@ -208,7 +295,6 @@ export class BankingRepository {
       .get() as any;
     const cashInHandBalance = Number(cashRow?.current_balance || 0);
 
-    // Total bank balance (excluding Cash)
     const bankRow = conn
       .prepare(`
         SELECT SUM(current_balance) as total FROM kb_bank_accounts
@@ -217,7 +303,6 @@ export class BankingRepository {
       .get() as any;
     const totalBankBalance = Number(bankRow?.total || 0);
 
-    // Pending cheques inward
     const inCheques = conn
       .prepare(`
         SELECT COUNT(*) as count, SUM(amount) as total FROM kb_cheque_register
@@ -225,7 +310,6 @@ export class BankingRepository {
       `)
       .get() as any;
 
-    // Pending cheques outward
     const outCheques = conn
       .prepare(`
         SELECT COUNT(*) as count, SUM(amount) as total FROM kb_cheque_register
@@ -233,12 +317,11 @@ export class BankingRepository {
       `)
       .get() as any;
 
-    // Recent 10 cash adjustments
     const recentAdjustments = conn
       .prepare(`
         SELECT adj_id, adj_date, adj_type, amount, description, created_at
         FROM kb_cash_adjustments
-        ORDER BY adj_date DESC, adj_id DESC LIMIT 10
+        ORDER BY adj_date DESC, adj_id DESC LIMIT 25
       `)
       .all() as any[];
 
@@ -265,7 +348,6 @@ export class BankingRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
-      // 1. Insert into kb_cash_adjustments
       const res = conn
         .prepare(`
           INSERT INTO kb_cash_adjustments (adj_date, adj_type, amount, description)
@@ -274,9 +356,9 @@ export class BankingRepository {
         .run(input.adj_date, input.adj_type, input.amount, input.description || '');
 
       const adjId = Number(res.lastInsertRowid);
+      const isAdd = input.adj_type === TXN_TYPE_CASH_ADD;
 
-      // 2. Adjust Cash-in-Hand balance (account_id = 1 or account_type = 2)
-      if (input.adj_type === TXN_TYPE_CASH_ADD) {
+      if (isAdd) {
         conn
           .prepare(`
             UPDATE kb_bank_accounts 
@@ -294,6 +376,24 @@ export class BankingRepository {
           .run(input.amount);
       }
 
+      const cashCoaId = this.getOrCreateCoaId(conn, '1010', 'Cash-in-Hand', 'ASSET');
+      const equityCoaId = this.getOrCreateCoaId(conn, '3010', "Owner's Capital / Equity", 'EQUITY');
+      const refNum = `CADJ-${String(adjId).padStart(4, '0')}`;
+      const desc =
+        input.description || (isAdd ? 'Cash Drawer Addition / Capital In' : 'Cash Drawer Reduction / Drawings');
+
+      this.postDoubleEntry(conn, {
+        entryNumber: `JV-${refNum}`,
+        entryDate: input.adj_date,
+        referenceNumber: refNum,
+        notes: desc,
+        debitCoaId: isAdd ? cashCoaId : equityCoaId,
+        creditCoaId: isAdd ? equityCoaId : cashCoaId,
+        amount: input.amount,
+        debitNarration: desc,
+        creditNarration: desc,
+      });
+
       const row = conn
         .prepare('SELECT * FROM kb_cash_adjustments WHERE adj_id = ?')
         .get(adjId) as any;
@@ -309,6 +409,65 @@ export class BankingRepository {
     });
   }
 
+  public adjustBankBalance(rawInput: AdjustBankBalanceInput): { success: boolean; txn_id: number; ref_number: string } {
+    const input = AdjustBankBalanceSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const bankRow = conn
+        .prepare('SELECT account_id, account_name FROM kb_bank_accounts WHERE account_id = ?')
+        .get(input.account_id) as any;
+      if (!bankRow) throw new Error(`Bank account ${input.account_id} not found`);
+
+      const isAdd = input.direction === 'ADD';
+      const refNumber = `BADJ-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const txnType = isAdd ? TXN_TYPE_CASH_ADD : TXN_TYPE_CASH_REDUCE;
+      const desc =
+        input.description ||
+        `${bankRow.account_name} Balance ${isAdd ? 'Increase' : 'Decrease'} (${input.reason})`;
+
+      const insTxn = conn
+        .prepare(`
+          INSERT INTO kb_transactions (
+            txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
+            txn_ref_number_char, txn_status, bank_account_id, txn_description, txn_firm_id
+          ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 1)
+        `)
+        .run(txnType, input.adj_date, input.amount, input.amount, refNumber, TXN_STATUS_PAID, input.account_id, desc);
+
+      const txnId = Number(insTxn.lastInsertRowid);
+
+      conn
+        .prepare(
+          `UPDATE kb_bank_accounts SET current_balance = current_balance ${isAdd ? '+' : '-'} ? WHERE account_id = ?`
+        )
+        .run(input.amount, input.account_id);
+
+      const bankCoaId = this.getOrCreateCoaId(conn, '1020', 'Bank Accounts', 'ASSET');
+      const offsetCoaId =
+        input.reason === 'INTEREST'
+          ? this.getOrCreateCoaId(conn, '4030', 'Bank Interest & Other Income', 'INCOME')
+          : input.reason === 'CHARGES'
+            ? this.getOrCreateCoaId(conn, '5050', 'Bank Charges & Fee Expense', 'EXPENSE')
+            : this.getOrCreateCoaId(conn, '3010', "Owner's Capital / Equity", 'EQUITY');
+
+      this.postDoubleEntry(conn, {
+        entryNumber: `JV-${refNumber}`,
+        entryDate: input.adj_date,
+        referenceNumber: refNumber,
+        txnId,
+        notes: desc,
+        debitCoaId: isAdd ? bankCoaId : offsetCoaId,
+        creditCoaId: isAdd ? offsetCoaId : bankCoaId,
+        amount: input.amount,
+        debitNarration: desc,
+        creditNarration: desc,
+      });
+
+      return { success: true, txn_id: txnId, ref_number: refNumber };
+    });
+  }
+
   public transferBankToBank(rawInput: BankTransferInput): { success: boolean; txn_id: number; ref_number: string } {
     const input = BankTransferSchema.parse(rawInput);
     const conn = this.getConn();
@@ -318,7 +477,6 @@ export class BankingRepository {
         throw new Error('Source and destination accounts cannot be identical');
       }
 
-      // Check source balance
       const fromRow = conn
         .prepare('SELECT current_balance, account_name FROM kb_bank_accounts WHERE account_id = ?')
         .get(input.from_account_id) as any;
@@ -329,7 +487,6 @@ export class BankingRepository {
         .get(input.to_account_id) as any;
       if (!toRow) throw new Error(`Destination account ${input.to_account_id} not found`);
 
-      // 1. Next sequence for Contra (25)
       let prefixRow = conn
         .prepare('SELECT prefix_val, sequence_num FROM kb_prefix WHERE voucher_type = 25')
         .get() as any;
@@ -337,32 +494,56 @@ export class BankingRepository {
         conn.prepare('INSERT INTO kb_prefix (voucher_type, prefix_val, sequence_num) VALUES (25, ?, 1)').run('CNT-');
         prefixRow = { prefix_val: 'CNT-', sequence_num: 1 };
       }
-      const refNumber = `${prefixRow.prefix_val}${String(prefixRow.sequence_num || 1).padStart(4, '0')}`;
+      const refNumber = input.reference_number?.trim()
+        ? input.reference_number.trim()
+        : `${prefixRow.prefix_val}${String(prefixRow.sequence_num || 1).padStart(4, '0')}`;
       conn.prepare('UPDATE kb_prefix SET sequence_num = sequence_num + 1 WHERE voucher_type = 25').run();
 
-      // 2. Insert Contra Voucher into kb_transactions
-      const desc = input.description || `Contra Transfer from ${fromRow.account_name} to ${toRow.account_name}`;
-      const insTxn = conn
-        .prepare(`
-          INSERT INTO kb_transactions (
-            txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
-            txn_ref_number_char, txn_status, bank_account_id, txn_description, txn_firm_id
-          ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 1)
-        `)
-        .run(
-          TXN_TYPE_BANK_TO_BANK,
-          input.transfer_date,
-          input.amount,
-          input.amount,
-          refNumber,
-          TXN_STATUS_PAID,
-          input.to_account_id,
-          desc
-        );
+      const desc = input.description || `Contra Transfer: ${fromRow.account_name} -> ${toRow.account_name}`;
+
+      // Check if from_bank_account_id column exists cleanly
+      const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
+      const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+
+      const insTxn = hasFromCol
+        ? conn
+            .prepare(`
+              INSERT INTO kb_transactions (
+                txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
+                txn_ref_number_char, txn_status, bank_account_id, from_bank_account_id, txn_description, txn_firm_id
+              ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)
+            `)
+            .run(
+              TXN_TYPE_BANK_TO_BANK,
+              input.transfer_date,
+              input.amount,
+              input.amount,
+              refNumber,
+              TXN_STATUS_PAID,
+              input.to_account_id,
+              input.from_account_id,
+              desc
+            )
+        : conn
+            .prepare(`
+              INSERT INTO kb_transactions (
+                txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
+                txn_ref_number_char, txn_status, bank_account_id, txn_description, txn_firm_id
+              ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 1)
+            `)
+            .run(
+              TXN_TYPE_BANK_TO_BANK,
+              input.transfer_date,
+              input.amount,
+              input.amount,
+              refNumber,
+              TXN_STATUS_PAID,
+              input.to_account_id,
+              desc
+            );
 
       const txnId = Number(insTxn.lastInsertRowid);
 
-      // 3. Atomically update balances: Deduct from source, add to destination
       conn
         .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
         .run(input.amount, input.from_account_id);
@@ -370,35 +551,318 @@ export class BankingRepository {
         .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?')
         .run(input.amount, input.to_account_id);
 
-      // 4. Double-Entry Posting (Contra Entry)
-      const jvRes = conn
-        .prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
-          VALUES (?, ?, ?, ?, ?)
-        `)
-        .run(`JV-${refNumber}`, input.transfer_date, refNumber, txnId, desc);
+      const cashCoaId = this.getOrCreateCoaId(conn, '1010', 'Cash-in-Hand', 'ASSET');
+      const bankCoaId = this.getOrCreateCoaId(conn, '1020', 'Bank Accounts', 'ASSET');
 
-      const entryId = Number(jvRes.lastInsertRowid);
-
-      // Map to chart of accounts
-      const toAccId = input.to_account_id === 1 ? 1 : 2; // 1010 Cash or 1020 Bank
-      const fromAccId = input.from_account_id === 1 ? 1 : 2;
-
-      conn
-        .prepare(`
-          INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
-          VALUES (?, ?, ?, 0, ?)
-        `)
-        .run(entryId, toAccId, input.amount, `Debit to ${toRow.account_name}`);
-
-      conn
-        .prepare(`
-          INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
-          VALUES (?, ?, 0, ?, ?)
-        `)
-        .run(entryId, fromAccId, input.amount, `Credit from ${fromRow.account_name}`);
+      this.postDoubleEntry(conn, {
+        entryNumber: `JV-${refNumber}`,
+        entryDate: input.transfer_date,
+        referenceNumber: refNumber,
+        txnId,
+        notes: desc,
+        debitCoaId: input.to_account_id === 1 ? cashCoaId : bankCoaId,
+        creditCoaId: input.from_account_id === 1 ? cashCoaId : bankCoaId,
+        amount: input.amount,
+        debitNarration: `Debit to ${toRow.account_name}`,
+        creditNarration: `Credit from ${fromRow.account_name}`,
+      });
 
       return { success: true, txn_id: txnId, ref_number: refNumber };
+    });
+  }
+
+  public getAccountStatement(
+    accountId: number,
+    filter?: { startDate?: string; endDate?: string }
+  ): AccountStatementResult {
+    const conn = this.getConn();
+    const accountRow = conn
+      .prepare(`
+        SELECT account_id, COALESCE(NULLIF(account_name, ''), account_display_name) as account_name,
+               account_display_name, bank_name, account_number, ifsc_code, upi_id,
+               opening_balance, current_balance, account_type, is_default, is_active
+        FROM kb_bank_accounts WHERE account_id = ?
+      `)
+      .get(accountId) as any;
+    if (!accountRow) throw new Error(`Account ${accountId} not found`);
+
+    const account: BankAccount = {
+      account_id: accountRow.account_id,
+      account_name: accountRow.account_name || 'Account',
+      account_display_name: accountRow.account_display_name || accountRow.account_name || 'Account',
+      bank_name: accountRow.bank_name || '',
+      account_number: accountRow.account_number || '',
+      ifsc_code: accountRow.ifsc_code || '',
+      upi_id: accountRow.upi_id || '',
+      opening_balance: Number(accountRow.opening_balance || 0),
+      current_balance: Number(accountRow.current_balance || 0),
+      account_type: accountRow.account_type === 2 ? 'CASH' : accountRow.account_type === 3 ? 'OD_LOAN' : 'BANK',
+      is_default: Number(accountRow.is_default || 0),
+      is_active: Number(accountRow.is_active || 1),
+    };
+
+    const rawEvents: Array<Omit<AccountStatementEntry, 'running_balance'> & { sortOrder: number }> = [];
+
+    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
+    const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+    const isCash = accountId === 1 || account.account_type === 'CASH';
+
+    // 1. Transactions touching this account (Sales/Purchases/Payments/Expenses/Contra/Bank Adj)
+    const txnSql = `
+      SELECT t.txn_id, t.txn_type, t.txn_date, t.txn_cash_amount, t.txn_ref_number_char,
+             t.txn_description, t.bank_account_id,
+             ${hasFromCol ? 't.from_bank_account_id,' : 'NULL as from_bank_account_id,'}
+             t.cheque_number, n.full_name as party_name
+      FROM kb_transactions t
+      LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+      WHERE t.txn_status != 4
+        AND COALESCE(t.cheque_number, '') = ''
+        AND (
+          t.bank_account_id = ?
+          ${hasFromCol ? 'OR t.from_bank_account_id = ?' : ''}
+          ${isCash ? 'OR (t.bank_account_id IS NULL AND t.txn_payment_type_id = 1 AND t.txn_cash_amount > 0)' : ''}
+        )
+      ORDER BY t.txn_date ASC, t.txn_id ASC
+    `;
+
+    const txnParams = hasFromCol ? [accountId, accountId] : [accountId];
+    const txns = conn.prepare(txnSql).all(...txnParams) as any[];
+
+    for (const t of txns) {
+      const amt = Number(t.txn_cash_amount || 0);
+      if (amt <= 0) continue;
+
+      let typeLabel = 'Transaction';
+      let deposit = 0;
+      let withdrawal = 0;
+
+      switch (t.txn_type) {
+        case TXN_TYPE_SALE_INVOICE:
+        case TXN_TYPE_POS_SALE:
+          typeLabel = t.txn_type === TXN_TYPE_POS_SALE ? 'POS Sale' : 'Sale Invoice';
+          deposit = amt;
+          break;
+        case TXN_TYPE_SALE_RETURN:
+          typeLabel = 'Credit Note Refund';
+          withdrawal = amt;
+          break;
+        case TXN_TYPE_PURCHASE_BILL:
+          typeLabel = 'Purchase Bill';
+          withdrawal = amt;
+          break;
+        case TXN_TYPE_PURCHASE_RETURN:
+          typeLabel = 'Debit Note Refund';
+          deposit = amt;
+          break;
+        case TXN_TYPE_PAYMENT_IN:
+          typeLabel = 'Payment-In';
+          deposit = amt;
+          break;
+        case TXN_TYPE_PAYMENT_OUT:
+          typeLabel = 'Payment-Out';
+          withdrawal = amt;
+          break;
+        case TXN_TYPE_EXPENSE:
+          typeLabel = 'Expense';
+          withdrawal = amt;
+          break;
+        case TXN_TYPE_CASH_ADD:
+          typeLabel = 'Balance Add (+)';
+          deposit = amt;
+          break;
+        case TXN_TYPE_CASH_REDUCE:
+          typeLabel = 'Balance Reduce (-)';
+          withdrawal = amt;
+          break;
+        case TXN_TYPE_BANK_TO_BANK:
+          if (t.from_bank_account_id === accountId) {
+            typeLabel = 'Contra Transfer Out';
+            withdrawal = amt;
+          } else {
+            typeLabel = 'Contra Transfer In';
+            deposit = amt;
+          }
+          break;
+        default:
+          deposit = amt;
+      }
+
+      rawEvents.push({
+        id: `TXN-${t.txn_id}-${withdrawal > 0 ? 'W' : 'D'}`,
+        txn_id: t.txn_id,
+        txn_type: t.txn_type,
+        type_label: typeLabel,
+        ref_number: t.txn_ref_number_char || `#${t.txn_id}`,
+        party_or_desc: t.party_name || t.txn_description || typeLabel,
+        entry_date: String(t.txn_date || '').slice(0, 10),
+        deposit_amount: deposit,
+        withdrawal_amount: withdrawal,
+        sortOrder: t.txn_id,
+      });
+    }
+
+    // 2. Cash Adjustments table (for Cash Drawer)
+    if (isCash) {
+      const cashAdjs = conn
+        .prepare('SELECT adj_id, adj_date, adj_type, amount, description FROM kb_cash_adjustments ORDER BY adj_date ASC, adj_id ASC')
+        .all() as any[];
+      for (const a of cashAdjs) {
+        const isAdd = a.adj_type === TXN_TYPE_CASH_ADD;
+        rawEvents.push({
+          id: `CADJ-${a.adj_id}`,
+          txn_id: null,
+          txn_type: a.adj_type,
+          type_label: isAdd ? 'Cash Add (+)' : 'Cash Reduce (-)',
+          ref_number: `CADJ-${String(a.adj_id).padStart(4, '0')}`,
+          party_or_desc: a.description || (isAdd ? 'Cash Added' : 'Cash Reduced'),
+          entry_date: String(a.adj_date || '').slice(0, 10),
+          deposit_amount: isAdd ? Number(a.amount || 0) : 0,
+          withdrawal_amount: !isAdd ? Number(a.amount || 0) : 0,
+          sortOrder: 100000 + a.adj_id,
+        });
+      }
+    }
+
+    // 3. Cleared Cheques settled through this Bank Account
+    const clearedCheques = conn
+      .prepare(`
+        SELECT c.cheque_id, c.txn_id, c.cheque_number, c.direction, c.amount,
+               COALESCE(c.cleared_date, c.cheque_date) as eff_date,
+               n.full_name as party_name
+        FROM kb_cheque_register c
+        LEFT JOIN kb_names n ON c.party_id = n.name_id
+        WHERE c.target_bank_id = ? AND c.status = ?
+        ORDER BY eff_date ASC, c.cheque_id ASC
+      `)
+      .all(accountId, CHEQUE_STATUS_CLEARED) as any[];
+
+    for (const c of clearedCheques) {
+      const isInward = c.direction === 'INWARD';
+      rawEvents.push({
+        id: `CHQ-${c.cheque_id}`,
+        txn_id: c.txn_id || null,
+        txn_type: isInward ? TXN_TYPE_PAYMENT_IN : TXN_TYPE_PAYMENT_OUT,
+        type_label: isInward ? 'Cheque Cleared (+)' : 'Cheque Paid (-)',
+        ref_number: `CHQ-${c.cheque_number}`,
+        party_or_desc: c.party_name || `Cheque #${c.cheque_number}`,
+        entry_date: String(c.eff_date || '').slice(0, 10),
+        deposit_amount: isInward ? Number(c.amount || 0) : 0,
+        withdrawal_amount: !isInward ? Number(c.amount || 0) : 0,
+        sortOrder: 200000 + c.cheque_id,
+      });
+    }
+
+    // 4. Loan Transactions touching this bank/cash account
+    const loanCols = conn.prepare('PRAGMA table_info(kb_loan_transactions)').all() as any[];
+    const hasLoanBankCol = loanCols.some((c) => c.name === 'bank_account_id');
+    if (hasLoanBankCol) {
+      const loanTxns = conn
+        .prepare(`
+          SELECT lt.txn_id, lt.payment_date, lt.txn_kind, lt.principal_paid, lt.interest_paid, lt.ref_no, lt.notes,
+                 l.account_name, l.loan_type
+          FROM kb_loan_transactions lt
+          JOIN kb_loans l ON lt.loan_id = l.loan_id
+          WHERE lt.bank_account_id = ?
+          ORDER BY lt.payment_date ASC, lt.txn_id ASC
+        `)
+        .all(accountId) as any[];
+      for (const lt of loanTxns) {
+        const total = Number(lt.principal_paid || 0) + Number(lt.interest_paid || 0);
+        if (total <= 0) continue;
+        const isInflow =
+          (lt.txn_kind === 'DISBURSAL' || lt.txn_kind === 'TOP_UP')
+            ? lt.loan_type === 'BORROWED'
+            : lt.loan_type === 'LENT';
+        rawEvents.push({
+          id: `LOAN-${lt.txn_id}`,
+          txn_id: null,
+          txn_type: null,
+          type_label: lt.txn_kind === 'EMI' ? 'Loan EMI' : lt.txn_kind === 'TOP_UP' ? 'Loan Top-Up' : 'Loan Disbursal',
+          ref_number: lt.ref_no || `LN-${lt.txn_id}`,
+          party_or_desc: `${lt.account_name}${lt.notes ? ` (${lt.notes})` : ''}`,
+          entry_date: String(lt.payment_date || '').slice(0, 10),
+          deposit_amount: isInflow ? total : 0,
+          withdrawal_amount: !isInflow ? total : 0,
+          sortOrder: 300000 + lt.txn_id,
+        });
+      }
+    }
+
+    // Sort chronologically & compute running balance
+    rawEvents.sort((a, b) => {
+      const cmp = a.entry_date.localeCompare(b.entry_date);
+      if (cmp !== 0) return cmp;
+      return a.sortOrder - b.sortOrder;
+    });
+
+    let running = account.opening_balance;
+    let totalDeposits = 0;
+    let totalWithdrawals = 0;
+    const allWithRunning: AccountStatementEntry[] = rawEvents.map((ev) => {
+      running = running + ev.deposit_amount - ev.withdrawal_amount;
+      return {
+        id: ev.id,
+        txn_id: ev.txn_id,
+        txn_type: ev.txn_type,
+        type_label: ev.type_label,
+        ref_number: ev.ref_number,
+        party_or_desc: ev.party_or_desc,
+        entry_date: ev.entry_date,
+        deposit_amount: ev.deposit_amount,
+        withdrawal_amount: ev.withdrawal_amount,
+        running_balance: running,
+      };
+    });
+
+    const filtered = allWithRunning.filter((e) => {
+      if (filter?.startDate && e.entry_date < filter.startDate) return false;
+      if (filter?.endDate && e.entry_date > filter.endDate) return false;
+      return true;
+    });
+
+    for (const e of filtered) {
+      totalDeposits += e.deposit_amount;
+      totalWithdrawals += e.withdrawal_amount;
+    }
+
+    return {
+      account,
+      openingBalance: account.opening_balance,
+      closingBalance: account.current_balance,
+      totalDeposits,
+      totalWithdrawals,
+      entries: filtered.reverse(), // newest first for crisp UI reading while keeping chronological running balances
+    };
+  }
+
+  public createChequeEntry(rawInput: CreateChequeInput): ChequeRecord {
+    const input = CreateChequeSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const res = conn
+        .prepare(`
+          INSERT INTO kb_cheque_register (
+            party_id, cheque_number, cheque_date, bank_name,
+            direction, amount, status, target_bank_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          input.party_id ?? null,
+          input.cheque_number.trim(),
+          input.cheque_date,
+          input.bank_name || '',
+          input.direction,
+          input.amount,
+          CHEQUE_STATUS_PENDING,
+          input.target_bank_id ?? null
+        );
+
+      const chequeId = Number(res.lastInsertRowid);
+      const list = this.listCheques();
+      const found = list.find((c) => c.cheque_id === chequeId);
+      if (!found) throw new Error('Created cheque could not be loaded');
+      return found;
     });
   }
 
@@ -479,15 +943,12 @@ export class BankingRepository {
       const targetBankId = input.target_bank_id || cheque.target_bank_id || 1;
       const clearedDate = input.cleared_date || new Date().toISOString().split('T')[0];
 
-      // 1. Transitioning to CLEARED (3)
       if (newStatus === CHEQUE_STATUS_CLEARED && prevStatus !== CHEQUE_STATUS_CLEARED) {
         if (cheque.direction === 'INWARD') {
-          // Increase target bank balance
           conn
             .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?')
             .run(cheque.amount, targetBankId);
         } else {
-          // Decrease target bank balance
           conn
             .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
             .run(cheque.amount, targetBankId);
@@ -501,12 +962,30 @@ export class BankingRepository {
           `)
           .run(CHEQUE_STATUS_CLEARED, targetBankId, clearedDate, input.cheque_id);
 
+        const bankCoaId =
+          targetBankId === 1
+            ? this.getOrCreateCoaId(conn, '1010', 'Cash-in-Hand', 'ASSET')
+            : this.getOrCreateCoaId(conn, '1020', 'Bank Accounts', 'ASSET');
+        const chqHandCoaId = this.getOrCreateCoaId(conn, '1015', 'Cheques in Hand', 'ASSET');
+        const desc = `Cheque #${cheque.cheque_number} cleared (${cheque.direction})`;
+
+        this.postDoubleEntry(conn, {
+          entryNumber: `JV-CHQCLR-${cheque.cheque_id}`,
+          entryDate: clearedDate,
+          referenceNumber: `CHQ-${cheque.cheque_number}`,
+          txnId: cheque.txn_id || null,
+          notes: desc,
+          debitCoaId: cheque.direction === 'INWARD' ? bankCoaId : chqHandCoaId,
+          creditCoaId: cheque.direction === 'INWARD' ? chqHandCoaId : bankCoaId,
+          amount: Number(cheque.amount || 0),
+          debitNarration: desc,
+          creditNarration: desc,
+        });
+
         return true;
       }
 
-      // 2. Transitioning to BOUNCED (4)
       if (newStatus === CHEQUE_STATUS_BOUNCED) {
-        // If cheque was already cleared previously, reverse bank balance
         if (prevStatus === CHEQUE_STATUS_CLEARED) {
           if (cheque.direction === 'INWARD') {
             conn
@@ -519,16 +998,13 @@ export class BankingRepository {
           }
         }
 
-        // Cheque bounced: Rollback party balance and linked invoices!
         if (cheque.direction === 'INWARD') {
-          // Customer cheque bounced: Customer owes us again!
           if (cheque.party_id) {
             conn
               .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
               .run(cheque.amount, cheque.party_id);
           }
 
-          // Restore linked invoices if payment transaction exists
           if (cheque.txn_id) {
             const links = conn
               .prepare('SELECT invoice_txn_id, allocated_amount FROM kb_linked_transactions WHERE payment_txn_id = ?')
@@ -550,13 +1026,11 @@ export class BankingRepository {
               }
             }
 
-            // Mark the payment transaction as cancelled
             conn
               .prepare('UPDATE kb_transactions SET txn_status = 4, txn_description = txn_description || " [CHEQUE BOUNCED]" WHERE txn_id = ?')
               .run(cheque.txn_id);
           }
         } else {
-          // OUTWARD cheque bounced: We still owe supplier
           if (cheque.party_id) {
             conn
               .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
@@ -601,7 +1075,6 @@ export class BankingRepository {
         return true;
       }
 
-      // 3. Mark as DEPOSITED or PENDING
       conn
         .prepare('UPDATE kb_cheque_register SET status = ?, target_bank_id = ? WHERE cheque_id = ?')
         .run(newStatus, targetBankId, input.cheque_id);

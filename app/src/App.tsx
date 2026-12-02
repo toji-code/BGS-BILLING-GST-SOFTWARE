@@ -16,7 +16,11 @@ import { ExpensesView } from './features/expenses/ExpensesView';
 import { WarehousesView } from './features/inventory/WarehousesView';
 import { BatchSerialTrackerView } from './features/inventory/BatchSerialTrackerView';
 import { ManufacturingView } from './features/manufacturing/ManufacturingView';
-import { CashBankView } from './features/banking/CashBankView';
+import { BankAccountsView } from './features/banking/BankAccountsView';
+import { CashInHandView } from './features/banking/CashInHandView';
+import { ChequesSettlementsView } from './features/banking/ChequesSettlementsView';
+import { LoanAccountsView } from './features/banking/LoanAccountsView';
+import { FixedAssetsView } from './features/banking/FixedAssetsView';
 import { AccountingView } from './features/accounting/AccountingView';
 import { ReportsView } from './features/reports/ReportsView';
 import { DataPortabilityView } from './features/data-portability/DataPortabilityView';
@@ -83,12 +87,16 @@ export const App: React.FC = () => {
         return <ExpensesView />;
       case 'banking':
       case 'banking-banks':
-      case 'banking-cash':
-      case 'banking-cheques':
-      case 'banking-loans':
-      case 'banking-assets':
       case 'banking-upi':
-        return <CashBankView />;
+        return <BankAccountsView />;
+      case 'banking-cash':
+        return <CashInHandView />;
+      case 'banking-cheques':
+        return <ChequesSettlementsView />;
+      case 'banking-loans':
+        return <LoanAccountsView />;
+      case 'banking-assets':
+        return <FixedAssetsView />;
       case 'warehouses':
         return <WarehousesView />;
       case 'batch-serial':

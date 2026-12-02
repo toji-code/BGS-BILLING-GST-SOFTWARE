@@ -1,0 +1,1204 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Landmark,
+  Plus,
+  Search,
+  QrCode,
+  Edit2,
+  ChevronDown,
+  ArrowRightLeft,
+  ArrowUpRight,
+  ArrowDownLeft,
+  SlidersHorizontal,
+  MoreVertical,
+  Printer,
+  ExternalLink,
+  XCircle,
+  Check,
+  Building2,
+} from 'lucide-react';
+import { useBankingStore } from '../../store/banking.store';
+import { useUIStore } from '../../store/ui.store';
+import { usePrintStore } from '../../store/print.store';
+import { useCompanyStore } from '../../store/company.store';
+import { AccountStatementEntry, BankAccount } from '../../types/banking';
+import { PrintPreviewTarget } from '../../types/print';
+import { UpiQrCode } from '../../components/common/UpiQrCode';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import {
+  getPresetDateRange,
+  StandardDatePreset,
+  TransactionFilterBar,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { exportReportToExcel } from '../../utils/export-utils';
+import { toLocalYMD } from '../../utils/date';
+
+type BankStmtSortCol = 'type' | 'ref' | 'party' | 'date' | 'deposit' | 'withdrawal' | 'balance';
+
+function maskAccountNumber(accNo?: string): string {
+  const s = (accNo || '').trim();
+  if (!s) return 'No A/C #';
+  if (s.length <= 4) return s;
+  return `•••• ${s.slice(-4)}`;
+}
+
+export const BankAccountsView: React.FC = () => {
+  const {
+    accounts,
+    accountStatement,
+    loadAccounts,
+    loadCashSummary,
+    loadAccountStatement,
+    createAccount,
+    updateAccount,
+    transferBankToBank,
+    adjustBankBalance,
+  } = useBankingStore();
+  const { currentRoute, setCurrentRoute, setAnalyticsMode, openEditableTransaction } = useUIStore();
+  const { config: printConfig, loadConfig: loadPrintConfig, setBusinessUpi } = usePrintStore();
+  const { activeCompany } = useCompanyStore();
+
+  const bankAccounts = useMemo(
+    () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
+    [accounts]
+  );
+
+  const [selectedBankId, setSelectedBankId] = useState<number | null>(null);
+  const [accountSearch, setAccountSearch] = useState('');
+
+  // Statement Filters
+  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_year');
+  const [startDate, setStartDate] = useState(defaultRange.startDate);
+  const [endDate, setEndDate] = useState(defaultRange.endDate);
+
+  // Action Dropdowns & Row Menus
+  const [depositMenuOpen, setDepositMenuOpen] = useState(false);
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
+
+  // Modals
+  const [isBankModalOpen, setIsBankModalOpen] = useState(false);
+  const [editingBank, setEditingBank] = useState<BankAccount | null>(null);
+  const [bankForm, setBankForm] = useState({
+    account_name: '',
+    bank_name: '',
+    account_number: '',
+    ifsc_code: '',
+    upi_id: '',
+    opening_balance: 0,
+    account_type: 'BANK' as 'BANK' | 'OD_LOAN',
+    is_default: false,
+  });
+
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferForm, setTransferForm] = useState({
+    from_account_id: 1,
+    to_account_id: 2,
+    amount: 0,
+    transfer_date: toLocalYMD(new Date()),
+    reference_number: '',
+    description: '',
+  });
+
+  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  const [adjustForm, setAdjustForm] = useState({
+    direction: 'ADD' as 'ADD' | 'REDUCE',
+    reason: 'INTEREST' as 'INTEREST' | 'CHARGES' | 'OPENING_ADJ' | 'OTHER',
+    amount: 0,
+    adj_date: toLocalYMD(new Date()),
+    description: '',
+  });
+
+  const [upiPreviewBank, setUpiPreviewBank] = useState<BankAccount | null>(null);
+  const [isBusinessUpiOpen, setIsBusinessUpiOpen] = useState(false);
+  const [businessUpiInput, setBusinessUpiInput] = useState('');
+  const [businessUpiPayeeInput, setBusinessUpiPayeeInput] = useState('');
+  const [upiSavedToast, setUpiSavedToast] = useState(false);
+
+  useEffect(() => {
+    loadAccounts();
+    loadCashSummary();
+    loadPrintConfig();
+  }, [loadAccounts, loadCashSummary, loadPrintConfig]);
+
+  useEffect(() => {
+    const onChanged = () => {
+      loadAccounts();
+      loadCashSummary();
+      if (selectedBankId) loadAccountStatement(selectedBankId, { startDate, endDate });
+    };
+    window.addEventListener('bgs:data-changed', onChanged);
+    return () => window.removeEventListener('bgs:data-changed', onChanged);
+  }, [loadAccounts, loadCashSummary, loadAccountStatement, selectedBankId, startDate, endDate]);
+
+  useEffect(() => {
+    if (bankAccounts.length > 0 && (!selectedBankId || !bankAccounts.some((b) => b.account_id === selectedBankId))) {
+      setSelectedBankId(bankAccounts[0].account_id);
+    }
+  }, [bankAccounts, selectedBankId]);
+
+  useEffect(() => {
+    if (selectedBankId) {
+      loadAccountStatement(selectedBankId, { startDate, endDate });
+    }
+  }, [selectedBankId, startDate, endDate, loadAccountStatement]);
+
+  useEffect(() => {
+    if (currentRoute === 'banking-upi') {
+      setBusinessUpiInput(printConfig.upiId || '');
+      setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
+      setIsBusinessUpiOpen(true);
+    }
+  }, [currentRoute, printConfig.upiId, printConfig.upiPayeeName, activeCompany?.name]);
+
+  const activeBank = useMemo(
+    () => bankAccounts.find((b) => b.account_id === selectedBankId) || null,
+    [bankAccounts, selectedBankId]
+  );
+
+  const totalBankBalance = useMemo(
+    () => bankAccounts.reduce((s, b) => s + Number(b.current_balance || 0), 0),
+    [bankAccounts]
+  );
+
+  const filteredRailBanks = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    if (!q) return bankAccounts;
+    return bankAccounts.filter(
+      (b) =>
+        b.account_name.toLowerCase().includes(q) ||
+        (b.bank_name || '').toLowerCase().includes(q) ||
+        (b.account_number || '').toLowerCase().includes(q)
+    );
+  }, [bankAccounts, accountSearch]);
+
+  const filteredEntries = useMemo(() => {
+    const entries = accountStatement?.account.account_id === selectedBankId ? accountStatement.entries : [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (e) =>
+        e.type_label.toLowerCase().includes(q) ||
+        e.ref_number.toLowerCase().includes(q) ||
+        e.party_or_desc.toLowerCase().includes(q)
+    );
+  }, [accountStatement, selectedBankId, searchQuery]);
+
+  const { sortState, toggleSort, sortedItems } = useTableSort<AccountStatementEntry, BankStmtSortCol>(
+    filteredEntries,
+    {
+      type: (r) => r.type_label,
+      ref: (r) => r.ref_number,
+      party: (r) => r.party_or_desc,
+      date: (r) => r.entry_date,
+      deposit: (r) => r.deposit_amount,
+      withdrawal: (r) => r.withdrawal_amount,
+      balance: (r) => r.running_balance,
+    }
+  );
+
+  const openAddBank = () => {
+    setEditingBank(null);
+    setBankForm({
+      account_name: '',
+      bank_name: '',
+      account_number: '',
+      ifsc_code: '',
+      upi_id: '',
+      opening_balance: 0,
+      account_type: 'BANK',
+      is_default: bankAccounts.length === 0,
+    });
+    setIsBankModalOpen(true);
+  };
+
+  const openEditBank = (acc: BankAccount) => {
+    setEditingBank(acc);
+    setBankForm({
+      account_name: acc.account_name,
+      bank_name: acc.bank_name || '',
+      account_number: acc.account_number || '',
+      ifsc_code: acc.ifsc_code || '',
+      upi_id: acc.upi_id || '',
+      opening_balance: acc.opening_balance,
+      account_type: acc.account_type === 'OD_LOAN' ? 'OD_LOAN' : 'BANK',
+      is_default: acc.is_default === 1,
+    });
+    setIsBankModalOpen(true);
+  };
+
+  const handleSaveBank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingBank) {
+      await updateAccount(editingBank.account_id, bankForm);
+    } else {
+      await createAccount(bankForm);
+    }
+    setIsBankModalOpen(false);
+  };
+
+  const openContraMode = (mode: 'BANK_TO_CASH' | 'CASH_TO_BANK' | 'BANK_TO_BANK') => {
+    setDepositMenuOpen(false);
+    const activeId = activeBank?.account_id || bankAccounts[0]?.account_id || 2;
+    const otherBank = bankAccounts.find((b) => b.account_id !== activeId)?.account_id || activeId;
+
+    setTransferForm({
+      from_account_id:
+        mode === 'BANK_TO_CASH' ? activeId : mode === 'CASH_TO_BANK' ? 1 : activeId,
+      to_account_id:
+        mode === 'BANK_TO_CASH' ? 1 : mode === 'CASH_TO_BANK' ? activeId : otherBank,
+      amount: 0,
+      transfer_date: toLocalYMD(new Date()),
+      reference_number: '',
+      description: '',
+    });
+    setTransferModalOpen(true);
+  };
+
+  const handleSaveTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (transferForm.from_account_id === transferForm.to_account_id) return;
+    const ok = await transferBankToBank(transferForm);
+    if (ok) {
+      setTransferModalOpen(false);
+      if (selectedBankId) await loadAccountStatement(selectedBankId, { startDate, endDate });
+    }
+  };
+
+  const handleSaveAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeBank) return;
+    const ok = await adjustBankBalance({
+      account_id: activeBank.account_id,
+      ...adjustForm,
+    });
+    if (ok) setAdjustModalOpen(false);
+  };
+
+  const handleExportExcel = () => {
+    exportReportToExcel(
+      `Bank_Statement_${activeBank?.account_name || 'All'}_${startDate}_${endDate}`,
+      [
+        {
+          name: 'Bank Statement',
+          data: sortedItems.map((r) => ({
+            Date: r.entry_date,
+            Type: r.type_label,
+            'Reference ID': r.ref_number,
+            'Party / Description': r.party_or_desc,
+            'Deposit (+₹)': r.deposit_amount,
+            'Withdrawal (-₹)': r.withdrawal_amount,
+            'Running Balance (₹)': r.running_balance,
+          })),
+        },
+      ]
+    );
+  };
+
+  const handlePrintStatement = () => {
+    if (!activeBank) return;
+    setPrintTarget({
+      kind: 'report',
+      report: {
+        title: `BANK ACCOUNT STATEMENT — ${activeBank.account_name}`,
+        subtitle: `${activeBank.bank_name || ''} ${activeBank.account_number ? `• A/C: ${activeBank.account_number}` : ''} ${activeBank.ifsc_code ? `• IFSC: ${activeBank.ifsc_code}` : ''}`.trim(),
+        dateRange: `${startDate} to ${endDate}`,
+        summaryCards: [
+          {
+            label: 'Opening Balance',
+            value: `₹${(accountStatement?.openingBalance ?? activeBank.opening_balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Total Deposits',
+            value: `₹${(accountStatement?.totalDeposits || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Total Withdrawals',
+            value: `₹${(accountStatement?.totalWithdrawals || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Closing Balance',
+            value: `₹${activeBank.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+        ],
+        columns: [
+          { key: 'date', label: 'Date', isMono: true },
+          { key: 'type', label: 'Type' },
+          { key: 'ref', label: 'Ref No', isMono: true },
+          { key: 'party', label: 'Party / Description' },
+          { key: 'deposit', label: 'Deposit (+₹)', align: 'right', isCurrency: true },
+          { key: 'withdrawal', label: 'Withdrawal (-₹)', align: 'right', isCurrency: true },
+          { key: 'balance', label: 'Running Bal (₹)', align: 'right', isCurrency: true },
+        ],
+        rows: sortedItems.map((r) => ({
+          date: r.entry_date,
+          type: r.type_label,
+          ref: r.ref_number,
+          party: r.party_or_desc,
+          deposit: r.deposit_amount > 0 ? `₹${r.deposit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+          withdrawal: r.withdrawal_amount > 0 ? `₹${r.withdrawal_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+          balance: `₹${r.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        })),
+      },
+    });
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-background overflow-hidden">
+      {/* Top Header */}
+      <div className="px-6 py-3 border-b border-border bg-card/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+            <Landmark className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-lg font-bold text-foreground">Bank Accounts</h1>
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                Total Bank Balance: ₹{totalBankBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Master-detail bank ledger, UPI QR billing handles &amp; contra transfers
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setBusinessUpiInput(printConfig.upiId || '');
+              setBusinessUpiPayeeInput(printConfig.upiPayeeName || activeCompany?.name || '');
+              setIsBusinessUpiOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-semibold flex items-center gap-1.5 transition"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>{printConfig.upiId ? `UPI: ${printConfig.upiId}` : 'Setup Business UPI'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openContraMode('BANK_TO_CASH')}
+            className="px-3 py-1.5 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 transition"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 text-primary" />
+            <span>Contra Transfer</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddBank}
+            className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Bank</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Master-Detail Split Workspace (~28% Left / ~72% Right) */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* LEFT MASTER RAIL */}
+        <div className="w-full md:w-[28%] md:min-w-[260px] md:max-w-[360px] border-r border-border bg-card/30 flex flex-col overflow-hidden">
+          <div className="p-3 border-b border-border">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search by Account / Bank Name"
+                value={accountSearch}
+                onChange={(e) => setAccountSearch(e.target.value)}
+                className="w-full h-8 pl-8 pr-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
+
+          <div className="px-3 py-1.5 bg-secondary/40 border-b border-border text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex justify-between">
+            <span>Account Name</span>
+            <span>Balance</span>
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-border/50">
+            {filteredRailBanks.length === 0 ? (
+              <div className="p-8 text-center space-y-2 text-xs text-muted-foreground">
+                <Landmark className="w-8 h-8 mx-auto opacity-30" />
+                <p>No bank accounts added yet</p>
+                <button
+                  type="button"
+                  onClick={openAddBank}
+                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold"
+                >
+                  + Add First Bank
+                </button>
+              </div>
+            ) : (
+              filteredRailBanks.map((acc) => {
+                const isSelected = activeBank?.account_id === acc.account_id;
+                return (
+                  <button
+                    key={acc.account_id}
+                    type="button"
+                    onClick={() => setSelectedBankId(acc.account_id)}
+                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                      isSelected
+                        ? 'bg-sky-50 dark:bg-sky-950/35 border-l-4 border-sky-600'
+                        : 'hover:bg-secondary/40 border-l-4 border-transparent'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-xs text-foreground truncate">
+                          {acc.account_name}
+                        </span>
+                        {acc.is_default === 1 && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-primary/15 text-primary font-bold">
+                            DEFAULT
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono truncate mt-0.5">
+                        {acc.bank_name ? `${acc.bank_name} • ` : ''}
+                        {maskAccountNumber(acc.account_number)}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`text-xs font-mono font-bold block ${
+                          acc.current_balance >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-500'
+                        }`}
+                      >
+                        ₹{acc.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                      {acc.upi_id && (
+                        <span className="text-[9.5px] text-indigo-500 font-semibold">UPI Ready</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT DETAIL WORKSPACE */}
+        <div className="flex-1 flex flex-col overflow-hidden bg-background">
+          {activeBank ? (
+            <>
+              {/* Active Bank Account Header Card */}
+              <div className="px-5 py-3.5 border-b border-border bg-card/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Building2 className="w-4 h-4 text-sky-600" />
+                    <h2 className="text-base font-bold text-foreground">{activeBank.account_name}</h2>
+                    {activeBank.bank_name && (
+                      <span className="text-xs text-muted-foreground">({activeBank.bank_name})</span>
+                    )}
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${
+                        activeBank.current_balance >= 0
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-rose-500/10 text-rose-500'
+                      }`}
+                    >
+                      ₹{activeBank.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-mono">
+                    <span>A/C: {activeBank.account_number || '—'}</span>
+                    <span>IFSC: {activeBank.ifsc_code || '—'}</span>
+                    {activeBank.upi_id && (
+                      <span className="text-indigo-500 font-semibold">UPI: {activeBank.upi_id}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeBank.upi_id && (
+                    <button
+                      type="button"
+                      onClick={() => setUpiPreviewBank(activeBank)}
+                      className="px-2.5 py-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>Show UPI QR</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openEditBank(activeBank)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/60 hover:bg-secondary text-foreground text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit Bank</span>
+                  </button>
+
+                  {/* Deposit / Withdraw Split Dropdown */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setDepositMenuOpen((o) => !o)}
+                      className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                      <span>Deposit / Withdraw</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+
+                    {depositMenuOpen && (
+                      <div className="absolute right-0 mt-1.5 w-64 rounded-xl border border-border bg-card shadow-xl z-40 py-1.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => openContraMode('BANK_TO_CASH')}
+                          className="w-full px-3.5 py-2 text-left hover:bg-secondary flex items-center gap-2"
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5 text-rose-500" />
+                          <span>Bank to Cash Transfer (Withdraw)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openContraMode('CASH_TO_BANK')}
+                          className="w-full px-3.5 py-2 text-left hover:bg-secondary flex items-center gap-2"
+                        >
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>Cash to Bank Transfer (Deposit)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openContraMode('BANK_TO_BANK')}
+                          className="w-full px-3.5 py-2 text-left hover:bg-secondary flex items-center gap-2"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5 text-blue-500" />
+                          <span>Bank to Bank Transfer (Contra)</span>
+                        </button>
+                        <div className="my-1 border-t border-border" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDepositMenuOpen(false);
+                            setAdjustForm({
+                              direction: 'ADD',
+                              reason: 'INTEREST',
+                              amount: 0,
+                              adj_date: toLocalYMD(new Date()),
+                              description: '',
+                            });
+                            setAdjustModalOpen(true);
+                          }}
+                          className="w-full px-3.5 py-2 text-left hover:bg-secondary flex items-center gap-2"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-amber-500" />
+                          <span>Adjust Bank Balance / Interest</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Standardized TransactionFilterBar + Statement Table */}
+              <div className="p-4 flex-1 flex flex-col overflow-hidden space-y-3">
+                <TransactionFilterBar
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  searchPlaceholder="Search statement reference, type, party..."
+                  activePreset={dateFilter}
+                  onPresetChange={(p, s, e) => {
+                    setDateFilter(p);
+                    setStartDate(s);
+                    setEndDate(e);
+                  }}
+                  startDate={startDate}
+                  endDate={endDate}
+                  onStartDateChange={(d) => {
+                    setStartDate(d);
+                    setDateFilter('custom');
+                  }}
+                  onEndDateChange={(d) => {
+                    setEndDate(d);
+                    setDateFilter('custom');
+                  }}
+                  onAnalyticsClick={() => {
+                    setAnalyticsMode('sales');
+                    setCurrentRoute('sales-analytics');
+                  }}
+                  onExportClick={handleExportExcel}
+                  exportTitle="Export Bank Statement (.xlsx)"
+                  onPrintClick={handlePrintStatement}
+                  printTitle="Print / PDF Bank Statement"
+                />
+
+                <div className="flex-1 bg-card border border-border rounded-xl overflow-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold sticky top-0 z-10">
+                      <tr>
+                        <SortableTh label="Type" sortKey="type" sortState={sortState} onSort={toggleSort} />
+                        <SortableTh label="Ref ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
+                        <SortableTh label="Party / Description" sortKey="party" sortState={sortState} onSort={toggleSort} />
+                        <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                        <SortableTh label="Deposit (+₹)" sortKey="deposit" sortState={sortState} onSort={toggleSort} align="right" />
+                        <SortableTh label="Withdrawal (-₹)" sortKey="withdrawal" sortState={sortState} onSort={toggleSort} align="right" />
+                        <SortableTh label="Balance (₹)" sortKey="balance" sortState={sortState} onSort={toggleSort} align="right" />
+                        <th className="py-2.5 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {sortedItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-12 text-center text-muted-foreground">
+                            No bank statement entries found in this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        sortedItems.map((entry) => (
+                          <tr
+                            key={entry.id}
+                            onClick={() => {
+                              if (entry.txn_id && entry.txn_type) {
+                                openEditableTransaction(entry.txn_id, entry.txn_type);
+                              }
+                            }}
+                            className={`hover:bg-primary/5 transition-colors ${
+                              entry.txn_id && entry.txn_type ? 'cursor-pointer' : ''
+                            }`}
+                          >
+                            <td className="py-2.5 px-3">
+                              <span className="px-2 py-0.5 rounded bg-secondary text-foreground text-[10.5px] font-semibold">
+                                {entry.type_label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
+                              {entry.ref_number}
+                            </td>
+                            <td className="py-2.5 px-3 text-foreground max-w-[220px] truncate">
+                              {entry.party_or_desc}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-muted-foreground">
+                              {entry.entry_date}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {entry.deposit_amount > 0
+                                ? `+₹${entry.deposit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                                : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-500">
+                              {entry.withdrawal_amount > 0
+                                ? `-₹${entry.withdrawal_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                                : '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
+                              ₹{entry.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td
+                              className="py-2.5 px-3 text-right relative"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenRowMenuId(openRowMenuId === entry.id ? null : entry.id)
+                                }
+                                className="p-1 rounded hover:bg-secondary text-muted-foreground"
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
+                              {openRowMenuId === entry.id && (
+                                <div className="absolute right-3 mt-1 w-44 rounded-lg border border-border bg-card shadow-lg z-30 py-1 text-xs">
+                                  {entry.txn_id && entry.txn_type && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenRowMenuId(null);
+                                        openEditableTransaction(entry.txn_id!, entry.txn_type!);
+                                      }}
+                                      className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                      <span>Open / Edit Voucher</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenRowMenuId(null);
+                                      handlePrintStatement();
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    <span>Print Statement</span>
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+              <Landmark className="w-12 h-12 text-muted-foreground/30" />
+              <h3 className="text-sm font-semibold">No Bank Account Selected</h3>
+              <p className="text-xs text-muted-foreground max-w-sm">
+                Add your business bank account to track deposits, withdrawals, UPI collections, and contra transfers.
+              </p>
+              <button
+                type="button"
+                onClick={openAddBank}
+                className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold"
+              >
+                + Add Bank Account
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ADD / EDIT BANK MODAL */}
+      {isBankModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <h3 className="font-bold text-base">
+                {editingBank ? 'Edit Bank Account' : 'Add Bank Account'}
+              </h3>
+              <button onClick={() => setIsBankModalOpen(false)} className="text-muted-foreground">
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveBank} className="p-6 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Account Display Name *</label>
+                  <input
+                    required
+                    value={bankForm.account_name}
+                    onChange={(e) => setBankForm({ ...bankForm, account_name: e.target.value })}
+                    placeholder="e.g. HDFC Current A/c"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Bank Name</label>
+                  <input
+                    value={bankForm.bank_name}
+                    onChange={(e) => setBankForm({ ...bankForm, bank_name: e.target.value })}
+                    placeholder="e.g. HDFC Bank"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Account Number</label>
+                  <input
+                    value={bankForm.account_number}
+                    onChange={(e) => setBankForm({ ...bankForm, account_number: e.target.value })}
+                    placeholder="50200012345678"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">IFSC Code</label>
+                  <input
+                    value={bankForm.ifsc_code}
+                    onChange={(e) => setBankForm({ ...bankForm, ifsc_code: e.target.value.toUpperCase() })}
+                    placeholder="HDFC0001234"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">UPI ID (Optional)</label>
+                  <input
+                    value={bankForm.upi_id}
+                    onChange={(e) => setBankForm({ ...bankForm, upi_id: e.target.value })}
+                    placeholder="shop@okhdfcbank"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                {!editingBank && (
+                  <div>
+                    <label className="block font-semibold text-muted-foreground mb-1">Opening Balance (₹)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={bankForm.opening_balance}
+                      onChange={(e) =>
+                        setBankForm({ ...bankForm, opening_balance: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bankForm.is_default}
+                  onChange={(e) => setBankForm({ ...bankForm, is_default: e.target.checked })}
+                  className="rounded accent-primary"
+                />
+                <span>Set as Primary / Default Bank Account</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsBankModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
+                >
+                  {editingBank ? 'Update Bank' : 'Save Bank Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CONTRA TRANSFER MODAL */}
+      {transferModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <h3 className="font-bold text-base">Contra Transfer (Bank ↔ Cash)</h3>
+              <button onClick={() => setTransferModalOpen(false)} className="text-muted-foreground">
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTransfer} className="p-6 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">From Account *</label>
+                <select
+                  value={transferForm.from_account_id}
+                  onChange={(e) =>
+                    setTransferForm({ ...transferForm, from_account_id: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.account_id} value={a.account_id}>
+                      {a.account_name} (₹{a.current_balance.toLocaleString('en-IN')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">To Account *</label>
+                <select
+                  value={transferForm.to_account_id}
+                  onChange={(e) =>
+                    setTransferForm({ ...transferForm, to_account_id: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.account_id} value={a.account_id}>
+                      {a.account_name} (₹{a.current_balance.toLocaleString('en-IN')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Amount (₹) *</label>
+                  <input
+                    required
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={transferForm.amount || ''}
+                    onChange={(e) =>
+                      setTransferForm({ ...transferForm, amount: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Date</label>
+                  <CalendarDatePicker
+                    value={transferForm.transfer_date}
+                    onChange={(val) => setTransferForm({ ...transferForm, transfer_date: val })}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Description</label>
+                <input
+                  value={transferForm.description}
+                  onChange={(e) => setTransferForm({ ...transferForm, description: e.target.value })}
+                  placeholder="Cash withdrawal / deposit notes"
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setTransferModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-sky-600 text-white font-bold"
+                >
+                  Post Contra Entry
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADJUST BANK BALANCE MODAL */}
+      {adjustModalOpen && activeBank && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <h3 className="font-bold text-base">Adjust Balance — {activeBank.account_name}</h3>
+              <button onClick={() => setAdjustModalOpen(false)} className="text-muted-foreground">
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAdjustment} className="p-6 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdjustForm({ ...adjustForm, direction: 'ADD', reason: 'INTEREST' })}
+                  className={`py-2 rounded-lg border font-bold ${
+                    adjustForm.direction === 'ADD'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'border-border'
+                  }`}
+                >
+                  + Increase Balance
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustForm({ ...adjustForm, direction: 'REDUCE', reason: 'CHARGES' })}
+                  className={`py-2 rounded-lg border font-bold ${
+                    adjustForm.direction === 'REDUCE'
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'border-border'
+                  }`}
+                >
+                  - Decrease Balance
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Reason</label>
+                  <select
+                    value={adjustForm.reason}
+                    onChange={(e) => setAdjustForm({ ...adjustForm, reason: e.target.value as any })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  >
+                    <option value="INTEREST">Bank Interest</option>
+                    <option value="CHARGES">Bank Charges / Fee</option>
+                    <option value="OPENING_ADJ">Opening Balance Adj.</option>
+                    <option value="OTHER">Other Adjustment</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Amount (₹) *</label>
+                  <input
+                    required
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={adjustForm.amount || ''}
+                    onChange={(e) =>
+                      setAdjustForm({ ...adjustForm, amount: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Date</label>
+                <CalendarDatePicker
+                  value={adjustForm.adj_date}
+                  onChange={(val) => setAdjustForm({ ...adjustForm, adj_date: val })}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Remarks</label>
+                <input
+                  value={adjustForm.description}
+                  onChange={(e) => setAdjustForm({ ...adjustForm, description: e.target.value })}
+                  placeholder="Quarterly interest / bank charges"
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setAdjustModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold">
+                  Save Adjustment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* BANK ACCOUNT UPI QR MODAL */}
+      {upiPreviewBank && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
+            <h3 className="font-bold text-base">{upiPreviewBank.account_name} — UPI QR</h3>
+            <UpiQrCode
+              upiId={upiPreviewBank.upi_id || ''}
+              payeeName={upiPreviewBank.account_name}
+              size={200}
+              showDetails
+            />
+            <button
+              type="button"
+              onClick={() => setUpiPreviewBank(null)}
+              className="w-full py-2 rounded-lg bg-secondary font-semibold text-xs"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* BUSINESS UPI ID SETUP MODAL */}
+      {isBusinessUpiOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-indigo-500" />
+                <div>
+                  <h3 className="font-bold text-base">Business UPI ID Setup</h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Automatically embedded as a dynamic payment QR on unpaid &amp; partial invoices
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setIsBusinessUpiOpen(false);
+                  if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
+                }}
+                className="text-muted-foreground"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Business UPI ID *</label>
+                  <input
+                    value={businessUpiInput}
+                    onChange={(e) => setBusinessUpiInput(e.target.value)}
+                    placeholder="yourshop@okicici"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Payee Name</label>
+                  <input
+                    value={businessUpiPayeeInput}
+                    onChange={(e) => setBusinessUpiPayeeInput(e.target.value)}
+                    placeholder={activeCompany?.name || 'Business Name'}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  />
+                </div>
+              </div>
+
+              {bankAccounts.some((b) => b.upi_id) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {bankAccounts
+                    .filter((b) => b.upi_id)
+                    .map((b) => (
+                      <button
+                        key={b.account_id}
+                        type="button"
+                        onClick={() => setBusinessUpiInput(b.upi_id || '')}
+                        className="px-2.5 py-1 rounded border border-border bg-secondary text-[11px] font-mono"
+                      >
+                        Use {b.account_name}: {b.upi_id}
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              <div className="flex justify-center">
+                <UpiQrCode
+                  upiId={businessUpiInput.trim()}
+                  payeeName={businessUpiPayeeInput.trim() || activeCompany?.name || 'Merchant'}
+                  size={150}
+                  showDetails
+                />
+              </div>
+
+              {upiSavedToast && (
+                <div className="flex items-center justify-center gap-1.5 text-emerald-500 font-semibold">
+                  <Check className="w-4 h-4" /> Saved Business UPI ID!
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsBusinessUpiOpen(false);
+                    if (currentRoute === 'banking-upi') setCurrentRoute('banking-banks');
+                  }}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await setBusinessUpi(businessUpiInput, businessUpiPayeeInput);
+                    setUpiSavedToast(true);
+                    setTimeout(() => setUpiSavedToast(false), 2500);
+                  }}
+                  className="px-5 py-2 rounded-lg bg-indigo-600 text-white font-bold"
+                >
+                  Save Business UPI
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
+    </div>
+  );
+};

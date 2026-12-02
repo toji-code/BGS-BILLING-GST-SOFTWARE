@@ -582,7 +582,7 @@ export const LeftSidebar: React.FC = () => {
         <div>
           <button
             onClick={() => {
-              navigate('banking');
+              navigate('banking-banks');
               if (!sidebarCollapsed) {
                 setBankingExpanded(!bankingExpanded);
               }

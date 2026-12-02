@@ -1,0 +1,733 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Landmark,
+  Plus,
+  TrendingDown,
+  Layers,
+  CheckCircle2,
+  Edit2,
+  Trash2,
+  XCircle,
+  RefreshCw,
+} from 'lucide-react';
+import { useBankingStore } from '../../store/banking.store';
+import { useUIStore } from '../../store/ui.store';
+import { FixedAsset } from '../../types/banking';
+import { PrintPreviewTarget } from '../../types/print';
+import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import {
+  getPresetDateRange,
+  StandardDatePreset,
+  TransactionFilterBar,
+} from '../../components/common/TransactionFilterBar';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { exportReportToExcel } from '../../utils/export-utils';
+import { toLocalYMD } from '../../utils/date';
+
+const ASSET_CATEGORIES = [
+  'Machinery & Equipment',
+  'Computers & IT',
+  'Vehicles',
+  'Furniture & Fixtures',
+  'Building & Land',
+];
+
+type AssetSortCol = 'name' | 'category' | 'date' | 'cost' | 'rate' | 'accum' | 'book' | 'status';
+
+export const FixedAssetsView: React.FC = () => {
+  const {
+    accounts,
+    fixedAssets,
+    loadAccounts,
+    loadFixedAssets,
+    createFixedAsset,
+    updateFixedAsset,
+    recordAssetDepreciation,
+    runAnnualDepreciation,
+    disposeFixedAsset,
+    deleteFixedAsset,
+  } = useBankingStore();
+  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
+
+  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_year');
+  const [startDate, setStartDate] = useState(defaultRange.startDate);
+  const [endDate, setEndDate] = useState(defaultRange.endDate);
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  const [isAssetModalOpen, setIsAssetModalOpen] = useState(false);
+  const [editingAsset, setEditingAsset] = useState<FixedAsset | null>(null);
+  const [assetForm, setAssetForm] = useState({
+    asset_name: '',
+    category: 'Machinery & Equipment',
+    serial_number: '',
+    purchase_date: toLocalYMD(new Date()),
+    purchase_cost: 0,
+    current_value: 0,
+    depreciation_rate: 15,
+    depreciation_method: 'SLM',
+    notes: '',
+  });
+
+  const [disposeAsset, setDisposeAsset] = useState<FixedAsset | null>(null);
+  const [disposeForm, setDisposeForm] = useState({
+    disposal_amount: 0,
+    disposed_date: toLocalYMD(new Date()),
+    bank_account_id: 2,
+    notes: '',
+  });
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
+
+  useEffect(() => {
+    loadAccounts();
+    loadFixedAssets();
+  }, [loadAccounts, loadFixedAssets]);
+
+  const kpis = useMemo(() => {
+    let grossCost = 0;
+    let accumDep = 0;
+    let netBook = 0;
+    let activeCount = 0;
+    for (const a of fixedAssets) {
+      grossCost += Number(a.purchase_cost || 0);
+      accumDep += Number(a.accumulated_depreciation || 0);
+      if (a.status !== 'DISPOSED') {
+        activeCount++;
+        netBook += Number(a.current_value || 0);
+      }
+    }
+    return { grossCost, accumDep, netBook, activeCount };
+  }, [fixedAssets]);
+
+  const filteredAssets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return fixedAssets.filter((a) => {
+      if (selectedCategory !== 'ALL' && a.category !== selectedCategory) return false;
+      if (!q) return true;
+      return (
+        a.asset_name.toLowerCase().includes(q) ||
+        (a.serial_number || '').toLowerCase().includes(q) ||
+        (a.category || '').toLowerCase().includes(q)
+      );
+    });
+  }, [fixedAssets, selectedCategory, searchQuery]);
+
+  const { sortState, toggleSort, sortedItems } = useTableSort<FixedAsset, AssetSortCol>(
+    filteredAssets,
+    {
+      name: (a) => a.asset_name,
+      category: (a) => a.category,
+      date: (a) => a.purchase_date,
+      cost: (a) => a.purchase_cost,
+      rate: (a) => a.depreciation_rate,
+      accum: (a) => a.accumulated_depreciation,
+      book: (a) => a.current_value,
+      status: (a) => a.status,
+    }
+  );
+
+  const notify = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3000);
+  };
+
+  const openAddModal = () => {
+    setEditingAsset(null);
+    setAssetForm({
+      asset_name: '',
+      category: 'Machinery & Equipment',
+      serial_number: '',
+      purchase_date: toLocalYMD(new Date()),
+      purchase_cost: 0,
+      current_value: 0,
+      depreciation_rate: 15,
+      depreciation_method: 'SLM',
+      notes: '',
+    });
+    setIsAssetModalOpen(true);
+  };
+
+  const openEditModal = (a: FixedAsset) => {
+    setEditingAsset(a);
+    setAssetForm({
+      asset_name: a.asset_name,
+      category: a.category || 'Machinery & Equipment',
+      serial_number: a.serial_number || '',
+      purchase_date: a.purchase_date,
+      purchase_cost: a.purchase_cost,
+      current_value: a.current_value,
+      depreciation_rate: a.depreciation_rate,
+      depreciation_method: a.depreciation_method || 'SLM',
+      notes: a.notes || '',
+    });
+    setIsAssetModalOpen(true);
+  };
+
+  const handleSaveAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingAsset) {
+      await updateFixedAsset(editingAsset.asset_id, assetForm);
+      notify(`Updated ${assetForm.asset_name}`);
+    } else {
+      await createFixedAsset({
+        ...assetForm,
+        current_value: assetForm.current_value || assetForm.purchase_cost,
+      });
+      notify(`Added Fixed Asset: ${assetForm.asset_name}`);
+    }
+    setIsAssetModalOpen(false);
+  };
+
+  const handleRunAnnualDepreciation = async () => {
+    if (!window.confirm('Run period depreciation across all active fixed assets based on their rate & method?')) {
+      return;
+    }
+    const res = await runAnnualDepreciation(toLocalYMD(new Date()));
+    if (res) {
+      notify(
+        `Depreciated ${res.updatedCount} assets (Total: ₹${res.totalDepreciation.toLocaleString('en-IN')})`
+      );
+    }
+  };
+
+  const handleConfirmDispose = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disposeAsset) return;
+    await disposeFixedAsset({
+      asset_id: disposeAsset.asset_id,
+      ...disposeForm,
+    });
+    notify(`Disposed ${disposeAsset.asset_name}`);
+    setDisposeAsset(null);
+  };
+
+  const handlePrint = () => {
+    setPrintTarget({
+      kind: 'report',
+      report: {
+        title: 'FIXED ASSETS & DEPRECIATION REGISTER',
+        dateRange: `As of ${toLocalYMD(new Date())}`,
+        summaryCards: [
+          {
+            label: 'Total Gross Cost',
+            value: `₹${kpis.grossCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Accumulated Dep.',
+            value: `₹${kpis.accumDep.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Net Book Value',
+            value: `₹${kpis.netBook.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          { label: 'Active Assets', value: `${kpis.activeCount}` },
+        ],
+        columns: [
+          { key: 'name', label: 'Asset Name / Tag' },
+          { key: 'category', label: 'Category' },
+          { key: 'date', label: 'Purchase Date', isMono: true },
+          { key: 'cost', label: 'Purchase Cost', align: 'right', isCurrency: true },
+          { key: 'rate', label: 'Dep %', align: 'right', isMono: true },
+          { key: 'accum', label: 'Accum. Dep', align: 'right', isCurrency: true },
+          { key: 'book', label: 'Net Book Value', align: 'right', isCurrency: true },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: sortedItems.map((a) => ({
+          name: `${a.asset_name}${a.serial_number ? ` (${a.serial_number})` : ''}`,
+          category: a.category,
+          date: a.purchase_date,
+          cost: `₹${a.purchase_cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          rate: `${a.depreciation_rate}% ${a.depreciation_method}`,
+          accum: `₹${a.accumulated_depreciation.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          book: `₹${a.current_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          status: a.status,
+        })),
+      },
+    });
+  };
+
+  return (
+    <div className="p-6 max-w-[1600px] mx-auto space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+            <Landmark className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Fixed Assets</h1>
+            <p className="text-xs text-muted-foreground">
+              Machinery, IT equipment, vehicles, SLM / WDV depreciation &amp; disposal accounting
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {toastMsg && (
+            <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-500 text-xs font-semibold flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" /> {toastMsg}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleRunAnnualDepreciation}
+            className="px-3.5 py-2 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-xs font-semibold flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-amber-500" />
+            <span>Run Annual / Period Depreciation</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="px-4 py-2 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Add Fixed Asset</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Asset KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-4 rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Total Gross Asset Cost</span>
+            <Layers className="w-4 h-4 text-blue-500" />
+          </div>
+          <div className="text-xl font-black font-mono mt-1.5">
+            ₹{kpis.grossCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Accumulated Depreciation</span>
+            <TrendingDown className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-black font-mono mt-1.5 text-amber-600">
+            ₹{kpis.accumDep.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Net Current Book Value</span>
+            <Landmark className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-xl font-black font-mono mt-1.5 text-emerald-600 dark:text-emerald-400">
+            ₹{kpis.netBook.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Active Fixed Assets Count</span>
+            <CheckCircle2 className="w-4 h-4 text-teal-500" />
+          </div>
+          <div className="text-xl font-black font-mono mt-1.5">{kpis.activeCount}</div>
+        </div>
+      </div>
+
+      {/* Filter Bar + Category Pills */}
+      <TransactionFilterBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search asset name, serial number, category..."
+        activePreset={dateFilter}
+        onPresetChange={(p, s, e) => {
+          setDateFilter(p);
+          setStartDate(s);
+          setEndDate(e);
+        }}
+        startDate={startDate}
+        endDate={endDate}
+        onStartDateChange={(d) => {
+          setStartDate(d);
+          setDateFilter('custom');
+        }}
+        onEndDateChange={(d) => {
+          setEndDate(d);
+          setDateFilter('custom');
+        }}
+        onAnalyticsClick={() => {
+          setAnalyticsMode('purchase');
+          setCurrentRoute('sales-analytics');
+        }}
+        onExportClick={() =>
+          exportReportToExcel('Fixed_Assets_Register', [
+            {
+              name: 'Fixed Assets',
+              data: sortedItems.map((a) => ({
+                'Asset Name': a.asset_name,
+                'Serial / Tag': a.serial_number || '',
+                Category: a.category,
+                'Purchase Date': a.purchase_date,
+                'Purchase Cost (₹)': a.purchase_cost,
+                'Depreciation Rate (%)': a.depreciation_rate,
+                Method: a.depreciation_method,
+                'Accumulated Depreciation (₹)': a.accumulated_depreciation,
+                'Net Book Value (₹)': a.current_value,
+                Status: a.status,
+              })),
+            },
+          ])
+        }
+        onPrintClick={handlePrint}
+        printTitle="Print Fixed Assets Register"
+      >
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-border/50 text-xs">
+          {['ALL', ...ASSET_CATEGORIES].map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`px-3 py-1 rounded-lg font-medium shrink-0 ${
+                selectedCategory === cat
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-secondary/50 text-muted-foreground hover:bg-secondary'
+              }`}
+            >
+              {cat === 'ALL' ? 'All Assets' : cat}
+            </button>
+          ))}
+        </div>
+      </TransactionFilterBar>
+
+      {/* Fixed Assets Table */}
+      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-secondary/60 text-muted-foreground border-b border-border uppercase text-[10.5px] font-semibold">
+              <tr>
+                <SortableTh label="Asset Name & Tag" sortKey="name" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Category" sortKey="category" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Purchase Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
+                <SortableTh label="Purchase Cost (₹)" sortKey="cost" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Dep Rate" sortKey="rate" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Accum. Dep (₹)" sortKey="accum" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Net Book Value (₹)" sortKey="book" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Status" sortKey="status" sortState={sortState} onSort={toggleSort} align="center" />
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {sortedItems.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                    No fixed assets recorded. Click <strong>+ Add Fixed Asset</strong> to register company assets.
+                  </td>
+                </tr>
+              ) : (
+                sortedItems.map((a) => {
+                  const isDisposed = a.status === 'DISPOSED';
+                  return (
+                    <tr key={a.asset_id} className="hover:bg-primary/5">
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-foreground">{a.asset_name}</div>
+                        {a.serial_number && (
+                          <div className="text-[10.5px] font-mono text-muted-foreground">
+                            SN: {a.serial_number}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-muted-foreground">{a.category}</td>
+                      <td className="py-2.5 px-3 font-mono text-muted-foreground">{a.purchase_date}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                        ₹{a.purchase_cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono">
+                        {a.depreciation_rate}% ({a.depreciation_method})
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-amber-600">
+                        ₹{a.accumulated_depreciation.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        ₹{a.current_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isDisposed
+                              ? 'bg-slate-500/20 text-slate-400'
+                              : 'bg-emerald-500/15 text-emerald-600'
+                          }`}
+                        >
+                          {a.status || 'ACTIVE'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          {!isDisposed && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await recordAssetDepreciation({
+                                    asset_id: a.asset_id,
+                                    dep_date: toLocalYMD(new Date()),
+                                  });
+                                  notify(`Recorded depreciation for ${a.asset_name}`);
+                                }}
+                                className="px-2 py-1 rounded bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 text-[10.5px] font-bold"
+                                title="Record 1-period depreciation"
+                              >
+                                Depreciate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDisposeForm({
+                                    disposal_amount: a.current_value,
+                                    disposed_date: toLocalYMD(new Date()),
+                                    bank_account_id: accounts.find((acc) => acc.account_id > 1)?.account_id || 1,
+                                    notes: '',
+                                  });
+                                  setDisposeAsset(a);
+                                }}
+                                className="px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-[10.5px] font-semibold"
+                              >
+                                Dispose
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(a)}
+                            className="p-1.5 rounded hover:bg-secondary text-muted-foreground"
+                            title="Edit Asset"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (window.confirm(`Delete asset "${a.asset_name}"?`)) {
+                                await deleteFixedAsset(a.asset_id);
+                              }
+                            }}
+                            className="p-1.5 rounded hover:bg-rose-500/10 text-rose-500"
+                            title="Delete Asset"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ADD / EDIT FIXED ASSET MODAL */}
+      {isAssetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <h3 className="font-bold text-base">
+                {editingAsset ? 'Edit Fixed Asset' : 'Add Fixed Asset'}
+              </h3>
+              <button onClick={() => setIsAssetModalOpen(false)} className="text-muted-foreground">
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAsset} className="p-6 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Asset Name *</label>
+                  <input
+                    required
+                    value={assetForm.asset_name}
+                    onChange={(e) => setAssetForm({ ...assetForm, asset_name: e.target.value })}
+                    placeholder="e.g. HP LaserJet Pro Printer"
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Category</label>
+                  <select
+                    value={assetForm.category}
+                    onChange={(e) => setAssetForm({ ...assetForm, category: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  >
+                    {ASSET_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Serial / Tag No.</label>
+                  <input
+                    value={assetForm.serial_number}
+                    onChange={(e) => setAssetForm({ ...assetForm, serial_number: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Purchase Date</label>
+                  <CalendarDatePicker
+                    value={assetForm.purchase_date}
+                    onChange={(val) => setAssetForm({ ...assetForm, purchase_date: val })}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Purchase Cost (₹) *</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={assetForm.purchase_cost || ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value) || 0;
+                      setAssetForm({
+                        ...assetForm,
+                        purchase_cost: v,
+                        current_value: editingAsset ? assetForm.current_value : v,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Depreciation Rate (% p.a.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value={assetForm.depreciation_rate}
+                    onChange={(e) =>
+                      setAssetForm({ ...assetForm, depreciation_rate: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Method</label>
+                  <select
+                    value={assetForm.depreciation_method}
+                    onChange={(e) =>
+                      setAssetForm({ ...assetForm, depreciation_method: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                  >
+                    <option value="SLM">Straight Line (SLM)</option>
+                    <option value="WDV">Written Down Value (WDV)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setIsAssetModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
+                >
+                  {editingAsset ? 'Update Asset' : 'Save Fixed Asset'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DISPOSE / SELL ASSET MODAL */}
+      {disposeAsset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <h3 className="font-bold text-base">Dispose / Sell — {disposeAsset.asset_name}</h3>
+              <button onClick={() => setDisposeAsset(null)} className="text-muted-foreground">
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmDispose} className="p-6 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Sale Proceeds (₹)</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={disposeForm.disposal_amount}
+                    onChange={(e) =>
+                      setDisposeForm({ ...disposeForm, disposal_amount: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-background border border-border font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Disposal Date</label>
+                  <CalendarDatePicker
+                    value={disposeForm.disposed_date}
+                    onChange={(val) => setDisposeForm({ ...disposeForm, disposed_date: val })}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Deposit Proceeds To</label>
+                <select
+                  value={disposeForm.bank_account_id}
+                  onChange={(e) =>
+                    setDisposeForm({ ...disposeForm, bank_account_id: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.account_id} value={a.account_id}>
+                      {a.account_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setDisposeAsset(null)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-rose-600 text-white font-bold"
+                >
+                  Confirm Asset Disposal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
+    </div>
+  );
+};

@@ -1,20 +1,33 @@
 import { create } from 'zustand';
 import {
+  AccountStatementResult,
+  AdjustBankBalanceInput,
   BankAccount,
   CreateBankAccountInput,
   UpdateBankAccountInput,
-  CashAdjustment,
   AdjustCashInput,
   BankTransferInput,
   ChequeRecord,
+  CreateChequeInput,
   UpdateChequeStatusInput,
   CashRegisterSummary,
+  LoanAccount,
+  FixedAsset,
 } from '../types/banking';
+
+function emitDataChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+  }
+}
 
 interface BankingState {
   accounts: BankAccount[];
   cashSummary: CashRegisterSummary | null;
   cheques: ChequeRecord[];
+  loans: LoanAccount[];
+  fixedAssets: FixedAsset[];
+  accountStatement: AccountStatementResult | null;
   loading: boolean;
   error: string | null;
 
@@ -33,17 +46,42 @@ interface BankingState {
   loadAccounts: () => Promise<void>;
   loadCashSummary: () => Promise<void>;
   loadCheques: (filter?: any) => Promise<void>;
+  loadLoans: () => Promise<void>;
+  loadFixedAssets: () => Promise<void>;
+  loadAccountStatement: (
+    accountId: number,
+    filter?: { startDate?: string; endDate?: string }
+  ) => Promise<AccountStatementResult | null>;
+
   createAccount: (data: CreateBankAccountInput) => Promise<boolean>;
   updateAccount: (id: number, data: UpdateBankAccountInput) => Promise<boolean>;
   adjustCash: (data: AdjustCashInput) => Promise<boolean>;
+  adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<boolean>;
   transferBankToBank: (data: BankTransferInput) => Promise<boolean>;
+  createCheque: (data: CreateChequeInput) => Promise<boolean>;
   updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<boolean>;
+
+  createLoan: (data: any) => Promise<LoanAccount | null>;
+  updateLoan: (loanId: number, data: any) => Promise<LoanAccount | null>;
+  topUpLoan: (data: any) => Promise<LoanAccount | null>;
+  recordLoanPayment: (data: any) => Promise<LoanAccount | null>;
+  deleteLoan: (loanId: number) => Promise<boolean>;
+
+  createFixedAsset: (data: any) => Promise<boolean>;
+  updateFixedAsset: (assetId: number, data: any) => Promise<boolean>;
+  recordAssetDepreciation: (data: any) => Promise<boolean>;
+  runAnnualDepreciation: (depDate?: string) => Promise<{ updatedCount: number; totalDepreciation: number } | null>;
+  disposeFixedAsset: (data: any) => Promise<boolean>;
+  deleteFixedAsset: (assetId: number) => Promise<boolean>;
 }
 
 export const useBankingStore = create<BankingState>((set, get) => ({
   accounts: [],
   cashSummary: null,
   cheques: [],
+  loans: [],
+  fixedAssets: [],
+  accountStatement: null,
   loading: false,
   error: null,
 
@@ -93,14 +131,50 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     }
   },
 
+  loadLoans: async () => {
+    try {
+      const res = await window.api.listLoans();
+      if (res.success && res.loans) {
+        set({ loans: res.loans });
+      }
+    } catch (err: any) {
+      console.error('[BankingStore] loadLoans error:', err);
+    }
+  },
+
+  loadFixedAssets: async () => {
+    try {
+      const res = await window.api.listFixedAssets();
+      if (res.success && res.assets) {
+        set({ fixedAssets: res.assets });
+      }
+    } catch (err: any) {
+      console.error('[BankingStore] loadFixedAssets error:', err);
+    }
+  },
+
+  loadAccountStatement: async (accountId, filter) => {
+    try {
+      const res = await window.api.getAccountStatement(accountId, filter);
+      if (res.success && res.statement) {
+        set({ accountStatement: res.statement });
+        return res.statement;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] loadAccountStatement error:', err);
+      return null;
+    }
+  },
+
   createAccount: async (data: CreateBankAccountInput) => {
     set({ loading: true, error: null });
     try {
       const res = await window.api.createBankAccount(data);
       if (res.success) {
-        await get().loadAccounts();
-        await get().loadCashSummary();
+        await Promise.all([get().loadAccounts(), get().loadCashSummary()]);
         set({ isAddAccountOpen: false, loading: false });
+        emitDataChanged();
         return true;
       }
       set({ error: res.error, loading: false });
@@ -116,9 +190,9 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     try {
       const res = await window.api.updateBankAccount(id, data);
       if (res.success) {
-        await get().loadAccounts();
-        await get().loadCashSummary();
+        await Promise.all([get().loadAccounts(), get().loadCashSummary()]);
         set({ isAddAccountOpen: false, editingAccount: null, loading: false });
+        emitDataChanged();
         return true;
       }
       set({ error: res.error, loading: false });
@@ -134,9 +208,35 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     try {
       const res = await window.api.adjustCash(data);
       if (res.success) {
-        await get().loadAccounts();
-        await get().loadCashSummary();
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+          get().loadAccountStatement(1),
+        ]);
         set({ isAdjustCashOpen: false, loading: false });
+        emitDataChanged();
+        return true;
+      }
+      set({ error: res.error, loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  adjustBankBalance: async (data: AdjustBankBalanceInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.adjustBankBalance(data);
+      if (res.success) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+          get().loadAccountStatement(data.account_id),
+        ]);
+        set({ loading: false });
+        emitDataChanged();
         return true;
       }
       set({ error: res.error, loading: false });
@@ -152,9 +252,30 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     try {
       const res = await window.api.transferBankToBank(data);
       if (res.success) {
-        await get().loadAccounts();
-        await get().loadCashSummary();
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+        ]);
         set({ isTransferOpen: false, loading: false });
+        emitDataChanged();
+        return true;
+      }
+      set({ error: res.error, loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  createCheque: async (data: CreateChequeInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.createCheque(data);
+      if (res.success) {
+        await Promise.all([get().loadCheques(), get().loadCashSummary()]);
+        set({ loading: false });
+        emitDataChanged();
         return true;
       }
       set({ error: res.error, loading: false });
@@ -169,14 +290,182 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     try {
       const res = await window.api.updateChequeStatus(data);
       if (res.success) {
-        await get().loadCheques();
-        await get().loadAccounts();
-        await get().loadCashSummary();
+        await Promise.all([
+          get().loadCheques(),
+          get().loadAccounts(),
+          get().loadCashSummary(),
+        ]);
+        emitDataChanged();
         return true;
       }
       return false;
     } catch (err: any) {
       console.error('[BankingStore] updateChequeStatus error:', err);
+      return false;
+    }
+  },
+
+  createLoan: async (data: any) => {
+    try {
+      const res = await window.api.createLoan(data);
+      if (res.success && res.loan) {
+        await Promise.all([get().loadLoans(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return res.loan;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] createLoan error:', err);
+      return null;
+    }
+  },
+
+  updateLoan: async (loanId: number, data: any) => {
+    try {
+      const res = await window.api.updateLoan(loanId, data);
+      if (res.success && res.loan) {
+        await get().loadLoans();
+        emitDataChanged();
+        return res.loan;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] updateLoan error:', err);
+      return null;
+    }
+  },
+
+  topUpLoan: async (data: any) => {
+    try {
+      const res = await window.api.topUpLoan(data);
+      if (res.success && res.loan) {
+        await Promise.all([get().loadLoans(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return res.loan;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] topUpLoan error:', err);
+      return null;
+    }
+  },
+
+  recordLoanPayment: async (data: any) => {
+    try {
+      const res = await window.api.recordLoanPayment(data);
+      if (res.success && res.loan) {
+        await Promise.all([get().loadLoans(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return res.loan;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] recordLoanPayment error:', err);
+      return null;
+    }
+  },
+
+  deleteLoan: async (loanId: number) => {
+    try {
+      const res = await window.api.deleteLoan(loanId);
+      if (res.success) {
+        await get().loadLoans();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteLoan error:', err);
+      return false;
+    }
+  },
+
+  createFixedAsset: async (data: any) => {
+    try {
+      const res = await window.api.createFixedAsset(data);
+      if (res.success) {
+        await get().loadFixedAssets();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] createFixedAsset error:', err);
+      return false;
+    }
+  },
+
+  updateFixedAsset: async (assetId: number, data: any) => {
+    try {
+      const res = await window.api.updateFixedAsset(assetId, data);
+      if (res.success) {
+        await get().loadFixedAssets();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] updateFixedAsset error:', err);
+      return false;
+    }
+  },
+
+  recordAssetDepreciation: async (data: any) => {
+    try {
+      const res = await window.api.recordAssetDepreciation(data);
+      if (res.success) {
+        await get().loadFixedAssets();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] recordAssetDepreciation error:', err);
+      return false;
+    }
+  },
+
+  runAnnualDepreciation: async (depDate?: string) => {
+    try {
+      const res = await window.api.runAnnualDepreciation(depDate);
+      if (res.success && res.summary) {
+        await get().loadFixedAssets();
+        emitDataChanged();
+        return res.summary;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] runAnnualDepreciation error:', err);
+      return null;
+    }
+  },
+
+  disposeFixedAsset: async (data: any) => {
+    try {
+      const res = await window.api.disposeFixedAsset(data);
+      if (res.success) {
+        await Promise.all([get().loadFixedAssets(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] disposeFixedAsset error:', err);
+      return false;
+    }
+  },
+
+  deleteFixedAsset: async (assetId: number) => {
+    try {
+      const res = await window.api.deleteFixedAsset(assetId);
+      if (res.success) {
+        await get().loadFixedAssets();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteFixedAsset error:', err);
       return false;
     }
   },
