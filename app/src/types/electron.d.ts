@@ -497,6 +497,27 @@ export interface ElectronAPI {
   createGoogleCloudBackup: (passphrase?: string) => Promise<{ success: boolean; backup?: any; error?: string }>;
   listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
   restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+
+  // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
+  initWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  getWhatsAppStatus: () => Promise<any>;
+  logoutWhatsApp: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  sendWhatsAppMessage: (payload: any) => Promise<{ success: boolean; logId?: number; sanitizedPhone?: string; error?: string }>;
+  sendWhatsAppInvoicePdf: (payload: any) => Promise<{ success: boolean; error?: string; pdfPath?: string }>;
+  sendWhatsAppBulk: (payload: any) => Promise<{ success: boolean; jobId?: string; campaignId?: number; error?: string }>;
+  pauseWhatsAppBulk: () => Promise<{ success: boolean }>;
+  resumeWhatsAppBulk: () => Promise<{ success: boolean }>;
+  cancelWhatsAppBulk: () => Promise<{ success: boolean }>;
+  openWhatsAppFallback: (payload: any) => Promise<{ success: boolean; url?: string; sanitizedPhone?: string; error?: string }>;
+  onWhatsAppStatusChanged: (callback: (state: any) => void) => () => void;
+  onWhatsAppBulkProgress: (callback: (progress: any) => void) => () => void;
+  listMarketingCampaigns: (limit?: number) => Promise<any[]>;
+  listMarketingLogs: (filter?: any) => Promise<any[]>;
+  listMarketingSavedDesigns: () => Promise<any[]>;
+  saveMarketingDesign: (payload: any) => Promise<{ success: boolean; design?: any; error?: string }>;
+  deleteMarketingSavedDesign: (designId: number) => Promise<{ success: boolean; error?: string }>;
+  listMarketingDispatchInvoices: (filter?: any) => Promise<any[]>;
+  listMarketingDispatchPayments: (filter?: any) => Promise<any[]>;
 }
 
 declare global {

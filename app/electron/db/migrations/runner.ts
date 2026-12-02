@@ -218,6 +218,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 013_accounting_engine_pro is already applied.');
     }
+
+    // 14. Check if 014_marketing_whatsapp is applied
+    const applied014 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('014_marketing_whatsapp');
+
+    if (!applied014) {
+      console.log('[Migration] Applying 014_marketing_whatsapp.sql...');
+      this.applyPhase22MarketingWhatsApp();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('014_marketing_whatsapp');
+      console.log('[Migration] 014_marketing_whatsapp applied successfully.');
+    } else {
+      console.log('[Migration] 014_marketing_whatsapp is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -635,6 +651,30 @@ export class MigrationRunner {
       this.ensureColumn('journal_entry_lines', 'bank_ref_no', "VARCHAR(128) DEFAULT ''");
       this.ensureColumn('journal_entry_lines', 'party_bill_ref', "VARCHAR(64) DEFAULT ''");
 
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private applyPhase22MarketingWhatsApp(): void {
+    const possiblePaths = [
+      path.join(__dirname, '014_marketing_whatsapp.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/014_marketing_whatsapp.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/014_marketing_whatsapp.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/014_marketing_whatsapp.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/014_marketing_whatsapp.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 014_marketing_whatsapp.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
       this.db.exec(sqlContent);
     });
   }

@@ -47,3 +47,8 @@ __pycache__/
 .env.local
 .DS_Store
 Thumbs.db
+
+# WhatsApp Web Multi-Device Session & Auth Caches (NEVER commit)
+.wwebjs_auth/
+.wwebjs_cache/
+whatsapp-session/

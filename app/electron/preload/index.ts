@@ -294,4 +294,33 @@ contextBridge.exposeInMainWorld('api', {
   listGoogleCloudBackups: () => ipcRenderer.invoke('google:listBackups'),
   restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) =>
     ipcRenderer.invoke('google:restoreBackup', fileIdOrName, passphrase),
+
+  // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
+  initWhatsAppSession: () => ipcRenderer.invoke('whatsapp:init-session'),
+  getWhatsAppStatus: () => ipcRenderer.invoke('whatsapp:get-status'),
+  logoutWhatsApp: () => ipcRenderer.invoke('whatsapp:logout'),
+  sendWhatsAppMessage: (payload: any) => ipcRenderer.invoke('whatsapp:send-message', payload),
+  sendWhatsAppInvoicePdf: (payload: any) => ipcRenderer.invoke('whatsapp:send-invoice-pdf', payload),
+  sendWhatsAppBulk: (payload: any) => ipcRenderer.invoke('whatsapp:send-bulk', payload),
+  pauseWhatsAppBulk: () => ipcRenderer.invoke('whatsapp:bulk-pause'),
+  resumeWhatsAppBulk: () => ipcRenderer.invoke('whatsapp:bulk-resume'),
+  cancelWhatsAppBulk: () => ipcRenderer.invoke('whatsapp:bulk-cancel'),
+  openWhatsAppFallback: (payload: any) => ipcRenderer.invoke('whatsapp:open-fallback', payload),
+  onWhatsAppStatusChanged: (callback: (state: any) => void) => {
+    const handler = (_: any, state: any) => callback(state);
+    ipcRenderer.on('whatsapp:status-changed', handler);
+    return () => ipcRenderer.removeListener('whatsapp:status-changed', handler);
+  },
+  onWhatsAppBulkProgress: (callback: (progress: any) => void) => {
+    const handler = (_: any, progress: any) => callback(progress);
+    ipcRenderer.on('whatsapp:bulk-progress', handler);
+    return () => ipcRenderer.removeListener('whatsapp:bulk-progress', handler);
+  },
+  listMarketingCampaigns: (limit?: number) => ipcRenderer.invoke('marketing:listCampaigns', limit),
+  listMarketingLogs: (filter?: any) => ipcRenderer.invoke('marketing:listLogs', filter),
+  listMarketingSavedDesigns: () => ipcRenderer.invoke('marketing:listSavedDesigns'),
+  saveMarketingDesign: (payload: any) => ipcRenderer.invoke('marketing:saveDesign', payload),
+  deleteMarketingSavedDesign: (designId: number) => ipcRenderer.invoke('marketing:deleteSavedDesign', designId),
+  listMarketingDispatchInvoices: (filter?: any) => ipcRenderer.invoke('marketing:listInvoices', filter),
+  listMarketingDispatchPayments: (filter?: any) => ipcRenderer.invoke('marketing:listPayments', filter),
 });

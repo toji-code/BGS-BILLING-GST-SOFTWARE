@@ -21,6 +21,7 @@ import { registerSearchIPC } from '../ipc/search.ipc';
 import { registerPrintIPC } from '../ipc/print.ipc';
 import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 import { registerGoogleIPC } from '../ipc/google.ipc';
+import { registerWhatsAppIPC } from '../ipc/whatsapp.ipc';
 import { SecureVaultService } from '../services/secure-vault.service';
 import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
 
@@ -96,6 +97,7 @@ app.whenReady().then(async () => {
   registerPrintIPC();
   registerUtilitiesIPC();
   registerGoogleIPC(companyManager);
+  registerWhatsAppIPC();
 
   await createWindow();
 

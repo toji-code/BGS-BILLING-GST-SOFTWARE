@@ -1,0 +1,168 @@
+import { ipcMain, shell } from 'electron';
+import {
+  WhatsAppSendBulkRequest,
+  WhatsAppSendSingleRequest,
+} from '../../src/types/marketing';
+import {
+  MarketingRepository,
+  sanitizePhoneForWhatsApp,
+} from '../db/repositories/marketing.repo';
+import { WhatsAppService } from '../services/whatsapp.service';
+
+export function registerWhatsAppIPC(): void {
+  const repo = new MarketingRepository();
+
+  // WhatsApp Web Multi-Device Lifecycle
+  ipcMain.handle('whatsapp:init-session', async () => {
+    try {
+      const state = await WhatsAppService.initSession();
+      return { success: true, state };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  ipcMain.handle('whatsapp:get-status', async () => {
+    return WhatsAppService.getStatus();
+  });
+
+  ipcMain.handle('whatsapp:logout', async () => {
+    try {
+      const state = await WhatsAppService.logout();
+      return { success: true, state };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  // Single & Bulk Dispatch
+  ipcMain.handle('whatsapp:send-message', async (_, payload: WhatsAppSendSingleRequest) => {
+    return WhatsAppService.sendMessage(payload);
+  });
+
+  ipcMain.handle('whatsapp:send-invoice-pdf', async (_, payload: {
+    htmlContent: string;
+    fileName: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+    partyId?: number | null;
+    partyName: string;
+    phoneNumber: string;
+    message: string;
+    refNumber: string;
+    messageType?: 'INVOICE_PDF' | 'PAYMENT_RECEIPT';
+  }) => {
+    return WhatsAppService.sendInvoicePdf(payload);
+  });
+
+  ipcMain.handle('whatsapp:send-bulk', async (_, payload: WhatsAppSendBulkRequest) => {
+    return WhatsAppService.startBulkCampaign(payload);
+  });
+
+  ipcMain.handle('whatsapp:bulk-pause', async () => {
+    return { success: WhatsAppService.pauseBulkJob() };
+  });
+
+  ipcMain.handle('whatsapp:bulk-resume', async () => {
+    return { success: WhatsAppService.resumeBulkJob() };
+  });
+
+  ipcMain.handle('whatsapp:bulk-cancel', async () => {
+    return { success: WhatsAppService.cancelBulkJob() };
+  });
+
+  // Fallback wa.me dispatcher when QR isn't linked yet
+  ipcMain.handle('whatsapp:open-fallback', async (_, payload: {
+    phoneNumber: string;
+    message: string;
+    partyId?: number | null;
+    partyName: string;
+    messageType?: 'PROMO_POSTER' | 'INVOICE_PDF' | 'PAYMENT_REMINDER' | 'PAYMENT_RECEIPT';
+    refNumber?: string;
+  }) => {
+    const sanitized = sanitizePhoneForWhatsApp(payload.phoneNumber);
+    if (!sanitized) {
+      return { success: false, error: 'Invalid phone number (must be 10–15 digits).' };
+    }
+    const url = `https://wa.me/${sanitized}?text=${encodeURIComponent(payload.message || '')}`;
+    await shell.openExternal(url);
+    repo.createCampaignLog({
+      partyId: payload.partyId ?? null,
+      partyName: payload.partyName,
+      phoneNumber: sanitized,
+      messageType: payload.messageType || 'PROMO_POSTER',
+      refNumber: payload.refNumber || '',
+      messagePreview: payload.message,
+      status: 'WA_FALLBACK',
+    });
+    return { success: true, url, sanitizedPhone: sanitized };
+  });
+
+  // SQLite Marketing Campaigns, Logs, Designs & Direct Desk Data
+  ipcMain.handle('marketing:listCampaigns', async (_, limit?: number) => {
+    try {
+      return repo.listCampaigns(limit);
+    } catch (err) {
+      console.error('[IPC] marketing:listCampaigns error:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('marketing:listLogs', async (_, filter?: any) => {
+    try {
+      return repo.listCampaignLogs(filter);
+    } catch (err) {
+      console.error('[IPC] marketing:listLogs error:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('marketing:listSavedDesigns', async () => {
+    try {
+      return repo.listSavedDesigns();
+    } catch (err) {
+      console.error('[IPC] marketing:listSavedDesigns error:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('marketing:saveDesign', async (_, payload: {
+    name: string;
+    category: string;
+    designJson: string;
+    thumbnailDataUrl?: string;
+  }) => {
+    try {
+      const design = repo.saveDesign(payload);
+      return { success: true, design };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('marketing:deleteSavedDesign', async (_, designId: number) => {
+    try {
+      return { success: repo.deleteSavedDesign(designId) };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('marketing:listInvoices', async (_, filter?: any) => {
+    try {
+      return repo.listDispatchableInvoices(filter);
+    } catch (err) {
+      console.error('[IPC] marketing:listInvoices error:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('marketing:listPayments', async (_, filter?: any) => {
+    try {
+      return repo.listDispatchablePayments(filter);
+    } catch (err) {
+      console.error('[IPC] marketing:listPayments error:', err);
+      return [];
+    }
+  });
+}

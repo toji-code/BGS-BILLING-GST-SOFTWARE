@@ -258,8 +258,17 @@ export const ReportsView: React.FC = () => {
     return tot;
   }, [activeResult, filteredRows, tableSearch]);
 
-  const getSortValue = (row: Record<string, any>, colKey: string) => row[colKey] ?? '';
-  const tableSort = useTableSort(filteredRows, getSortValue);
+  const sortExtractors = useMemo(() => {
+    const map: Record<string, (row: Record<string, any>) => string | number> = {};
+    for (const col of activeResult?.columns || []) {
+      map[col.key] = (row: Record<string, any>) => {
+        const val = row?.[col.key];
+        return typeof val === 'number' ? val : String(val ?? '');
+      };
+    }
+    return map;
+  }, [activeResult]);
+  const tableSort = useTableSort<Record<string, any>, string>(filteredRows, sortExtractors);
 
   const bankAccountsOnly = useMemo(
     () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
