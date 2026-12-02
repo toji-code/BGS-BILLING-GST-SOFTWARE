@@ -48,21 +48,26 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
   }, [highlightedIndex]);
 
   const trimmedQuery = query.trim();
+  const columnGridTemplate =
+    'minmax(230px, 2.5fr) 82px 92px 106px 88px minmax(125px, 1.15fr) minmax(125px, 1.15fr)';
 
   return (
     <div
-      className="absolute left-0 top-full mt-1 z-50 w-[760px] xl:w-[820px] max-w-[90vw] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
+      className="absolute left-0 top-full mt-1 z-50 w-[950px] xl:w-[1025px] max-w-[94vw] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
       onMouseDown={(e) => e.preventDefault()}
     >
-      {/* Multi-Column Header spanning Item -> Price/Unit width */}
-      <div className="grid grid-cols-12 gap-2 px-3.5 py-2 bg-slate-100/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 items-center">
-        <div className="col-span-3">Item Name ({filtered.length})</div>
-        <div className="col-span-2">Godown / Store</div>
-        <div className="col-span-2">Purchased From</div>
-        <div className="col-span-1 text-right">MRP</div>
-        <div className="col-span-1 text-right">Sale ₹</div>
-        <div className="col-span-2 text-right">Purchase ₹</div>
-        <div className="col-span-1 text-right">Qty</div>
+      {/* Multi-Column Header (125% wide, ordered & proportioned by column) */}
+      <div
+        style={{ gridTemplateColumns: columnGridTemplate }}
+        className="grid gap-3 px-4 py-2 bg-slate-100/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 items-center"
+      >
+        <div>Item Name ({filtered.length})</div>
+        <div className="text-right">MRP</div>
+        <div className="text-right">Sale Price</div>
+        <div className="text-right">Purchase Price</div>
+        <div className="text-right">Stock</div>
+        <div className="pl-2">Warehouse Name</div>
+        <div>Purchased From</div>
       </div>
 
       <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
@@ -88,15 +93,16 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   e.preventDefault();
                   onSelectItem(item);
                 }}
+                style={{ gridTemplateColumns: columnGridTemplate }}
                 className={cn(
-                  'w-full grid grid-cols-12 gap-2 px-3.5 py-2.5 text-left items-center transition-colors text-xs',
+                  'w-full grid gap-3 px-4 py-2.5 text-left items-center transition-colors text-xs',
                   isHighlighted
                     ? 'bg-blue-600 text-white'
                     : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100'
                 )}
               >
-                {/* Item Name & Code */}
-                <div className="col-span-3 flex items-center gap-2 min-w-0">
+                {/* 1. Item Name & Code (largest column) */}
+                <div className="flex items-center gap-2 min-w-0">
                   <Package
                     className={cn(
                       'w-3.5 h-3.5 shrink-0',
@@ -104,7 +110,9 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                     )}
                   />
                   <div className="min-w-0">
-                    <div className="font-semibold truncate leading-tight">{item.item_name}</div>
+                    <div className="font-semibold truncate leading-tight" title={item.item_name}>
+                      {item.item_name}
+                    </div>
                     {(item.item_code || item.item_hsn_sac_code) && (
                       <div
                         className={cn(
@@ -120,42 +128,20 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   </div>
                 </div>
 
-                {/* Godown Name */}
+                {/* 2. MRP */}
                 <div
                   className={cn(
-                    'col-span-2 text-[11px] truncate',
-                    isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
-                  )}
-                  title={godownLabel}
-                >
-                  {godownLabel}
-                </div>
-
-                {/* Purchased From */}
-                <div
-                  className={cn(
-                    'col-span-2 text-[11px] truncate',
-                    isHighlighted ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'
-                  )}
-                  title={supplierLabel}
-                >
-                  {supplierLabel}
-                </div>
-
-                {/* MRP */}
-                <div
-                  className={cn(
-                    'col-span-1 text-right font-mono text-[11px]',
+                    'text-right font-mono text-[11px] tabular-nums',
                     isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
                   )}
                 >
-                  ₹{(item.item_mrp || 0).toFixed(0)}
+                  ₹{(item.item_mrp || 0).toFixed(2)}
                 </div>
 
-                {/* Sale Price */}
+                {/* 3. Sale Price */}
                 <div
                   className={cn(
-                    'col-span-1 text-right font-mono font-bold text-[11px]',
+                    'text-right font-mono font-bold text-[11px] tabular-nums',
                     isHighlighted
                       ? 'text-white'
                       : mode === 'sale'
@@ -166,10 +152,10 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   ₹{(item.item_sale_unit_price || 0).toFixed(2)}
                 </div>
 
-                {/* Purchase Price */}
+                {/* 4. Purchase Price */}
                 <div
                   className={cn(
-                    'col-span-2 text-right font-mono text-[11px]',
+                    'text-right font-mono text-[11px] tabular-nums',
                     isHighlighted
                       ? 'text-white font-bold'
                       : mode === 'purchase'
@@ -180,10 +166,10 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   ₹{(item.item_purchase_unit_price || 0).toFixed(2)}
                 </div>
 
-                {/* Quantity / Stock */}
+                {/* 5. Stock */}
                 <div
                   className={cn(
-                    'col-span-1 text-right font-mono font-semibold text-[11px] whitespace-nowrap',
+                    'text-right font-mono font-semibold text-[11px] whitespace-nowrap tabular-nums',
                     isHighlighted
                       ? 'text-white'
                       : item.item_stock_quantity > 0
@@ -192,6 +178,28 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                   )}
                 >
                   {item.item_stock_quantity} {item.base_unit_short_name || ''}
+                </div>
+
+                {/* 6. Warehouse Name */}
+                <div
+                  className={cn(
+                    'pl-2 text-[11px] truncate',
+                    isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
+                  )}
+                  title={godownLabel}
+                >
+                  {godownLabel}
+                </div>
+
+                {/* 7. Purchased From */}
+                <div
+                  className={cn(
+                    'text-[11px] truncate',
+                    isHighlighted ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'
+                  )}
+                  title={supplierLabel}
+                >
+                  {supplierLabel}
                 </div>
               </button>
             );
