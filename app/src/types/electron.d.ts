@@ -31,11 +31,14 @@ import {
   ItemBatch,
   SerialDetail,
   SerialFilter,
+  StockMovement,
+  StockMovementFilter,
   Store,
   StoreInput,
   StoreStockSummary,
   StoreTransfer,
   StoreTransferInput,
+  WarehouseInventoryRow,
 } from './inventory';
 import {
   BOMHeaderDetail,
@@ -197,6 +200,16 @@ export interface ElectronAPI {
   getStoreStockSummary: (storeId?: number) => Promise<StoreStockSummary[]>;
   transferStock: (data: StoreTransferInput) => Promise<{ success: boolean; transfer?: StoreTransfer; error?: string }>;
   listStoreTransfers: () => Promise<StoreTransfer[]>;
+  getStoreTransferById: (id: number) => Promise<StoreTransfer | null>;
+  getWarehouseInventory: (storeId?: number) => Promise<WarehouseInventoryRow[]>;
+  updateStoreRackBin: (
+    storeId: number,
+    itemId: number,
+    rackBinLocation: string,
+    minStockLevel?: number
+  ) => Promise<{ success: boolean; error?: string }>;
+  listStockMovements: (filter?: StockMovementFilter) => Promise<StockMovement[]>;
+  reconcileWarehouseStock: () => Promise<{ success: boolean; reconciledItems?: number; totalDeltaAllocated?: number; error?: string }>;
   listBatches: (filter?: BatchFilter) => Promise<ItemBatch[]>;
   listSerials: (filter?: SerialFilter) => Promise<SerialDetail[]>;
   lookupSerial: (serialNumber: string) => Promise<SerialDetail | null>;

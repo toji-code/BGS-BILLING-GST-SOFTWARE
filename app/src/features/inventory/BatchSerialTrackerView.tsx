@@ -1,15 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Boxes,
   Barcode,
-  Search,
   AlertTriangle,
   CheckCircle2,
   XCircle,
   Clock,
-  Warehouse,
-  Calendar,
-  DollarSign,
   Tag,
   ShieldCheck,
   RefreshCw,
@@ -23,6 +19,12 @@ import {
   SERIAL_STATUS_SOLD,
   SerialDetail,
 } from '../../types/inventory';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
+import { exportReportToExcel } from '../../utils/export-utils';
+import { Button } from '../../components/ui/button';
 
 export const BatchSerialTrackerView: React.FC = () => {
   const {
@@ -38,41 +40,27 @@ export const BatchSerialTrackerView: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'batches' | 'serials'>('batches');
 
-  // Batch Filter state
-  const [batchSearch, setBatchSearch] = useState('');
-  const [batchStoreId, setBatchStoreId] = useState<number | undefined>(undefined);
-  const [expiryFilterDays, setExpiryFilterDays] = useState<number | undefined>(undefined);
-  const [includeExpired, setIncludeExpired] = useState<boolean>(true);
+  // Shared Filter Bar state
+  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activePreset, setActivePreset] = useState<StandardDatePreset>('this_year');
+  const [startDate, setStartDate] = useState(defaultRange.startDate);
+  const [endDate, setEndDate] = useState(defaultRange.endDate);
 
-  // Serial Filter state
-  const [serialSearch, setSerialSearch] = useState('');
+  // Batch & Serial Filters
+  const [storeFilter, setStoreFilter] = useState<number>(0);
+  const [expiryFilterDays, setExpiryFilterDays] = useState<number | undefined>(undefined);
   const [serialStatus, setSerialStatus] = useState<number | undefined>(undefined);
   const [serialLookupQuery, setSerialLookupQuery] = useState('');
-  const [lookupResult, setLookupResult] = useState<SerialDetail | null | undefined>(
-    undefined
-  );
+  const [lookupResult, setLookupResult] = useState<SerialDetail | null | undefined>(undefined);
+
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
     loadStores();
     loadBatches();
     loadSerials();
   }, [loadStores, loadBatches, loadSerials]);
-
-  const handleApplyBatchFilter = () => {
-    loadBatches({
-      search: batchSearch.trim() || undefined,
-      store_id: batchStoreId,
-      expiringSoonDays: expiryFilterDays,
-      includeExpired,
-    });
-  };
-
-  const handleApplySerialFilter = () => {
-    loadSerials({
-      search: serialSearch.trim() || undefined,
-      status: serialStatus,
-    });
-  };
 
   const handleLookupSerial = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,10 +69,71 @@ export const BatchSerialTrackerView: React.FC = () => {
     setLookupResult(res);
   };
 
-  // Batch stats
-  const expiredCount = batches.filter((b) => b.expiry_status === 'expired').length;
-  const expiringSoonCount = batches.filter((b) => b.expiry_status === 'expiring_soon').length;
-  const healthyCount = batches.filter((b) => b.expiry_status === 'healthy').length;
+  // KPI metrics
+  const expiredCount = useMemo(() => batches.filter((b) => b.expiry_status === 'expired').length, [batches]);
+  const expiringSoonCount = useMemo(() => batches.filter((b) => b.expiry_status === 'expiring_soon').length, [batches]);
+  const inStockSerials = useMemo(() => serials.filter((s) => s.status === SERIAL_STATUS_IN_STOCK).length, [serials]);
+
+  // Filtered Batches
+  const filteredBatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return batches.filter((b) => {
+      if (storeFilter > 0 && b.store_id !== storeFilter) return false;
+      if (expiryFilterDays !== undefined) {
+        if (expiryFilterDays === 0 && b.expiry_status !== 'expired') return false;
+        if (expiryFilterDays > 0 && b.expiry_status !== 'expiring_soon' && b.expiry_status !== 'expired') return false;
+      }
+      if (!q) return true;
+      return (
+        b.batch_number.toLowerCase().includes(q) ||
+        (b.item_name || '').toLowerCase().includes(q) ||
+        (b.store_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [batches, searchQuery, storeFilter, expiryFilterDays]);
+
+  const batchSort = useTableSort<ItemBatch, 'batch_number' | 'item_name' | 'store_name' | 'expiry_date' | 'available_qty' | 'mrp'>(
+    filteredBatches,
+    {
+      batch_number: (b) => b.batch_number,
+      item_name: (b) => b.item_name || '',
+      store_name: (b) => b.store_name || '',
+      expiry_date: (b) => b.expiry_date || '9999-12-31',
+      available_qty: (b) => b.available_qty,
+      mrp: (b) => b.mrp,
+    }
+  );
+
+  // Filtered Serials
+  const filteredSerials = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return serials.filter((s) => {
+      if (storeFilter > 0 && s.store_id !== storeFilter) return false;
+      if (serialStatus !== undefined && s.status !== serialStatus) return false;
+      const d = (s.created_at || '').slice(0, 10);
+      if (startDate && d && d < startDate) return false;
+      if (endDate && d && d > endDate) return false;
+      if (!q) return true;
+      return (
+        s.serial_number.toLowerCase().includes(q) ||
+        (s.item_name || '').toLowerCase().includes(q) ||
+        (s.store_name || '').toLowerCase().includes(q) ||
+        (s.purchase_ref_number || '').toLowerCase().includes(q) ||
+        (s.sale_ref_number || '').toLowerCase().includes(q)
+      );
+    });
+  }, [serials, searchQuery, storeFilter, serialStatus, startDate, endDate]);
+
+  const serialSort = useTableSort<SerialDetail, 'serial_number' | 'item_name' | 'store_name' | 'status' | 'created_at'>(
+    filteredSerials,
+    {
+      serial_number: (s) => s.serial_number,
+      item_name: (s) => s.item_name || '',
+      store_name: (s) => s.store_name || '',
+      status: (s) => s.status,
+      created_at: (s) => s.created_at || '',
+    }
+  );
 
   const getSerialStatusBadge = (status: number) => {
     switch (status) {
@@ -117,210 +166,341 @@ export const BatchSerialTrackerView: React.FC = () => {
     }
   };
 
+  const handleExportExcel = () => {
+    if (activeTab === 'batches') {
+      exportReportToExcel('Batch_Expiry_Register', [
+        {
+          name: 'Batches',
+          data: batchSort.sortedItems.map((b) => ({
+            'Batch #': b.batch_number,
+            'Item Name': b.item_name || '',
+            Warehouse: b.store_name || '',
+            'MFG Date': b.mfg_date || '',
+            'Expiry Date': b.expiry_date || '',
+            Status: b.expiry_status || '',
+            MRP: b.mrp,
+            'Purchase Price': b.purchase_price,
+            'Available Qty': b.available_qty,
+          })),
+        },
+      ]);
+    } else {
+      exportReportToExcel('Serial_IMEI_Registry', [
+        {
+          name: 'Serials',
+          data: serialSort.sortedItems.map((s) => ({
+            'Serial / IMEI': s.serial_number,
+            'Item Name': s.item_name || '',
+            Warehouse: s.store_name || '',
+            Status: s.status === 1 ? 'In Stock' : s.status === 2 ? 'Sold' : s.status === 3 ? 'Returned' : 'Defective',
+            'Purchase Bill': s.purchase_ref_number || '',
+            'Sale Invoice': s.sale_ref_number || '',
+            'Logged Date': s.created_at,
+          })),
+        },
+      ]);
+    }
+  };
+
+  const handlePrint = () => {
+    if (activeTab === 'batches') {
+      setPrintTarget({
+        kind: 'report',
+        report: {
+          title: 'Batch & Shelf-Life Expiry Register',
+          subtitle: `${batchSort.sortedItems.length} Active Batches`,
+          summaryCards: [
+            { label: 'Active Batches', value: String(batches.length) },
+            { label: 'Expiring <= 60d', value: String(expiringSoonCount), accent: 'blue' },
+            { label: 'Expired', value: String(expiredCount), accent: 'red' },
+          ],
+          columns: [
+            { key: 'batch_number', label: 'Batch #', isMono: true },
+            { key: 'item_name', label: 'Item Name' },
+            { key: 'store_name', label: 'Godown' },
+            { key: 'expiry_date', label: 'Expiry Date', isMono: true },
+            { key: 'status', label: 'Status' },
+            { key: 'available_qty', label: 'Qty', align: 'right', isMono: true },
+          ],
+          rows: batchSort.sortedItems.map((b) => ({
+            batch_number: b.batch_number,
+            item_name: b.item_name || '',
+            store_name: b.store_name || '',
+            expiry_date: b.expiry_date || '—',
+            status: (b.expiry_status || 'healthy').toUpperCase(),
+            available_qty: b.available_qty,
+          })),
+        },
+      });
+    } else {
+      setPrintTarget({
+        kind: 'report',
+        report: {
+          title: 'Serial / IMEI Audit Registry',
+          subtitle: `${serialSort.sortedItems.length} Serial Numbers`,
+          columns: [
+            { key: 'serial_number', label: 'Serial / IMEI', isMono: true },
+            { key: 'item_name', label: 'Item Name' },
+            { key: 'store_name', label: 'Godown' },
+            { key: 'purchase_ref', label: 'Purchase Ref', isMono: true },
+            { key: 'sale_ref', label: 'Sale Ref', isMono: true },
+            { key: 'status', label: 'Status' },
+          ],
+          rows: serialSort.sortedItems.map((s) => ({
+            serial_number: s.serial_number,
+            item_name: s.item_name || '',
+            store_name: s.store_name || '',
+            purchase_ref: s.purchase_ref_number || '—',
+            sale_ref: s.sale_ref_number || '—',
+            status: s.status === 1 ? 'In Stock' : s.status === 2 ? 'Sold' : s.status === 3 ? 'Returned' : 'Defective',
+          })),
+        },
+      });
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 border-b border-border bg-card/40">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-border bg-card/40 shrink-0">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Barcode className="w-6 h-6 text-primary" />
-            Batch, Expiry & Serial Tracker
+          <h1 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Barcode className="w-5 h-5 text-primary" />
+            Batch, Expiry &amp; Serial Tracker
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Real-time batch lifecycle, shelf-life monitoring, and serial / IMEI movement audit trail
+          <p className="text-xs text-muted-foreground">
+            Real-time batch lifecycle, shelf-life monitoring, and serial / IMEI movement audit trail across godowns
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              loadBatches();
-              loadSerials();
-            }}
-            disabled={isLoading}
-            className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            title="Refresh"
-          >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            loadBatches();
+            loadSerials();
+          }}
+          disabled={isLoading}
+          className="gap-1.5"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
+
+      {/* 4 Executive KPI Cards */}
+      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Active Batches
+            </span>
+            <span className="text-xl font-bold font-mono text-foreground">{batches.length}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-primary/10 text-primary">
+            <Boxes className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Expiring Soon
+            </span>
+            <span className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400">
+              {expiringSoonCount}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Expired Batches
+            </span>
+            <span className="text-xl font-bold font-mono text-rose-500">{expiredCount}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-rose-500/10 text-rose-500">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Serials In Stock
+            </span>
+            <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {inStockSerials} <span className="text-xs text-muted-foreground font-normal">/ {serials.length}</span>
+            </span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <Barcode className="w-5 h-5" />
+          </div>
         </div>
       </div>
 
-      {/* Main Tabs */}
-      <div className="px-6 pt-4 flex gap-3 border-b border-border">
-        <button
-          onClick={() => setActiveTab('batches')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-            activeTab === 'batches'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <Boxes className="w-4 h-4" />
-          <span>Batch & Expiry Monitoring ({batches.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('serials')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-            activeTab === 'serials'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <Barcode className="w-4 h-4" />
-          <span>Serial & IMEI Lifecycle ({serials.length})</span>
-        </button>
-      </div>
-
-      {/* Tab 1: Batch Monitoring */}
-      {activeTab === 'batches' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-              <div className="text-xs font-medium text-muted-foreground mb-1">
-                Active Batches
-              </div>
-              <div className="text-xl font-bold text-foreground">{batches.length}</div>
-              <div className="text-[11px] text-muted-foreground mt-1">Across all warehouses</div>
-            </div>
-
-            <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-              <div className="text-xs font-medium text-rose-500 mb-1 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5" /> Expired Batches
-              </div>
-              <div className="text-xl font-bold text-rose-600">{expiredCount}</div>
-              <div className="text-[11px] text-rose-500/80 mt-1">Unfit for sale / billing</div>
-            </div>
-
-            <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-              <div className="text-xs font-medium text-amber-500 mb-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" /> Expiring in 60 Days
-              </div>
-              <div className="text-xl font-bold text-amber-600">{expiringSoonCount}</div>
-              <div className="text-[11px] text-amber-600/80 mt-1">Prioritize in sales POS</div>
-            </div>
-
-            <div className="bg-card border border-border rounded-2xl p-4 shadow-sm">
-              <div className="text-xs font-medium text-emerald-500 mb-1 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Healthy Shelf-Life
-              </div>
-              <div className="text-xl font-bold text-emerald-600">{healthyCount}</div>
-              <div className="text-[11px] text-emerald-600/80 mt-1">Normal shelf inventory</div>
-            </div>
-          </div>
-
-          {/* Filter Bar */}
-          <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-2xl p-4 shadow-sm">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Search batch # or item name..."
-                value={batchSearch}
-                onChange={(e) => setBatchSearch(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleApplyBatchFilter()}
-                className="w-full pl-9 pr-4 py-2 text-xs bg-background border border-border rounded-xl focus:outline-none"
-              />
-            </div>
-
-            <select
-              value={batchStoreId || ''}
-              onChange={(e) =>
-                setBatchStoreId(e.target.value ? Number(e.target.value) : undefined)
-              }
-              className="px-3 py-2 text-xs bg-background border border-border rounded-xl"
-            >
-              <option value="">All Warehouses</option>
-              {stores.map((s) => (
-                <option key={s.store_id} value={s.store_id}>
-                  {s.store_name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={expiryFilterDays || ''}
-              onChange={(e) =>
-                setExpiryFilterDays(e.target.value ? Number(e.target.value) : undefined)
-              }
-              className="px-3 py-2 text-xs bg-background border border-border rounded-xl"
-            >
-              <option value="">All Expiry Dates</option>
-              <option value="30">Expiring in 30 Days</option>
-              <option value="60">Expiring in 60 Days</option>
-              <option value="90">Expiring in 90 Days</option>
-            </select>
-
+      {/* Main Tabs + Unified TransactionFilterBar */}
+      <div className="px-6 pt-3 pb-3 border-b border-border space-y-3 bg-card/20 shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-1 bg-secondary/60 p-1 rounded-xl border border-border">
             <button
-              onClick={handleApplyBatchFilter}
-              className="px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-xl"
+              type="button"
+              onClick={() => setActiveTab('batches')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                activeTab === 'batches'
+                  ? 'bg-card text-primary shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
-              Filter
+              <Boxes className="w-3.5 h-3.5" />
+              Batch &amp; Expiry Monitoring ({filteredBatches.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('serials')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                activeTab === 'serials'
+                  ? 'bg-card text-primary shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Barcode className="w-3.5 h-3.5" />
+              Serial &amp; IMEI Lifecycle ({filteredSerials.length})
             </button>
           </div>
+        </div>
 
-          {/* Batches Table */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+        <TransactionFilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder={
+            activeTab === 'batches'
+              ? 'Search batch #, item, warehouse...'
+              : 'Search serial/IMEI, item, bill ref...'
+          }
+          activePreset={activePreset}
+          onPresetChange={(p, s, e) => {
+            setActivePreset(p);
+            setStartDate(s);
+            setEndDate(e);
+          }}
+          startDate={startDate}
+          endDate={endDate}
+          onStartDateChange={(d) => {
+            setActivePreset('custom');
+            setStartDate(d);
+          }}
+          onEndDateChange={(d) => {
+            setActivePreset('custom');
+            setEndDate(d);
+          }}
+          onAnalyticsClick={() => setActiveTab(activeTab === 'batches' ? 'serials' : 'batches')}
+          analyticsTitle="Switch Batch / Serial View"
+          onExportClick={handleExportExcel}
+          onPrintClick={handlePrint}
+          extraLeftControls={
+            <div className="flex items-center gap-2">
+              <select
+                value={storeFilter}
+                onChange={(e) => setStoreFilter(Number(e.target.value) || 0)}
+                className="h-8 px-2.5 text-xs rounded-lg bg-secondary border border-border text-foreground outline-none"
+              >
+                <option value={0}>All Warehouses</option>
+                {stores.map((s) => (
+                  <option key={s.store_id} value={s.store_id}>
+                    {s.store_name}
+                  </option>
+                ))}
+              </select>
+
+              {activeTab === 'batches' ? (
+                <select
+                  value={expiryFilterDays !== undefined ? String(expiryFilterDays) : ''}
+                  onChange={(e) => setExpiryFilterDays(e.target.value === '' ? undefined : Number(e.target.value))}
+                  className="h-8 px-2.5 text-xs rounded-lg bg-secondary border border-border text-foreground outline-none"
+                >
+                  <option value="">All Expiry Windows</option>
+                  <option value="0">Expired Only</option>
+                  <option value="30">Expiring &lt;= 30 Days</option>
+                  <option value="60">Expiring &lt;= 60 Days</option>
+                </select>
+              ) : (
+                <select
+                  value={serialStatus !== undefined ? String(serialStatus) : ''}
+                  onChange={(e) => setSerialStatus(e.target.value === '' ? undefined : Number(e.target.value))}
+                  className="h-8 px-2.5 text-xs rounded-lg bg-secondary border border-border text-foreground outline-none"
+                >
+                  <option value="">All Statuses</option>
+                  <option value={String(SERIAL_STATUS_IN_STOCK)}>In Stock</option>
+                  <option value={String(SERIAL_STATUS_SOLD)}>Sold</option>
+                  <option value={String(SERIAL_STATUS_RETURNED)}>Returned</option>
+                  <option value={String(SERIAL_STATUS_DEFECTIVE)}>Defective</option>
+                </select>
+              )}
+            </div>
+          }
+        />
+      </div>
+
+      {/* Tab 1: Batches Table */}
+      {activeTab === 'batches' && (
+        <div className="flex-1 overflow-auto p-6">
+          <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
-                  <th className="py-3 px-4">Batch Number</th>
-                  <th className="py-3 px-4">Item Name</th>
-                  <th className="py-3 px-4">Warehouse</th>
+              <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
+                <tr>
+                  <SortableTh label="Batch Number" sortKey="batch_number" sortState={batchSort.sortState} onSort={batchSort.toggleSort} />
+                  <SortableTh label="Item Name" sortKey="item_name" sortState={batchSort.sortState} onSort={batchSort.toggleSort} />
+                  <SortableTh label="Godown" sortKey="store_name" sortState={batchSort.sortState} onSort={batchSort.toggleSort} />
                   <th className="py-3 px-4">MFG Date</th>
-                  <th className="py-3 px-4">Expiry Date</th>
+                  <SortableTh label="Expiry Date" sortKey="expiry_date" sortState={batchSort.sortState} onSort={batchSort.toggleSort} />
                   <th className="py-3 px-4 text-center">Shelf Status</th>
-                  <th className="py-3 px-4 text-right">MRP</th>
+                  <SortableTh label="MRP" sortKey="mrp" sortState={batchSort.sortState} onSort={batchSort.toggleSort} align="right" />
                   <th className="py-3 px-4 text-right">Purchase Price</th>
-                  <th className="py-3 px-4 text-right">Available Qty</th>
+                  <SortableTh label="Available Qty" sortKey="available_qty" sortState={batchSort.sortState} onSort={batchSort.toggleSort} align="right" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {batches.length === 0 ? (
+                {batchSort.sortedItems.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-muted-foreground">
                       <Boxes className="w-8 h-8 mx-auto mb-2 opacity-30" />
                       <p className="font-medium">No batches found</p>
                       <p className="text-[11px] mt-0.5">
-                        Batches are created automatically upon Purchase Bills or Production Runs.
+                        Batches are created automatically upon Purchase Bills with Batch Numbers.
                       </p>
                     </td>
                   </tr>
                 ) : (
-                  batches.map((b) => (
-                    <tr key={b.batch_id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-foreground">
-                        {b.batch_number}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-foreground">
-                        {b.item_name}
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground">{b.store_name}</td>
-                      <td className="py-3 px-4 text-muted-foreground">{b.mfg_date || '-'}</td>
-                      <td className="py-3 px-4 text-muted-foreground">{b.expiry_date || '-'}</td>
-                      <td className="py-3 px-4 text-center">
+                  batchSort.sortedItems.map((b) => (
+                    <tr key={b.batch_id} className="hover:bg-secondary/30 transition-colors">
+                      <td className="py-2.5 px-4 font-mono font-bold text-foreground">{b.batch_number}</td>
+                      <td className="py-2.5 px-4 font-semibold text-foreground">{b.item_name}</td>
+                      <td className="py-2.5 px-4 text-muted-foreground">{b.store_name}</td>
+                      <td className="py-2.5 px-4 font-mono text-muted-foreground">{b.mfg_date || '—'}</td>
+                      <td className="py-2.5 px-4 font-mono text-muted-foreground">{b.expiry_date || '—'}</td>
+                      <td className="py-2.5 px-4 text-center">
                         {b.expiry_status === 'expired' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-600 border border-rose-500/20">
                             <AlertTriangle className="w-3 h-3" /> Expired
                           </span>
                         ) : b.expiry_status === 'expiring_soon' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">
-                            <Clock className="w-3 h-3" /> Expiring Soon ({b.days_to_expiry}d)
+                            <Clock className="w-3 h-3" /> Expiring ({b.days_to_expiry}d)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                            <CheckCircle2 className="w-3 h-3" /> Healthy
+                            <ShieldCheck className="w-3 h-3" /> Healthy
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono">₹{b.mrp.toFixed(2)}</td>
-                      <td className="py-3 px-4 text-right font-mono">
-                        ₹{b.purchase_price.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-primary">
-                        {b.available_qty}
-                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono">₹{(b.mrp || 0).toFixed(2)}</td>
+                      <td className="py-2.5 px-4 text-right font-mono">₹{(b.purchase_price || 0).toFixed(2)}</td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold text-foreground">{b.available_qty}</td>
                     </tr>
                   ))
                 )}
@@ -330,178 +510,88 @@ export const BatchSerialTrackerView: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 2: Serial & IMEI Lifecycle */}
+      {/* Tab 2: Serials / IMEI Audit + Quick Lookup */}
       {activeTab === 'serials' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Quick Serial Audit Lookup Bar */}
-          <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
-            <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-              <Barcode className="w-4 h-4 text-primary" />
-              Trace Serial / IMEI Audit Trail
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Scan barcode or enter any Serial Number to inspect inward purchase origin, current godown, and outward sale invoice.
-            </p>
-            <form onSubmit={handleLookupSerial} className="flex gap-2">
+        <div className="flex-1 overflow-auto p-6 space-y-4">
+          <div className="bg-card border border-border rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-primary" />
+                Instant Serial / IMEI Audit Lookup
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Verify purchase origin, warranty trail, and current warehouse location for any serial or IMEI
+              </p>
+            </div>
+            <form onSubmit={handleLookupSerial} className="flex gap-2 w-full md:w-auto">
               <input
                 type="text"
-                placeholder="Scan barcode or type Serial / IMEI..."
                 value={serialLookupQuery}
                 onChange={(e) => setSerialLookupQuery(e.target.value)}
-                className="flex-1 px-4 py-2 text-xs font-mono bg-background border border-border rounded-xl focus:outline-none"
+                placeholder="Enter exact Serial / IMEI..."
+                className="px-3 py-1.5 text-xs bg-secondary border border-border rounded-lg font-mono w-full md:w-64 focus:outline-none"
               />
-              <button
-                type="submit"
-                className="px-5 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-xl"
-              >
-                Inspect
-              </button>
+              <Button type="submit" size="sm" className="h-8 text-xs">
+                Trace Serial
+              </Button>
             </form>
+          </div>
 
-            {lookupResult !== undefined && (
-              <div className="pt-3 border-t border-border">
-                {lookupResult ? (
-                  <div className="bg-muted/40 p-4 rounded-xl space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="font-mono font-bold text-sm text-foreground">
-                        {lookupResult.serial_number}
-                      </span>
+          {lookupResult !== undefined && (
+            <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-4 text-xs">
+              {lookupResult ? (
+                <>
+                  <div className="space-y-0.5">
+                    <div className="font-mono font-bold text-sm text-foreground flex items-center gap-2">
+                      {lookupResult.serial_number}
                       {getSerialStatusBadge(lookupResult.status)}
                     </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 text-[11px]">
-                      <div>
-                        <span className="text-muted-foreground block">Item:</span>
-                        <span className="font-semibold text-foreground">
-                          {lookupResult.item_name}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block">Warehouse:</span>
-                        <span className="font-medium text-foreground">
-                          {lookupResult.store_name}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block">Inward Bill:</span>
-                        <span className="font-mono text-foreground">
-                          {lookupResult.purchase_ref_number || 'Initial / Adjust'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block">Outward Invoice:</span>
-                        <span className="font-mono text-foreground">
-                          {lookupResult.sale_ref_number || 'Not sold yet'}
-                        </span>
-                      </div>
+                    <div className="text-muted-foreground">
+                      Item: <strong className="text-foreground">{lookupResult.item_name}</strong> • Godown:{' '}
+                      <strong className="text-foreground">{lookupResult.store_name}</strong>
                     </div>
                   </div>
-                ) : (
-                  <div className="text-xs text-rose-500 font-medium py-1">
-                    No matching serial record found in system.
+                  <div className="font-mono text-muted-foreground">
+                    Pur: {lookupResult.purchase_ref_number || '—'} • Sale: {lookupResult.sale_ref_number || '—'}
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Serials List Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-4 shadow-sm">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-2.5" />
-              <input
-                type="text"
-                placeholder="Filter serials..."
-                value={serialSearch}
-                onChange={(e) => setSerialSearch(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleApplySerialFilter()}
-                className="w-full pl-9 pr-4 py-2 text-xs bg-background border border-border rounded-xl focus:outline-none"
-              />
+                </>
+              ) : (
+                <span className="text-rose-500 font-medium">No matching Serial / IMEI found in inventory records.</span>
+              )}
             </div>
+          )}
 
-            <div className="flex items-center gap-1 bg-muted/60 border border-border rounded-xl p-1 text-xs">
-              <button
-                onClick={() => {
-                  setSerialStatus(undefined);
-                  loadSerials({ search: serialSearch, status: undefined });
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                  serialStatus === undefined
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground'
-                }`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => {
-                  setSerialStatus(SERIAL_STATUS_IN_STOCK);
-                  loadSerials({ search: serialSearch, status: SERIAL_STATUS_IN_STOCK });
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                  serialStatus === SERIAL_STATUS_IN_STOCK
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground'
-                }`}
-              >
-                In Stock
-              </button>
-              <button
-                onClick={() => {
-                  setSerialStatus(SERIAL_STATUS_SOLD);
-                  loadSerials({ search: serialSearch, status: SERIAL_STATUS_SOLD });
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                  serialStatus === SERIAL_STATUS_SOLD
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground'
-                }`}
-              >
-                Sold
-              </button>
-            </div>
-          </div>
-
-          {/* Serials Table */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
-                  <th className="py-3 px-4">Serial / IMEI</th>
-                  <th className="py-3 px-4">Item Name</th>
-                  <th className="py-3 px-4">Warehouse</th>
-                  <th className="py-3 px-4">Inward Purchase Ref</th>
-                  <th className="py-3 px-4">Outward Sale Ref</th>
-                  <th className="py-3 px-4 text-center">Status</th>
+              <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
+                <tr>
+                  <SortableTh label="Serial / IMEI Number" sortKey="serial_number" sortState={serialSort.sortState} onSort={serialSort.toggleSort} />
+                  <SortableTh label="Item Name" sortKey="item_name" sortState={serialSort.sortState} onSort={serialSort.toggleSort} />
+                  <SortableTh label="Godown" sortKey="store_name" sortState={serialSort.sortState} onSort={serialSort.toggleSort} />
+                  <th className="py-3 px-4">Purchase Bill Ref</th>
+                  <th className="py-3 px-4">Sale Invoice Ref</th>
+                  <SortableTh label="Status" sortKey="status" sortState={serialSort.sortState} onSort={serialSort.toggleSort} align="center" />
+                  <SortableTh label="Logged At" sortKey="created_at" sortState={serialSort.sortState} onSort={serialSort.toggleSort} />
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {serials.length === 0 ? (
+                {serialSort.sortedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={7} className="py-12 text-center text-muted-foreground">
                       <Barcode className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                      <p className="font-medium">No serial numbers tracked</p>
-                      <p className="text-[11px] mt-0.5">
-                        Serials can be entered during Purchase Bills or POS Sales.
-                      </p>
+                      No serial numbers found.
                     </td>
                   </tr>
                 ) : (
-                  serials.map((s) => (
-                    <tr key={s.serial_id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-foreground">
-                        {s.serial_number}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-foreground">{s.item_name}</td>
-                      <td className="py-3 px-4 text-muted-foreground">{s.store_name}</td>
-                      <td className="py-3 px-4 font-mono text-muted-foreground">
-                        {s.purchase_ref_number || '-'}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-muted-foreground">
-                        {s.sale_ref_number || '-'}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {getSerialStatusBadge(s.status)}
-                      </td>
+                  serialSort.sortedItems.map((s) => (
+                    <tr key={s.serial_id} className="hover:bg-secondary/30 transition-colors">
+                      <td className="py-2.5 px-4 font-mono font-bold text-foreground">{s.serial_number}</td>
+                      <td className="py-2.5 px-4 font-semibold text-foreground">{s.item_name}</td>
+                      <td className="py-2.5 px-4 text-muted-foreground">{s.store_name}</td>
+                      <td className="py-2.5 px-4 font-mono text-primary">{s.purchase_ref_number || '—'}</td>
+                      <td className="py-2.5 px-4 font-mono text-primary">{s.sale_ref_number || '—'}</td>
+                      <td className="py-2.5 px-4 text-center">{getSerialStatusBadge(s.status)}</td>
+                      <td className="py-2.5 px-4 font-mono text-muted-foreground">{s.created_at}</td>
                     </tr>
                   ))
                 )}
@@ -510,6 +600,12 @@ export const BatchSerialTrackerView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };

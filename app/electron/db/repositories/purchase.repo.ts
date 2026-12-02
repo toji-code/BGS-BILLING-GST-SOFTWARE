@@ -17,6 +17,7 @@ import {
 } from '../../../src/types/purchase';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { SERIAL_STATUS_IN_STOCK, SERIAL_STATUS_RETURNED } from '../../../src/types/inventory';
+import { applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 
 export class PurchaseRepository {
   private db?: SQLiteConnection;
@@ -248,7 +249,7 @@ export class PurchaseRepository {
       }
 
       // 5. Apply Accounting, Inventory, Batch & Serial Side Effects
-      this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId);
+      this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId, refNumber);
 
       return this.getPurchaseTransactionById(txnId)!;
     });
@@ -258,57 +259,38 @@ export class PurchaseRepository {
     txnType: number,
     input: z.infer<typeof CreatePurchaseTransactionSchema>,
     calc: any,
-    txnId: number
+    txnId: number,
+    refNumber = ''
   ): void {
     const conn = this.getConn();
-    const storeId = input.store_id || 1;
+    const storeId = input.store_id && input.store_id > 0 ? input.store_id : getPrimaryStoreId(conn);
 
     // RULE 1: Purchase Order (28) -> 0 stock deduction, 0 supplier balance impact
     if (txnType === TXN_TYPE_PURCHASE_ORDER) {
       return;
     }
 
-    // RULE 2: Purchase Bill (2) -> Increases stock, updates store_stock, batches/serials, decreases supplier balance
+    // RULE 2: Purchase Bill (2) -> Increases stock via store_stock + kb_items + kb_stock_movements
     if (txnType === TXN_TYPE_PURCHASE_BILL) {
       for (const item of input.line_items) {
         if (!item.item_id) continue;
 
-        // A. Increase physical item stock (billed + free qty)
         const totalInwardQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
-        conn
-          .prepare(
-            'UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?'
-          )
-          .run(totalInwardQty, item.item_id);
+        const lineStoreId = (item as any).lineitem_store_id && (item as any).lineitem_store_id > 0
+          ? (item as any).lineitem_store_id
+          : storeId;
 
-        // B. Update / Insert Warehouse stock (store_stock)
-        const existingStoreStock = conn
-          .prepare('SELECT id, quantity FROM store_stock WHERE store_id = ? AND item_id = ?')
-          .get(storeId, item.item_id) as any;
-
-        if (existingStoreStock) {
-          conn
-            .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE id = ?')
-            .run(totalInwardQty, existingStoreStock.id);
-        } else {
-          conn
-            .prepare('INSERT INTO store_stock (store_id, item_id, quantity) VALUES (?, ?, ?)')
-            .run(storeId, item.item_id, totalInwardQty);
-        }
-
-        // C. Update purchase price if opted
-        if (input.update_purchase_price && item.priceperunit > 0) {
-          conn
-            .prepare('UPDATE kb_items SET item_purchase_unit_price = ? WHERE item_id = ?')
-            .run(item.priceperunit, item.item_id);
-        }
-
-        // D. Update item stock valuation
-        conn
-          .prepare(
-            'UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?'
-          )
-          .run(item.item_id);
+        applyWarehouseStockDelta(conn, {
+          itemId: item.item_id,
+          storeId: lineStoreId,
+          quantityDelta: totalInwardQty,
+          movementType: 'PURCHASE',
+          referenceTxnId: txnId,
+          referenceNumber: refNumber,
+          notes: `Purchase Bill ${refNumber || txnId}`,
+          overridePurchaseUnitPrice:
+            input.update_purchase_price && item.priceperunit > 0 ? item.priceperunit : undefined,
+        });
 
         // E. Batch Tracking
         if (item.batch_number && item.batch_number.trim()) {
@@ -317,7 +299,7 @@ export class PurchaseRepository {
             .prepare(
               'SELECT batch_id, available_qty FROM kb_item_batches WHERE item_id = ? AND store_id = ? AND batch_number = ?'
             )
-            .get(item.item_id, storeId, batchNum) as any;
+            .get(item.item_id, lineStoreId, batchNum) as any;
 
           if (existingBatch) {
             conn
@@ -334,7 +316,7 @@ export class PurchaseRepository {
               `)
               .run(
                 item.item_id,
-                storeId,
+                lineStoreId,
                 batchNum,
                 item.mfg_date || null,
                 item.expiry_date || null,
@@ -354,7 +336,7 @@ export class PurchaseRepository {
           `);
           for (const s of item.serial_numbers) {
             if (s && s.trim()) {
-              insertSerialStmt.run(item.item_id, storeId, s.trim(), SERIAL_STATUS_IN_STOCK, txnId);
+              insertSerialStmt.run(item.item_id, lineStoreId, s.trim(), SERIAL_STATUS_IN_STOCK, txnId);
             }
           }
         }
@@ -368,32 +350,25 @@ export class PurchaseRepository {
       }
     }
 
-    // RULE 3: Purchase Return / Debit Note (23) -> Decreases physical stock, credits supplier balance
+    // RULE 3: Purchase Return / Debit Note (23) -> Decreases physical stock via store_stock + kb_items
     if (txnType === TXN_TYPE_PURCHASE_RETURN) {
       for (const item of input.line_items) {
         if (!item.item_id) continue;
 
-        // Decrement item stock (billed + free qty)
         const totalOutQty = (item.quantity || 0) + (item.lineitem_free_quantity || 0);
-        conn
-          .prepare(
-            'UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?'
-          )
-          .run(totalOutQty, item.item_id);
+        const lineStoreId = (item as any).lineitem_store_id && (item as any).lineitem_store_id > 0
+          ? (item as any).lineitem_store_id
+          : storeId;
 
-        // Decrement warehouse stock
-        conn
-          .prepare(
-            'UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?'
-          )
-          .run(totalOutQty, storeId, item.item_id);
-
-        // Valuation update
-        conn
-          .prepare(
-            'UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?'
-          )
-          .run(item.item_id);
+        applyWarehouseStockDelta(conn, {
+          itemId: item.item_id,
+          storeId: lineStoreId,
+          quantityDelta: -totalOutQty,
+          movementType: 'PURCHASE_RETURN',
+          referenceTxnId: txnId,
+          referenceNumber: refNumber,
+          notes: `Purchase Return / Debit Note ${refNumber || txnId}`,
+        });
 
         // Batch decrement
         if (item.batch_number && item.batch_number.trim()) {
@@ -401,7 +376,7 @@ export class PurchaseRepository {
             .prepare(
               'UPDATE kb_item_batches SET available_qty = MAX(0, available_qty - ?) WHERE item_id = ? AND store_id = ? AND batch_number = ?'
             )
-            .run(item.quantity, item.item_id, storeId, item.batch_number.trim());
+            .run(item.quantity, item.item_id, lineStoreId, item.batch_number.trim());
         }
 
         // Serials marked RETURNED
@@ -493,24 +468,22 @@ export class PurchaseRepository {
 
   private reverseAccountingAndInventoryEffects(txn: PurchaseTransaction): void {
     const conn = this.getConn();
-    const storeId = txn.store_id || 1;
+    const storeId = txn.store_id && txn.store_id > 0 ? txn.store_id : getPrimaryStoreId(conn);
 
     if (txn.txn_type === TXN_TYPE_PURCHASE_BILL) {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
         const totalInwardQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
 
-        conn
-          .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?')
-          .run(totalInwardQty, li.item_id);
-
-        conn
-          .prepare('UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?')
-          .run(totalInwardQty, storeId, li.item_id);
-
-        conn
-          .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
-          .run(li.item_id);
+        applyWarehouseStockDelta(conn, {
+          itemId: li.item_id,
+          storeId,
+          quantityDelta: -totalInwardQty,
+          movementType: 'ADJUSTMENT',
+          referenceTxnId: txn.txn_id,
+          referenceNumber: txn.txn_ref_number_char,
+          notes: `Purchase Bill reversed on edit/cancel of ${txn.txn_ref_number_char}`,
+        });
 
         if (li.batch_number && li.batch_number.trim()) {
           conn
@@ -539,17 +512,15 @@ export class PurchaseRepository {
         if (!li.item_id) continue;
         const totalOutQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
 
-        conn
-          .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?')
-          .run(totalOutQty, li.item_id);
-
-        conn
-          .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE store_id = ? AND item_id = ?')
-          .run(totalOutQty, storeId, li.item_id);
-
-        conn
-          .prepare('UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?')
-          .run(li.item_id);
+        applyWarehouseStockDelta(conn, {
+          itemId: li.item_id,
+          storeId,
+          quantityDelta: totalOutQty,
+          movementType: 'ADJUSTMENT',
+          referenceTxnId: txn.txn_id,
+          referenceNumber: txn.txn_ref_number_char,
+          notes: `Purchase Return reversed on edit/cancel of ${txn.txn_ref_number_char}`,
+        });
 
         if (li.batch_number && li.batch_number.trim()) {
           conn

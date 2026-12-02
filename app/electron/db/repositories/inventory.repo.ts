@@ -9,6 +9,8 @@ import {
   SERIAL_STATUS_SOLD,
   SerialDetail,
   SerialFilter,
+  StockMovement,
+  StockMovementFilter,
   Store,
   StoreInput,
   StoreSchema,
@@ -16,9 +18,11 @@ import {
   StoreTransfer,
   StoreTransferInput,
   StoreTransferSchema,
+  WarehouseInventoryRow,
 } from '../../../src/types/inventory';
 import { TXN_TYPE_STOCK_TRANSFER } from '../../../src/types/transaction';
 import { round2 } from '../../../src/utils/gst-calculator';
+import { applyWarehouseStockDelta, reconcileAllWarehouseStock } from './stock-sync';
 
 export class InventoryRepository {
   private db?: SQLiteConnection;
@@ -133,12 +137,20 @@ export class InventoryRepository {
           s.store_name,
           s.store_code,
           s.is_default,
-          COUNT(DISTINCT ss.item_id) as totalItemsCount,
+          COUNT(DISTINCT CASE WHEN ss.quantity > 0 THEN ss.item_id END) as totalItemsCount,
           COALESCE(SUM(ss.quantity), 0) as totalQuantity,
-          COALESCE(SUM(ss.quantity * i.item_purchase_unit_price), 0) as totalStockValue
+          COALESCE(SUM(ss.quantity * i.item_purchase_unit_price), 0) as totalStockValue,
+          COUNT(DISTINCT CASE
+            WHEN i.item_id IS NOT NULL
+              AND (
+                (COALESCE(ss.min_stock_level, 0) > 0 AND ss.quantity <= ss.min_stock_level)
+                OR (COALESCE(ss.min_stock_level, 0) = 0 AND COALESCE(i.item_min_stock_quantity, 0) > 0 AND ss.quantity <= i.item_min_stock_quantity)
+              )
+            THEN ss.item_id
+          END) as lowStockItemsCount
         FROM stores s
-        LEFT JOIN store_stock ss ON s.store_id = ss.store_id AND ss.quantity > 0
-        LEFT JOIN kb_items i ON ss.item_id = i.item_id
+        LEFT JOIN store_stock ss ON s.store_id = ss.store_id
+        LEFT JOIN kb_items i ON ss.item_id = i.item_id AND i.item_is_active = 1 AND i.item_type = 1
         ${whereClause}
         GROUP BY s.store_id, s.store_name, s.store_code, s.is_default
         ORDER BY s.is_default DESC, s.store_id ASC
@@ -153,7 +165,147 @@ export class InventoryRepository {
       totalItemsCount: r.totalItemsCount || 0,
       totalQuantity: round2(r.totalQuantity || 0),
       totalStockValue: round2(r.totalStockValue || 0),
+      lowStockItemsCount: r.lowStockItemsCount || 0,
     }));
+  }
+
+  public getWarehouseInventory(storeId?: number): WarehouseInventoryRow[] {
+    const conn = this.getConn();
+    const whereClauses: string[] = ['s.is_active = 1', 'i.item_is_active = 1', 'i.item_type = 1'];
+    const params: any[] = [];
+    if (storeId && storeId > 0) {
+      whereClauses.push('ss.store_id = ?');
+      params.push(storeId);
+    }
+
+    const rows = conn
+      .prepare(`
+        SELECT
+          ss.id,
+          ss.store_id,
+          s.store_name,
+          s.store_code,
+          i.item_id,
+          i.item_name,
+          COALESCE(i.item_code, '') as item_code,
+          COALESCE(i.item_hsn_sac_code, '') as item_hsn_sac_code,
+          COALESCE(c.category_name, 'General') as category_name,
+          COALESCE(u.unit_short_name, 'PCS') as unit_short_name,
+          ss.quantity,
+          CASE WHEN COALESCE(ss.min_stock_level, 0) > 0 THEN ss.min_stock_level ELSE COALESCE(i.item_min_stock_quantity, 0) END as min_stock_level,
+          COALESCE(NULLIF(ss.rack_bin_location, ''), i.item_location, '') as rack_bin_location,
+          COALESCE(i.item_purchase_unit_price, 0) as purchase_price,
+          COALESCE(i.item_sale_unit_price, 0) as sale_price,
+          COALESCE(i.item_mrp, 0) as mrp,
+          ROUND(ss.quantity * COALESCE(i.item_purchase_unit_price, 0), 2) as stock_value,
+          COALESCE(ss.updated_at, '') as updated_at
+        FROM store_stock ss
+        JOIN stores s ON ss.store_id = s.store_id
+        JOIN kb_items i ON ss.item_id = i.item_id
+        LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
+        LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+        WHERE ${whereClauses.join(' AND ')}
+        ORDER BY i.item_name ASC, s.is_default DESC, s.store_id ASC
+      `)
+      .all(...params) as any[];
+
+    return rows.map((r) => ({
+      ...r,
+      quantity: round2(Number(r.quantity) || 0),
+      min_stock_level: round2(Number(r.min_stock_level) || 0),
+      purchase_price: round2(Number(r.purchase_price) || 0),
+      sale_price: round2(Number(r.sale_price) || 0),
+      mrp: round2(Number(r.mrp) || 0),
+      stock_value: round2(Number(r.stock_value) || 0),
+    }));
+  }
+
+  public updateStoreRackBin(
+    storeId: number,
+    itemId: number,
+    rackBinLocation: string,
+    minStockLevel?: number
+  ): void {
+    const conn = this.getConn();
+    const existing = conn
+      .prepare('SELECT id FROM store_stock WHERE store_id = ? AND item_id = ?')
+      .get(storeId, itemId) as { id?: number } | undefined;
+    if (existing?.id) {
+      conn
+        .prepare(`
+          UPDATE store_stock SET
+            rack_bin_location = ?,
+            min_stock_level = COALESCE(?, min_stock_level),
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `)
+        .run(rackBinLocation || '', minStockLevel ?? null, existing.id);
+    } else {
+      conn
+        .prepare(`
+          INSERT INTO store_stock (store_id, item_id, quantity, min_stock_level, rack_bin_location, updated_at)
+          VALUES (?, ?, 0, ?, ?, CURRENT_TIMESTAMP)
+        `)
+        .run(storeId, itemId, minStockLevel ?? 0, rackBinLocation || '');
+    }
+  }
+
+  public listStockMovements(filter: StockMovementFilter = {}): StockMovement[] {
+    const conn = this.getConn();
+    const whereClauses: string[] = [];
+    const params: any[] = [];
+
+    if (filter.store_id && filter.store_id > 0) {
+      whereClauses.push('m.store_id = ?');
+      params.push(filter.store_id);
+    }
+    if (filter.item_id && filter.item_id > 0) {
+      whereClauses.push('m.item_id = ?');
+      params.push(filter.item_id);
+    }
+    if (filter.movement_type && filter.movement_type !== 'ALL') {
+      whereClauses.push('m.movement_type = ?');
+      params.push(filter.movement_type);
+    }
+    if (filter.start_date) {
+      whereClauses.push('DATE(m.created_at) >= DATE(?)');
+      params.push(filter.start_date);
+    }
+    if (filter.end_date) {
+      whereClauses.push('DATE(m.created_at) <= DATE(?)');
+      params.push(filter.end_date);
+    }
+    if (filter.search && filter.search.trim()) {
+      whereClauses.push('(i.item_name LIKE ? OR i.item_code LIKE ? OR m.reference_number LIKE ? OR m.notes LIKE ?)');
+      const s = `%${filter.search.trim()}%`;
+      params.push(s, s, s, s);
+    }
+
+    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const limit = filter.limit && filter.limit > 0 ? Math.min(filter.limit, 1000) : 250;
+
+    return conn
+      .prepare(`
+        SELECT
+          m.*,
+          COALESCE(i.item_name, 'Item #' || m.item_id) as item_name,
+          COALESCE(i.item_code, '') as item_code,
+          COALESCE(u.unit_short_name, 'PCS') as unit_short_name,
+          COALESCE(s.store_name, 'Main Warehouse') as store_name,
+          COALESCE(s.store_code, '') as store_code
+        FROM kb_stock_movements m
+        LEFT JOIN kb_items i ON m.item_id = i.item_id
+        LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+        LEFT JOIN stores s ON m.store_id = s.store_id
+        ${whereSql}
+        ORDER BY m.movement_id DESC
+        LIMIT ?
+      `)
+      .all(...params, limit) as StockMovement[];
+  }
+
+  public reconcileWarehouseStock(): { reconciledItems: number; totalDeltaAllocated: number } {
+    return reconcileAllWarehouseStock(this.getConn(), true);
   }
 
   // ====================================================================
@@ -196,10 +348,18 @@ export class InventoryRepository {
       // 1. Create store_transfers record
       const transRes = conn
         .prepare(`
-          INSERT INTO store_transfers (transfer_number, transfer_date, from_store_id, to_store_id, notes)
-          VALUES (?, ?, ?, ?, ?)
+          INSERT INTO store_transfers (transfer_number, transfer_date, from_store_id, to_store_id, reference_no, status, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
         `)
-        .run(transferNumber, input.transfer_date, input.from_store_id, input.to_store_id, input.notes || '');
+        .run(
+          transferNumber,
+          input.transfer_date,
+          input.from_store_id,
+          input.to_store_id,
+          input.reference_no || transferNumber,
+          input.status || 'COMPLETED',
+          input.notes || ''
+        );
 
       const transferId = transRes.lastInsertRowid;
 
@@ -223,25 +383,26 @@ export class InventoryRepository {
           );
         }
 
-        // B. Decrement origin store_stock
-        conn
-          .prepare('UPDATE store_stock SET quantity = quantity - ? WHERE id = ?')
-          .run(item.quantity, originStock.id);
+        // B & C. Atomic Single-Source-of-Truth transfer out & transfer in + kb_stock_movements ledger
+        applyWarehouseStockDelta(conn, {
+          itemId: item.item_id,
+          storeId: input.from_store_id,
+          quantityDelta: -item.quantity,
+          movementType: 'TRANSFER_OUT',
+          referenceTransferId: transferId,
+          referenceNumber: transferNumber,
+          notes: `Transferred to Store #${input.to_store_id}${input.notes ? ` — ${input.notes}` : ''}`,
+        });
 
-        // C. Increment destination store_stock
-        const destStock = conn
-          .prepare('SELECT id, quantity FROM store_stock WHERE store_id = ? AND item_id = ?')
-          .get(input.to_store_id, item.item_id) as any;
-
-        if (destStock) {
-          conn
-            .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE id = ?')
-            .run(item.quantity, destStock.id);
-        } else {
-          conn
-            .prepare('INSERT INTO store_stock (store_id, item_id, quantity) VALUES (?, ?, ?)')
-            .run(input.to_store_id, item.item_id, item.quantity);
-        }
+        applyWarehouseStockDelta(conn, {
+          itemId: item.item_id,
+          storeId: input.to_store_id,
+          quantityDelta: item.quantity,
+          movementType: 'TRANSFER_IN',
+          referenceTransferId: transferId,
+          referenceNumber: transferNumber,
+          notes: `Received from Store #${input.from_store_id}${input.notes ? ` — ${input.notes}` : ''}`,
+        });
 
         // D. Update batch location / balance
         if (item.batch_number && item.batch_number.trim()) {

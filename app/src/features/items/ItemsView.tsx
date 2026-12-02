@@ -15,10 +15,13 @@ import {
   ExternalLink,
   MapPin,
   Printer,
+  Warehouse,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { useItemStore } from '../../store/item.store';
+import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import { Item } from '../../types/item';
 import { AdjustStockModal } from './AdjustStockModal';
@@ -74,7 +77,8 @@ function getTxnLabel(txnType: number): string {
 }
 
 export const ItemsView: React.FC = () => {
-  const { openEditableTransaction } = useUIStore();
+  const { openEditableTransaction, setCurrentRoute } = useUIStore();
+  const { openTransferModal, loadStores } = useInventoryStore();
   const [barcodeModalItem, setBarcodeModalItem] = useState<Item | null>(null);
   const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
   const [isBulkUpdateOpen, setIsBulkUpdateOpen] = useState(false);
@@ -631,6 +635,80 @@ export const ItemsView: React.FC = () => {
                     )}
                   </div>
                 </div>
+
+                {/* Per-Godown / Warehouse Stock Breakdown Card */}
+                {selectedItem.item_type === 1 && (
+                  <div className="rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Warehouse className="w-3.5 h-3.5 text-primary" />
+                        <span>Godown / Warehouse Stock Breakdown</span>
+                        <Badge variant="outline" className="text-[10px] font-mono">
+                          {(selectedItem.warehouse_breakdown || []).length || 1} Locations
+                        </Badge>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          loadStores();
+                          const defaultFrom =
+                            selectedItem.warehouse_breakdown?.find((b) => b.quantity > 0)?.store_id ||
+                            selectedItem.warehouse_breakdown?.[0]?.store_id ||
+                            1;
+                          openTransferModal({
+                            fromStoreId: defaultFrom,
+                            itemId: selectedItem.item_id || selectedItem.id,
+                          });
+                          setCurrentRoute('warehouses');
+                        }}
+                        className="h-6 px-2 text-[11px] gap-1"
+                      >
+                        <ArrowLeftRight className="w-3 h-3 text-primary" />
+                        Transfer Stock
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {(selectedItem.warehouse_breakdown && selectedItem.warehouse_breakdown.length > 0
+                        ? selectedItem.warehouse_breakdown
+                        : [
+                            {
+                              store_id: 1,
+                              store_name: selectedItem.godown_name || 'Main Warehouse / Store',
+                              store_code: 'MAIN',
+                              quantity: selectedItem.item_stock_quantity || 0,
+                              rack_bin_location: selectedItem.item_location || '',
+                            },
+                          ]
+                      ).map((wb) => (
+                        <div
+                          key={wb.store_id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-card border border-border/80 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-foreground truncate">{wb.store_name}</div>
+                            <div className="text-[10px] text-muted-foreground font-mono truncate">
+                              {wb.store_code}
+                              {wb.rack_bin_location ? ` • Rack: ${wb.rack_bin_location}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div
+                              className={`font-mono font-bold ${
+                                wb.quantity > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
+                              }`}
+                            >
+                              {wb.quantity} {selectedItem.base_unit_short_name || 'PCS'}
+                            </div>
+                            <div className="text-[10px] font-mono text-muted-foreground">
+                              ₹{Math.round(wb.quantity * (selectedItem.item_purchase_unit_price || 0)).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Bottom ~2/3 Dedicated Item Transaction Ledger */}

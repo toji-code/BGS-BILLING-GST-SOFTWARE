@@ -4,17 +4,27 @@ import {
   ItemBatch,
   SerialDetail,
   SerialFilter,
+  StockMovement,
+  StockMovementFilter,
   Store,
   StoreInput,
   StoreStockSummary,
   StoreTransfer,
   StoreTransferInput,
+  WarehouseInventoryRow,
 } from '../types/inventory';
+
+interface TransferPrefill {
+  fromStoreId?: number;
+  itemId?: number;
+}
 
 interface InventoryState {
   stores: Store[];
   selectedStore: Store | null;
   stockSummaries: StoreStockSummary[];
+  warehouseInventory: WarehouseInventoryRow[];
+  stockMovements: StockMovement[];
   transfers: StoreTransfer[];
   batches: ItemBatch[];
   batchFilter: BatchFilter;
@@ -22,6 +32,7 @@ interface InventoryState {
   serialFilter: SerialFilter;
   activeTab: 'warehouses' | 'transfers' | 'batches' | 'serials';
   isTransferModalOpen: boolean;
+  transferPrefill: TransferPrefill | null;
   isStoreModalOpen: boolean;
   editingStore: Store | null;
   isLoading: boolean;
@@ -29,17 +40,22 @@ interface InventoryState {
 
   loadStores: () => Promise<void>;
   loadStockSummaries: (storeId?: number) => Promise<void>;
+  loadWarehouseInventory: (storeId?: number) => Promise<void>;
+  loadStockMovements: (filter?: StockMovementFilter) => Promise<void>;
   loadTransfers: () => Promise<void>;
   loadBatches: (filter?: BatchFilter) => Promise<void>;
   loadSerials: (filter?: SerialFilter) => Promise<void>;
   createStore: (data: StoreInput) => Promise<boolean>;
   updateStore: (id: number, data: Partial<StoreInput>) => Promise<boolean>;
-  transferStock: (data: StoreTransferInput) => Promise<boolean>;
+  updateStoreRackBin: (storeId: number, itemId: number, rackBin: string, minStock?: number) => Promise<boolean>;
+  reconcileStock: () => Promise<{ reconciledItems: number; totalDeltaAllocated: number } | null>;
+  transferStock: (data: StoreTransferInput) => Promise<StoreTransfer | null>;
   lookupSerial: (serialNumber: string) => Promise<SerialDetail | null>;
+  setSelectedStore: (store: Store | null) => void;
   setActiveTab: (tab: 'warehouses' | 'transfers' | 'batches' | 'serials') => void;
   openStoreModal: (store?: Store) => void;
   closeStoreModal: () => void;
-  openTransferModal: () => void;
+  openTransferModal: (prefill?: TransferPrefill) => void;
   closeTransferModal: () => void;
 }
 
@@ -47,6 +63,8 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   stores: [],
   selectedStore: null,
   stockSummaries: [],
+  warehouseInventory: [],
+  stockMovements: [],
   transfers: [],
   batches: [],
   batchFilter: {},
@@ -54,6 +72,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   serialFilter: {},
   activeTab: 'warehouses',
   isTransferModalOpen: false,
+  transferPrefill: null,
   isStoreModalOpen: false,
   editingStore: null,
   isLoading: false,
@@ -80,6 +99,24 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
       set({ stockSummaries: summaries });
     } catch (err: any) {
       console.error('[InventoryStore] loadStockSummaries error:', err);
+    }
+  },
+
+  loadWarehouseInventory: async (storeId?: number) => {
+    try {
+      const rows = await window.api.getWarehouseInventory(storeId);
+      set({ warehouseInventory: rows });
+    } catch (err: any) {
+      console.error('[InventoryStore] loadWarehouseInventory error:', err);
+    }
+  },
+
+  loadStockMovements: async (filter?: StockMovementFilter) => {
+    try {
+      const movements = await window.api.listStockMovements(filter);
+      set({ stockMovements: movements });
+    } catch (err: any) {
+      console.error('[InventoryStore] loadStockMovements error:', err);
     }
   },
 
@@ -148,19 +185,57 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     }
   },
 
+  updateStoreRackBin: async (storeId: number, itemId: number, rackBin: string, minStock?: number) => {
+    try {
+      const res = await window.api.updateStoreRackBin(storeId, itemId, rackBin, minStock);
+      if (!res.success) throw new Error(res.error || 'Failed to update rack/bin');
+      await get().loadWarehouseInventory(get().selectedStore?.store_id);
+      return true;
+    } catch (err: any) {
+      console.error('[InventoryStore] updateStoreRackBin error:', err);
+      return false;
+    }
+  },
+
+  reconcileStock: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await window.api.reconcileWarehouseStock();
+      if (!res.success) throw new Error(res.error || 'Reconciliation failed');
+      await Promise.all([
+        get().loadStockSummaries(),
+        get().loadWarehouseInventory(get().selectedStore?.store_id),
+        get().loadStockMovements(),
+      ]);
+      set({ isLoading: false });
+      return {
+        reconciledItems: res.reconciledItems || 0,
+        totalDeltaAllocated: res.totalDeltaAllocated || 0,
+      };
+    } catch (err: any) {
+      console.error('[InventoryStore] reconcileStock error:', err);
+      set({ isLoading: false, error: err.message || 'Reconciliation failed' });
+      return null;
+    }
+  },
+
   transferStock: async (data: StoreTransferInput) => {
     set({ isLoading: true, error: null });
     try {
       const res = await window.api.transferStock(data);
-      if (!res.success) throw new Error(res.error || 'Stock transfer failed');
-      await get().loadTransfers();
-      await get().loadStockSummaries();
-      set({ isLoading: false, isTransferModalOpen: false });
-      return true;
+      if (!res.success || !res.transfer) throw new Error(res.error || 'Stock transfer failed');
+      await Promise.all([
+        get().loadTransfers(),
+        get().loadStockSummaries(),
+        get().loadWarehouseInventory(get().selectedStore?.store_id),
+        get().loadStockMovements(),
+      ]);
+      set({ isLoading: false, isTransferModalOpen: false, transferPrefill: null });
+      return res.transfer;
     } catch (err: any) {
       console.error('[InventoryStore] transferStock error:', err);
       set({ isLoading: false, error: err.message || 'Stock transfer failed' });
-      return false;
+      return null;
     }
   },
 
@@ -173,11 +248,16 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     }
   },
 
+  setSelectedStore: (store: Store | null) => {
+    set({ selectedStore: store });
+  },
+
   setActiveTab: (tab: 'warehouses' | 'transfers' | 'batches' | 'serials') => {
     set({ activeTab: tab });
     if (tab === 'warehouses') {
       get().loadStores();
       get().loadStockSummaries();
+      get().loadWarehouseInventory(get().selectedStore?.store_id);
     } else if (tab === 'transfers') {
       get().loadTransfers();
     } else if (tab === 'batches') {
@@ -195,11 +275,11 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     set({ isStoreModalOpen: false, editingStore: null });
   },
 
-  openTransferModal: () => {
-    set({ isTransferModalOpen: true });
+  openTransferModal: (prefill?: TransferPrefill) => {
+    set({ isTransferModalOpen: true, transferPrefill: prefill || null });
   },
 
   closeTransferModal: () => {
-    set({ isTransferModalOpen: false });
+    set({ isTransferModalOpen: false, transferPrefill: null });
   },
 }));

@@ -22,12 +22,14 @@ import {
   Trash2,
   User,
   UserPlus,
+  Warehouse,
   X,
 } from 'lucide-react';
 import { usePOSStore } from '../../store/pos.store';
 import { useItemStore } from '../../store/item.store';
 import { usePartyStore } from '../../store/party.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import { Item } from '../../types/item';
 import { Party } from '../../types/party';
@@ -46,6 +48,7 @@ export const POSBillingView: React.FC = () => {
     selectedCustomerId,
     customerName,
     customerPhone,
+    storeId,
     paymentModeId,
     tenderedCash,
     billDiscountPercent,
@@ -69,6 +72,7 @@ export const POSBillingView: React.FC = () => {
     removeItem,
     clearCart,
     setCustomer,
+    setStoreId,
     setPaymentMode,
     setTenderedCash,
     setBillDiscount,
@@ -88,6 +92,7 @@ export const POSBillingView: React.FC = () => {
   const { items, categories, loadItems, loadCategories } = useItemStore();
   const { parties, loadParties, openCreateModal: openPartyCreateModal, lastCreatedParty } = usePartyStore();
   const { activeCompany } = useCompanyStore();
+  const { stores, loadStores } = useInventoryStore();
 
   // Refs for rapid counter keyboard focus & dropdown scrolling
   const barcodeInputRef = useRef<HTMLInputElement>(null);
@@ -122,9 +127,10 @@ export const POSBillingView: React.FC = () => {
     loadItems();
     loadCategories();
     loadParties();
+    loadStores();
     const t = setTimeout(() => barcodeInputRef.current?.focus(), 60);
     return () => clearTimeout(t);
-  }, [loadItems, loadCategories, loadParties]);
+  }, [loadItems, loadCategories, loadParties, loadStores]);
 
   // If cashier added a new customer inline from POS, auto-select it cleanly
   useEffect(() => {
@@ -573,6 +579,25 @@ export const POSBillingView: React.FC = () => {
 
         {/* Right Header Utilities */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-secondary/40 text-xs">
+            <Warehouse className="w-3.5 h-3.5 text-primary shrink-0" />
+            <select
+              value={storeId || 1}
+              onChange={(e) => setStoreId(Number(e.target.value) || 1)}
+              className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[140px]"
+              title="POS Dispatch Godown / Store"
+            >
+              {stores.length === 0 ? (
+                <option value={1}>Main Warehouse / Store</option>
+              ) : (
+                stores.map((s) => (
+                  <option key={s.store_id} value={s.store_id}>
+                    {s.store_name}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
           <button
             type="button"
             onClick={() => setShowQuickCatalog((v) => !v)}

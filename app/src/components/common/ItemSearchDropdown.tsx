@@ -79,7 +79,25 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
         ) : (
           filtered.map((item, idx) => {
             const isHighlighted = idx === highlightedIndex;
-            const warehouseLabel = item.godown_name || item.item_location || 'Main Warehouse';
+            const breakdown = item.warehouse_breakdown || [];
+            const nonZeroBreakdown = breakdown.filter((b) => Math.abs(b.quantity) > 0.0001);
+            const warehouseLabel =
+              nonZeroBreakdown.length > 1
+                ? nonZeroBreakdown.map((b) => `${b.store_name}: ${b.quantity}`).join(' | ')
+                : nonZeroBreakdown.length === 1
+                ? `${nonZeroBreakdown[0].store_name} (${nonZeroBreakdown[0].quantity})`
+                : item.godown_name || item.item_location || 'Main Warehouse';
+            const warehouseTooltip =
+              breakdown.length > 0
+                ? breakdown
+                    .map(
+                      (b) =>
+                        `${b.store_name}: ${b.quantity} ${item.base_unit_short_name || ''}${
+                          b.rack_bin_location ? ` [${b.rack_bin_location}]` : ''
+                        }`
+                    )
+                    .join('\n')
+                : warehouseLabel;
 
             return (
               <button
@@ -184,7 +202,7 @@ export const ItemSearchDropdown: React.FC<ItemSearchDropdownProps> = ({
                     'pl-3 text-xs truncate',
                     isHighlighted ? 'text-blue-50' : 'text-slate-600 dark:text-slate-300'
                   )}
-                  title={warehouseLabel}
+                  title={warehouseTooltip}
                 >
                   {warehouseLabel}
                 </div>

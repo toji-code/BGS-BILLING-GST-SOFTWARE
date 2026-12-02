@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Item, StockAdjustmentInput } from '../../types/item';
 import { useItemStore } from '../../store/item.store';
+import { useInventoryStore } from '../../store/inventory.store';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 
 interface AdjustStockModalProps {
@@ -49,7 +50,10 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const item = propItem !== undefined ? propItem : storeItem;
   const handleClose = propOnClose || closeAdjustStockModal;
 
+  const { stores, loadStores } = useInventoryStore();
+
   const [adjustmentType, setAdjustmentType] = useState<'add' | 'reduce'>('add');
+  const [selectedStoreId, setSelectedStoreId] = useState<number>(1);
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [quantity, setQuantity] = useState<string>('1');
   const [unitPrice, setUnitPrice] = useState<string>('0');
@@ -59,12 +63,20 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isOpen) {
+      loadStores();
+    }
+  }, [isOpen, loadStores]);
+
+  useEffect(() => {
     if (item) {
       setUnitPrice(item.item_purchase_unit_price ? String(item.item_purchase_unit_price) : '0');
       setQuantity('1');
       setFormError(null);
+      const defStore = item.warehouse_breakdown?.[0]?.store_id || stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1;
+      setSelectedStoreId(defStore);
     }
-  }, [item]);
+  }, [item, stores]);
 
   if (!isOpen || !item) return null;
 
@@ -72,8 +84,12 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
   const numPrice = parseFloat(unitPrice) || 0;
   const totalValuationImpact = numQty * numPrice;
   const currentStock = item.item_stock_quantity || 0;
+  const storeStockEntry = item.warehouse_breakdown?.find((b) => b.store_id === selectedStoreId);
+  const storeCurrentQty = storeStockEntry?.quantity ?? (selectedStoreId === 1 ? currentStock : 0);
   const newProjectedStock =
     adjustmentType === 'add' ? currentStock + numQty : currentStock - numQty;
+  const newStoreProjected =
+    adjustmentType === 'add' ? storeCurrentQty + numQty : storeCurrentQty - numQty;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,6 +105,7 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
 
     const payload: StockAdjustmentInput = {
       item_id: itemId,
+      store_id: selectedStoreId,
       adjustment_type: adjustmentType,
       adjustment_date: date,
       quantity: numQty,
@@ -189,6 +206,31 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
             </div>
           </div>
 
+          {/* Target Godown / Warehouse */}
+          <div>
+            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">
+              Target Warehouse / Godown *
+            </label>
+            <select
+              value={selectedStoreId}
+              onChange={(e) => setSelectedStoreId(Number(e.target.value) || 1)}
+              className="w-full bg-secondary/30 border border-border rounded-xl px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            >
+              {stores.length === 0 ? (
+                <option value={1}>Main Warehouse / Store (Current: {currentStock})</option>
+              ) : (
+                stores.map((s) => {
+                  const qtyInStore = item.warehouse_breakdown?.find((b) => b.store_id === s.store_id)?.quantity ?? 0;
+                  return (
+                    <option key={s.store_id} value={s.store_id} className="bg-card">
+                      {s.store_name} {s.is_default ? '(Primary)' : ''} — Stock: {qtyInStore} {item.base_unit_short_name || ''}
+                    </option>
+                  );
+                })
+              )}
+            </select>
+          </div>
+
           {/* Date & Quantity */}
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -265,28 +307,36 @@ export const AdjustStockModal: React.FC<AdjustStockModalProps> = ({
           </div>
 
           {/* Projected Stock Preview */}
-          <div className="p-3 bg-secondary/30 rounded-xl border border-border/80 flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Projected Stock Level:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-muted-foreground">
-                {currentStock} &rarr;
+          <div className="p-3 bg-secondary/30 rounded-xl border border-border/80 space-y-1 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Warehouse Stock Change:</span>
+              <span className="font-mono font-semibold text-foreground">
+                {storeCurrentQty} &rarr; {newStoreProjected} {item.base_unit_name || 'Units'}
               </span>
-              <span
-                className={`font-mono font-bold ${
-                  newProjectedStock < 0
-                    ? 'text-rose-500'
-                    : newProjectedStock <= (item.item_min_stock_quantity || 0)
-                    ? 'text-amber-500'
-                    : 'text-foreground'
-                }`}
-              >
-                {newProjectedStock} {item.base_unit_name || 'Units'}
-              </span>
-              {newProjectedStock <= (item.item_min_stock_quantity || 0) && (
-                <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded border border-amber-500/20 font-semibold">
-                  Low Stock
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Total Global Stock Level:</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-muted-foreground">
+                  {currentStock} &rarr;
                 </span>
-              )}
+                <span
+                  className={`font-mono font-bold ${
+                    newProjectedStock < 0
+                      ? 'text-rose-500'
+                      : newProjectedStock <= (item.item_min_stock_quantity || 0)
+                      ? 'text-amber-500'
+                      : 'text-foreground'
+                  }`}
+                >
+                  {newProjectedStock} {item.base_unit_name || 'Units'}
+                </span>
+                {newProjectedStock <= (item.item_min_stock_quantity || 0) && (
+                  <span className="text-[10px] px-1.5 py-0.5 bg-amber-500/10 text-amber-500 rounded border border-amber-500/20 font-semibold">
+                    Low Stock
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 

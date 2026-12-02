@@ -26,13 +26,69 @@ export interface StoreStockSummary {
   totalItemsCount: number;
   totalQuantity: number;
   totalStockValue: number;
+  lowStockItemsCount?: number;
 }
 
 export interface ItemStoreStock {
+  id?: number;
   store_id: number;
   store_name: string;
   store_code: string;
+  is_default?: number;
   quantity: number;
+  min_stock_level?: number;
+  rack_bin_location?: string;
+}
+
+export interface WarehouseInventoryRow {
+  id: number;
+  store_id: number;
+  store_name: string;
+  store_code: string;
+  item_id: number;
+  item_name: string;
+  item_code: string;
+  item_hsn_sac_code?: string;
+  category_name?: string;
+  unit_short_name: string;
+  quantity: number;
+  min_stock_level: number;
+  rack_bin_location: string;
+  purchase_price: number;
+  sale_price: number;
+  mrp: number;
+  stock_value: number;
+  updated_at?: string;
+}
+
+export interface StockMovement {
+  movement_id: number;
+  item_id: number;
+  item_name: string;
+  item_code?: string;
+  unit_short_name?: string;
+  store_id: number;
+  store_name: string;
+  store_code?: string;
+  movement_type: string;
+  quantity_delta: number;
+  balance_after: number;
+  reference_txn_id?: number | null;
+  reference_transfer_id?: number | null;
+  reference_mfg_id?: number | null;
+  reference_number: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface StockMovementFilter {
+  store_id?: number;
+  item_id?: number;
+  movement_type?: string;
+  search?: string;
+  start_date?: string;
+  end_date?: string;
+  limit?: number;
 }
 
 export const StoreTransferSchema = z.object({
@@ -40,6 +96,8 @@ export const StoreTransferSchema = z.object({
   transfer_date: z.string().min(1, 'Transfer date is required'),
   from_store_id: z.number().positive('Origin store is required'),
   to_store_id: z.number().positive('Destination store is required'),
+  reference_no: z.string().optional().default(''),
+  status: z.enum(['COMPLETED', 'DRAFT', 'CANCELLED']).optional().default('COMPLETED'),
   notes: z.string().optional().default(''),
   items: z.array(
     z.object({

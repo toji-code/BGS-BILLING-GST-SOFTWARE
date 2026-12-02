@@ -61,6 +61,8 @@ export const ExecuteProductionSchema = z.object({
   bom_id: z.number().positive('BOM recipe is required'),
   batch_multiplier: z.number().positive('Batch multiplier must be greater than 0').default(1.0),
   store_id: z.number().positive('Store/Warehouse is required').default(1),
+  raw_store_id: z.number().positive().optional(),
+  finished_store_id: z.number().positive().optional(),
   mfg_date: z.string().min(1, 'Production date is required'),
   additional_cost: z.number().min(0).optional(),
   notes: z.string().optional().default(''),

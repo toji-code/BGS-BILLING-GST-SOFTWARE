@@ -13,6 +13,7 @@ import {
   TXN_TYPE_MANUFACTURING_OUT,
 } from '../../../src/types/transaction';
 import { round2 } from '../../../src/utils/gst-calculator';
+import { applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 
 export class ManufacturingRepository {
   private db?: SQLiteConnection;
@@ -242,16 +243,18 @@ export class ManufacturingRepository {
         throw new Error(`BOM Recipe ${input.bom_id} not found`);
       }
 
-      const storeId = input.store_id || 1;
+      const defaultStore = input.store_id || getPrimaryStoreId(conn);
+      const rawStoreId = input.raw_store_id || defaultStore;
+      const finishedStoreId = input.finished_store_id || defaultStore;
       const mult = input.batch_multiplier || 1.0;
       const producedQty = round2(bom.output_quantity * mult);
 
-      // 1. Availability validation: Check every component
+      // 1. Availability validation: Check every component in raw material warehouse
       for (const comp of bom.components) {
         const requiredQty = round2(comp.quantity_per_batch * mult);
         const storeStockRow = conn
           .prepare('SELECT quantity FROM store_stock WHERE store_id = ? AND item_id = ?')
-          .get(storeId, comp.raw_item_id) as any;
+          .get(rawStoreId, comp.raw_item_id) as any;
 
         const available = storeStockRow?.quantity || 0;
         if (available < requiredQty) {
@@ -261,7 +264,9 @@ export class ManufacturingRepository {
         }
       }
 
-      // 2. Deduct Raw Materials from kb_items & store_stock
+      const mfgNumber = this.getNextManufacturingNumber();
+
+      // 2. Deduct Raw Materials atomically via store_stock + kb_items + kb_stock_movements
       let totalRawMaterialCost = 0;
 
       for (const comp of bom.components) {
@@ -273,62 +278,33 @@ export class ManufacturingRepository {
         const price = itemRow?.item_purchase_unit_price || 0;
         totalRawMaterialCost = round2(totalRawMaterialCost + requiredQty * price);
 
-        // Deduct from kb_items
-        conn
-          .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity - ? WHERE item_id = ?')
-          .run(requiredQty, comp.raw_item_id);
-
-        // Deduct from store_stock
-        conn
-          .prepare('UPDATE store_stock SET quantity = quantity - ? WHERE store_id = ? AND item_id = ?')
-          .run(requiredQty, storeId, comp.raw_item_id);
-
-        // Update raw item valuation
-        conn
-          .prepare(
-            'UPDATE kb_items SET item_stock_value = item_stock_quantity * item_purchase_unit_price WHERE item_id = ?'
-          )
-          .run(comp.raw_item_id);
+        applyWarehouseStockDelta(conn, {
+          itemId: comp.raw_item_id,
+          storeId: rawStoreId,
+          quantityDelta: -requiredQty,
+          movementType: 'MANUFACTURING_IN',
+          referenceNumber: mfgNumber,
+          notes: `Consumed for BOM: ${bom.bom_name} (${mfgNumber})`,
+        });
       }
 
-      // 3. Add Finished Good to kb_items & store_stock
+      // 3. Add Finished Good atomically via store_stock + kb_items + kb_stock_movements
       const additionalCost =
         input.additional_cost !== undefined ? input.additional_cost : round2(bom.additional_cost * mult);
       const totalProductionCost = round2(totalRawMaterialCost + additionalCost);
       const unitCost = round2(totalProductionCost / producedQty);
 
-      // Add to kb_items
-      conn
-        .prepare('UPDATE kb_items SET item_stock_quantity = item_stock_quantity + ? WHERE item_id = ?')
-        .run(producedQty, bom.finished_item_id);
-
-      // Add to store_stock
-      const existingDestStock = conn
-        .prepare('SELECT id, quantity FROM store_stock WHERE store_id = ? AND item_id = ?')
-        .get(storeId, bom.finished_item_id) as any;
-
-      if (existingDestStock) {
-        conn
-          .prepare('UPDATE store_stock SET quantity = quantity + ? WHERE id = ?')
-          .run(producedQty, existingDestStock.id);
-      } else {
-        conn
-          .prepare('INSERT INTO store_stock (store_id, item_id, quantity) VALUES (?, ?, ?)')
-          .run(storeId, bom.finished_item_id, producedQty);
-      }
-
-      // Update finished good purchase/cost price and valuation
-      conn
-        .prepare(`
-          UPDATE kb_items SET
-            item_purchase_unit_price = ?,
-            item_stock_value = item_stock_quantity * ?
-          WHERE item_id = ?
-        `)
-        .run(unitCost, unitCost, bom.finished_item_id);
+      applyWarehouseStockDelta(conn, {
+        itemId: bom.finished_item_id,
+        storeId: finishedStoreId,
+        quantityDelta: producedQty,
+        movementType: 'MANUFACTURING_OUT',
+        referenceNumber: mfgNumber,
+        notes: `Produced via BOM: ${bom.bom_name} (${mfgNumber})`,
+        overridePurchaseUnitPrice: unitCost,
+      });
 
       // 4. Create Manufacturing Order record
-      const mfgNumber = this.getNextManufacturingNumber();
       const mfgRes = conn
         .prepare(`
           INSERT INTO manufacturing_orders (
@@ -341,7 +317,7 @@ export class ManufacturingRepository {
           input.mfg_date,
           bom.bom_id,
           bom.finished_item_id,
-          storeId,
+          finishedStoreId,
           mult,
           producedQty,
           totalRawMaterialCost,
@@ -352,6 +328,11 @@ export class ManufacturingRepository {
         );
 
       const mfgId = mfgRes.lastInsertRowid;
+
+      // Update reference_mfg_id on logged movements for audit traceability
+      conn
+        .prepare('UPDATE kb_stock_movements SET reference_mfg_id = ? WHERE reference_number = ?')
+        .run(mfgId, mfgNumber);
 
       // 5. Insert audit transaction records into kb_transactions
       // Raw materials consumption (TXN_TYPE_MANUFACTURING_IN = 53)
@@ -372,7 +353,7 @@ export class ManufacturingRepository {
           TXN_TYPE_MANUFACTURING_IN,
           input.mfg_date,
           `IN-${mfgNumber}`,
-          storeId,
+          rawStoreId,
           `Raw materials consumed for ${mfgNumber}`,
           `Consumption for BOM: ${bom.bom_name}`
         );
@@ -395,7 +376,7 @@ export class ManufacturingRepository {
           TXN_TYPE_MANUFACTURING_OUT,
           input.mfg_date,
           mfgNumber,
-          storeId,
+          finishedStoreId,
           `Finished goods produced: ${producedQty} units`,
           `Production for BOM: ${bom.bom_name}`
         );

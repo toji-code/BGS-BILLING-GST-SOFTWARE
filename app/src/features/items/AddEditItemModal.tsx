@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useItemStore } from '../../store/item.store';
 import { useTaxStore } from '../../store/tax.store';
+import { useInventoryStore } from '../../store/inventory.store';
 import { ItemInput, ItemSchema } from '../../types/item';
 import { Modal } from '../../components/ui/modal';
 import { Input } from '../../components/ui/input';
@@ -12,6 +13,7 @@ export const AddEditItemModal: React.FC = () => {
   const { isAddEditModalOpen, editingItem, closeModal, saveItem, categories, units, loadCategories, loadUnits, isLoading, error } =
     useItemStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
+  const { stores, loadStores } = useInventoryStore();
 
   const [activeTab, setActiveTab] = useState<'basic' | 'pricing' | 'stock'>('basic');
   const [formData, setFormData] = useState<ItemInput>({
@@ -34,6 +36,7 @@ export const AddEditItemModal: React.FC = () => {
     opening_stock_price: 0,
     item_min_stock_quantity: 0,
     item_location: '',
+    opening_store_id: 1,
   });
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -42,7 +45,8 @@ export const AddEditItemModal: React.FC = () => {
     loadCategories();
     loadUnits();
     loadTaxCodes();
-  }, [loadCategories, loadUnits, loadTaxCodes]);
+    loadStores();
+  }, [loadCategories, loadUnits, loadTaxCodes, loadStores]);
 
   useEffect(() => {
     if (editingItem) {
@@ -454,7 +458,7 @@ export const AddEditItemModal: React.FC = () => {
                 <span className="text-xs font-semibold text-foreground block">
                   Opening Stock Balance
                 </span>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <Input
                     label="Opening Stock Quantity"
                     type="number"
@@ -474,6 +478,27 @@ export const AddEditItemModal: React.FC = () => {
                     value={formData.opening_stock_price || ''}
                     onChange={(e) => setFormData({ ...formData, opening_stock_price: parseFloat(e.target.value) || 0 })}
                   />
+
+                  <div>
+                    <label className="block text-xs font-medium text-foreground mb-1">
+                      Opening Godown / Warehouse
+                    </label>
+                    <select
+                      value={formData.opening_store_id || 1}
+                      onChange={(e) => setFormData({ ...formData, opening_store_id: Number(e.target.value) || 1 })}
+                      className="w-full h-9 px-2.5 text-xs rounded-md bg-background border border-input text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                    >
+                      {stores.length === 0 ? (
+                        <option value={1}>Main Warehouse / Store</option>
+                      ) : (
+                        stores.map((s) => (
+                          <option key={s.store_id} value={s.store_id}>
+                            {s.store_name} {s.is_default ? '(Primary)' : ''}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
                 </div>
               </div>
             ) : (

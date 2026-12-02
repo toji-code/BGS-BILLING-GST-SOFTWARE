@@ -21,6 +21,7 @@ import {
   TXN_TYPE_SALE_RETURN,
 } from '../../../src/types/transaction';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
+import { applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
 
 export class SalesRepository {
   private db?: SQLiteConnection;
@@ -120,17 +121,19 @@ export class SalesRepository {
         this.incrementVoucherSequence(input.txn_type);
       }
 
+      const headerStoreId = input.store_id && input.store_id > 0 ? input.store_id : getPrimaryStoreId(conn);
+
       // 3. Insert Header into kb_transactions
       const insertTxnStmt = conn.prepare(`
         INSERT INTO kb_transactions (
-          txn_name_id, txn_firm_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
+          txn_name_id, txn_firm_id, store_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
           txn_type, txn_sub_type, txn_date, txn_due_date, txn_discount_percent,
           txn_discount_amount, txn_tax_amount, txn_cgst_amount, txn_sgst_amount, txn_igst_amount,
           txn_cess_amount, txn_ref_number_char, txn_status, txn_reverse_charge, txn_place_of_supply,
           txn_round_off_amount, txn_payment_type_id, txn_additional_charges_json, txn_notes, txn_terms,
           converted_from_txn_id, txn_description
         ) VALUES (
-          ?, 1, ?, ?, ?,
+          ?, 1, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
@@ -141,6 +144,7 @@ export class SalesRepository {
 
       const res = insertTxnStmt.run(
         input.txn_name_id || null,
+        headerStoreId,
         calc.amountReceived,
         calc.balanceDue,
         calc.finalTotal,
@@ -177,13 +181,15 @@ export class SalesRepository {
           total_amount, lineitem_tax_amount, lineitem_taxable_amount, lineitem_cgst_amount,
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
-          lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate
+          lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
+          lineitem_store_id
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?, ?, ?, ?
+          ?, ?, ?, ?,
+          ?
         )
       `);
 
@@ -213,12 +219,13 @@ export class SalesRepository {
           itemInput.cess_percent || 0,
           itemInput.cess_per_unit || 0,
           itemInput.hsn_sac_code || '',
-          itemInput.conversion_rate || 1.0
+          itemInput.conversion_rate || 1.0,
+          itemInput.lineitem_store_id || headerStoreId
         );
       }
 
       // 5. Accounting & Inventory Side Effects
-      this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId);
+      this.applyAccountingAndInventoryEffects(input.txn_type, { ...input, store_id: headerStoreId }, calc, txnId, refNumber);
 
       return this.getSalesTransactionById(txnId)!;
     });
@@ -228,9 +235,11 @@ export class SalesRepository {
     txnType: number,
     input: z.infer<typeof CreateSalesTransactionSchema>,
     calc: any,
-    txnId: number
+    txnId: number,
+    refNumber = ''
   ): void {
     const conn = this.getConn();
+    const headerStoreId = input.store_id && input.store_id > 0 ? input.store_id : getPrimaryStoreId(conn);
 
     // Check if stock was already deducted by a prior Delivery Challan
     let alreadyDeductedByChallan = false;
@@ -244,39 +253,39 @@ export class SalesRepository {
     }
 
     if (txnType === TXN_TYPE_DELIVERY_CHALLAN) {
-      // DELIVERY CHALLAN: Deducts physical stock, zero party balance change
+      // DELIVERY CHALLAN: Deducts physical stock from store_stock + kb_items, zero party balance change
       for (const li of input.line_items) {
         if (li.item_id) {
-          const item = conn
-            .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
-            .get(li.item_id) as any;
-          if (item && item.item_type === 1) {
-            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
-            const newQty = item.item_stock_quantity - totalQty;
-            const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
-            conn
-              .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
-              .run(newQty, newStockVal, li.item_id);
-          }
+          const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+          const targetStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : headerStoreId;
+          applyWarehouseStockDelta(conn, {
+            itemId: li.item_id,
+            storeId: targetStoreId,
+            quantityDelta: -totalQty,
+            movementType: 'DELIVERY_CHALLAN',
+            referenceTxnId: txnId,
+            referenceNumber: refNumber,
+            notes: `Delivery Challan ${refNumber || txnId}`,
+          });
         }
       }
     } else if (txnType === TXN_TYPE_SALE_INVOICE || txnType === TXN_TYPE_POS_SALE) {
-      // SALE INVOICE:
-      // A. Deduct stock only if not already deducted by Delivery Challan
+      // SALE INVOICE / POS SALE:
+      // A. Deduct stock from store_stock + kb_items only if not already deducted by Delivery Challan
       if (!alreadyDeductedByChallan) {
         for (const li of input.line_items) {
           if (li.item_id) {
-            const item = conn
-              .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
-              .get(li.item_id) as any;
-            if (item && item.item_type === 1) {
-              const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
-              const newQty = item.item_stock_quantity - totalQty;
-              const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
-              conn
-                .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
-                .run(newQty, newStockVal, li.item_id);
-            }
+            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+            const targetStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : headerStoreId;
+            applyWarehouseStockDelta(conn, {
+              itemId: li.item_id,
+              storeId: targetStoreId,
+              quantityDelta: -totalQty,
+              movementType: txnType === TXN_TYPE_POS_SALE ? 'POS_SALE' : 'SALE',
+              referenceTxnId: txnId,
+              referenceNumber: refNumber,
+              notes: txnType === TXN_TYPE_POS_SALE ? `POS Bill ${refNumber || txnId}` : `Sale Invoice ${refNumber || txnId}`,
+            });
           }
         }
       }
@@ -289,20 +298,20 @@ export class SalesRepository {
       }
     } else if (txnType === TXN_TYPE_SALE_RETURN) {
       // SALE RETURN (Credit Note):
-      // A. Restock physical inventory
+      // A. Restock physical inventory in target warehouse
       for (const li of input.line_items) {
         if (li.item_id) {
-          const item = conn
-            .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
-            .get(li.item_id) as any;
-          if (item && item.item_type === 1) {
-            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
-            const newQty = item.item_stock_quantity + totalQty;
-            const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
-            conn
-              .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
-              .run(newQty, newStockVal, li.item_id);
-          }
+          const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+          const targetStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : headerStoreId;
+          applyWarehouseStockDelta(conn, {
+            itemId: li.item_id,
+            storeId: targetStoreId,
+            quantityDelta: totalQty,
+            movementType: 'SALE_RETURN',
+            referenceTxnId: txnId,
+            referenceNumber: refNumber,
+            notes: `Credit Note / Sale Return ${refNumber || txnId}`,
+          });
         }
       }
 
@@ -337,36 +346,38 @@ export class SalesRepository {
       }
     }
 
+    const headerStoreId = txn.store_id && txn.store_id > 0 ? txn.store_id : getPrimaryStoreId(conn);
+
     if (stockWasDeducted) {
       for (const li of txn.line_items) {
         if (li.item_id) {
-          const item = conn
-            .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
-            .get(li.item_id) as any;
-          if (item && item.item_type === 1) {
-            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
-            const newQty = item.item_stock_quantity + totalQty;
-            const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
-            conn
-              .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
-              .run(newQty, newStockVal, li.item_id);
-          }
+          const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+          const targetStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : headerStoreId;
+          applyWarehouseStockDelta(conn, {
+            itemId: li.item_id,
+            storeId: targetStoreId,
+            quantityDelta: totalQty,
+            movementType: 'ADJUSTMENT',
+            referenceTxnId: txn.txn_id,
+            referenceNumber: txn.txn_ref_number_char,
+            notes: `Stock restored on edit/cancel of ${txn.txn_ref_number_char}`,
+          });
         }
       }
     } else if (txn.txn_type === TXN_TYPE_SALE_RETURN) {
       for (const li of txn.line_items) {
         if (li.item_id) {
-          const item = conn
-            .prepare('SELECT item_type, item_stock_quantity, item_purchase_unit_price FROM kb_items WHERE item_id = ?')
-            .get(li.item_id) as any;
-          if (item && item.item_type === 1) {
-            const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
-            const newQty = item.item_stock_quantity - totalQty;
-            const newStockVal = Math.max(0, newQty * (item.item_purchase_unit_price || 0));
-            conn
-              .prepare('UPDATE kb_items SET item_stock_quantity = ?, item_stock_value = ?, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?')
-              .run(newQty, newStockVal, li.item_id);
-          }
+          const totalQty = (li.quantity || 0) + (li.lineitem_free_quantity || 0);
+          const targetStoreId = li.lineitem_store_id && li.lineitem_store_id > 0 ? li.lineitem_store_id : headerStoreId;
+          applyWarehouseStockDelta(conn, {
+            itemId: li.item_id,
+            storeId: targetStoreId,
+            quantityDelta: -totalQty,
+            movementType: 'ADJUSTMENT',
+            referenceTxnId: txn.txn_id,
+            referenceNumber: txn.txn_ref_number_char,
+            notes: `Sale return reversed on edit/cancel of ${txn.txn_ref_number_char}`,
+          });
         }
       }
     }
@@ -426,12 +437,13 @@ export class SalesRepository {
         isInterState,
       });
 
+      const headerStoreId = input.store_id && input.store_id > 0 ? input.store_id : (existing.store_id || getPrimaryStoreId(conn));
       const refNumber = (input.txn_ref_number_char || '').trim() || existing.txn_ref_number_char;
 
       conn
         .prepare(`
           UPDATE kb_transactions SET
-            txn_name_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
+            txn_name_id = ?, store_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
             txn_date = ?, txn_due_date = ?, txn_discount_percent = ?, txn_discount_amount = ?,
             txn_tax_amount = ?, txn_cgst_amount = ?, txn_sgst_amount = ?, txn_igst_amount = ?,
             txn_cess_amount = ?, txn_ref_number_char = ?, txn_status = ?, txn_reverse_charge = ?,
@@ -442,6 +454,7 @@ export class SalesRepository {
         `)
         .run(
           input.txn_name_id || null,
+          headerStoreId,
           calc.amountReceived,
           calc.balanceDue,
           calc.finalTotal,
@@ -475,13 +488,15 @@ export class SalesRepository {
           total_amount, lineitem_tax_amount, lineitem_taxable_amount, lineitem_cgst_amount,
           lineitem_sgst_amount, lineitem_igst_amount, lineitem_cess_amount, lineitem_discount_amount,
           lineitem_discount_percent, lineitem_unit_id, lineitem_tax_id, lineitem_tax_type,
-          lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate
+          lineitem_cess_percent, lineitem_additional_cess, lineitem_hsn_sac_code, lineitem_unit_conversion_rate,
+          lineitem_store_id
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
-          ?, ?, ?, ?
+          ?, ?, ?, ?,
+          ?
         )
       `);
 
@@ -510,15 +525,17 @@ export class SalesRepository {
           itemInput.cess_percent || 0,
           itemInput.cess_per_unit || 0,
           itemInput.hsn_sac_code || '',
-          itemInput.conversion_rate || 1.0
+          itemInput.conversion_rate || 1.0,
+          itemInput.lineitem_store_id || headerStoreId
         );
       }
 
       this.applyAccountingAndInventoryEffects(
         existing.txn_type,
-        { ...input, converted_from_txn_id: existing.converted_from_txn_id || undefined },
+        { ...input, store_id: headerStoreId, converted_from_txn_id: existing.converted_from_txn_id || undefined },
         calc,
-        txnId
+        txnId,
+        refNumber
       );
 
       return this.getSalesTransactionById(txnId)!;
@@ -577,6 +594,7 @@ export class SalesRepository {
       })),
       txn_notes: source.txn_notes || `Converted from ${source.txn_ref_number_char}`,
       txn_terms: source.txn_terms || '',
+      store_id: source.store_id || 1,
       converted_from_txn_id: sourceTxnId,
       line_items: source.line_items.map((li) => ({
         item_id: li.item_id,
@@ -594,6 +612,7 @@ export class SalesRepository {
         cess_per_unit: li.cess_per_unit,
         hsn_sac_code: li.hsn_sac_code,
         conversion_rate: li.conversion_rate,
+        lineitem_store_id: li.lineitem_store_id || source.store_id || 1,
       })),
     };
 
@@ -609,10 +628,12 @@ export class SalesRepository {
              n.name_gstin_number AS customer_gstin,
              n.address AS customer_address,
              p.payment_type_name,
+             s.store_name,
              parent.txn_ref_number_char AS converted_from_ref_number
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
       LEFT JOIN kb_paymentTypes p ON t.txn_payment_type_id = p.payment_type_id
+      LEFT JOIN stores s ON COALESCE(t.store_id, 1) = s.store_id
       LEFT JOIN kb_transactions parent ON t.converted_from_txn_id = parent.txn_id
       WHERE t.txn_id = ?
     `;
@@ -656,6 +677,8 @@ export class SalesRepository {
       customer_gstin: row.customer_gstin || '',
       customer_address: row.customer_address || '',
       txn_firm_id: row.txn_firm_id,
+      store_id: row.store_id || 1,
+      store_name: row.store_name || 'Main Warehouse / Store',
       txn_cash_amount: row.txn_cash_amount,
       txn_balance_amount: row.txn_balance_amount,
       txn_total_amount: row.txn_total_amount,

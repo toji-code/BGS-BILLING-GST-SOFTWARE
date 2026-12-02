@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { SQLiteConnection } from '../connection';
+import { reconcileAllWarehouseStock } from '../repositories/stock-sync';
 import {
   DEFAULT_TAXES,
   DEFAULT_TAX_MAPPINGS,
@@ -184,6 +185,22 @@ export class MigrationRunner {
       console.log('[Migration] 011_phase18_treasury applied successfully.');
     } else {
       console.log('[Migration] 011_phase18_treasury is already applied.');
+    }
+
+    // 12. Check if 012_inventory_warehouse_sync is applied
+    const applied012 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('012_inventory_warehouse_sync');
+
+    if (!applied012) {
+      console.log('[Migration] Applying 012_inventory_warehouse_sync.sql...');
+      this.applyPhase19InventorySync();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('012_inventory_warehouse_sync');
+      console.log('[Migration] 012_inventory_warehouse_sync applied successfully.');
+    } else {
+      console.log('[Migration] 012_inventory_warehouse_sync is already applied.');
     }
   }
 
@@ -525,6 +542,38 @@ export class MigrationRunner {
       this.db.exec(sqlContent);
       this.db.exec('CREATE INDEX IF NOT EXISTS idx_txn_from_bank_acc ON kb_transactions(from_bank_account_id);');
       this.db.exec('CREATE INDEX IF NOT EXISTS idx_fixed_assets_status ON kb_fixed_assets(status);');
+    });
+  }
+
+  private applyPhase19InventorySync(): void {
+    const possiblePaths = [
+      path.join(__dirname, '012_inventory_warehouse_sync.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/012_inventory_warehouse_sync.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/012_inventory_warehouse_sync.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/012_inventory_warehouse_sync.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/012_inventory_warehouse_sync.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 012_inventory_warehouse_sync.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.ensureColumn('store_stock', 'min_stock_level', 'REAL DEFAULT 0.0');
+      this.ensureColumn('store_stock', 'rack_bin_location', "VARCHAR(128) DEFAULT ''");
+      this.ensureColumn('store_stock', 'updated_at', 'TIMESTAMP DEFAULT NULL');
+      this.ensureColumn('store_transfers', 'reference_no', "VARCHAR(64) DEFAULT ''");
+      this.ensureColumn('store_transfers', 'status', "VARCHAR(32) DEFAULT 'COMPLETED'");
+      this.ensureColumn('kb_transactions', 'store_id', 'INTEGER DEFAULT 1');
+      this.ensureColumn('kb_lineitems', 'lineitem_store_id', 'INTEGER DEFAULT NULL');
+      this.db.exec(sqlContent);
+      reconcileAllWarehouseStock(this.db, false);
     });
   }
 

@@ -94,6 +94,12 @@ contextBridge.exposeInMainWorld('api', {
   getStoreStockSummary: (storeId?: number) => ipcRenderer.invoke('inventory:storeStockSummary', storeId),
   transferStock: (data: any) => ipcRenderer.invoke('inventory:transferStock', data),
   listStoreTransfers: () => ipcRenderer.invoke('inventory:listTransfers'),
+  getStoreTransferById: (id: number) => ipcRenderer.invoke('inventory:getTransferById', id),
+  getWarehouseInventory: (storeId?: number) => ipcRenderer.invoke('inventory:getWarehouseInventory', storeId),
+  updateStoreRackBin: (storeId: number, itemId: number, rackBinLocation: string, minStockLevel?: number) =>
+    ipcRenderer.invoke('inventory:updateStoreRackBin', storeId, itemId, rackBinLocation, minStockLevel),
+  listStockMovements: (filter?: any) => ipcRenderer.invoke('inventory:listStockMovements', filter),
+  reconcileWarehouseStock: () => ipcRenderer.invoke('inventory:reconcileStock'),
   listBatches: (filter?: any) => ipcRenderer.invoke('inventory:listBatches', filter),
   listSerials: (filter?: any) => ipcRenderer.invoke('inventory:listSerials', filter),
   lookupSerial: (serialNumber: string) => ipcRenderer.invoke('inventory:lookupSerial', serialNumber),

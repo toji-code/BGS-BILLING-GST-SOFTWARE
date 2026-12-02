@@ -28,6 +28,7 @@ import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
 import { useTaxStore } from '../../store/tax.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import {
   CreateLineItemInput,
@@ -77,6 +78,7 @@ interface DraftSaleInvoice {
   customerAddress: string;
   customerGstin: string;
   placeOfSupply: string;
+  storeId: number;
   voucherNumber: string;
   txnDate: string;
   dueDate: string;
@@ -139,6 +141,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   const { items, loadItems, openCreateModal: openItemModal, lastCreatedItem } = useItemStore();
   const { taxCodes, loadTaxCodes } = useTaxStore();
   const { activeCompany } = useCompanyStore();
+  const { stores, loadStores } = useInventoryStore();
   const { setCurrentRoute } = useUIStore();
 
   const docType = initialDocType || editorDocType || TXN_TYPE_SALE_INVOICE;
@@ -171,6 +174,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
       customerAddress: '',
       customerGstin: '',
       placeOfSupply: activeCompany?.state || '29-Karnataka',
+      storeId: 1,
       voucherNumber: '',
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
@@ -231,6 +235,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
     useItemStore.getState().setFilter({ search: '', category_id: 0, low_stock: false });
     loadTaxCodes();
     loadPaymentTypes();
+    loadStores();
 
     if (!editingTxn) {
       window.api.getNextVoucherNumber(docType).then((res) => {
@@ -239,7 +244,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
         );
       });
     }
-  }, [docType, editingTxn, loadParties, loadItems, loadTaxCodes, loadPaymentTypes]);
+  }, [docType, editingTxn, loadParties, loadItems, loadTaxCodes, loadPaymentTypes, loadStores]);
 
   // Dismiss party dropdown cleanly when clicking outside so customer never blocks free form navigation
   useEffect(() => {
@@ -288,6 +293,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
       customerAddress: editingTxn.customer_address || '',
       customerGstin: editingTxn.customer_gstin || '',
       placeOfSupply: editingTxn.txn_place_of_supply || activeCompany?.state || '29-Karnataka',
+      storeId: editingTxn.store_id || 1,
       voucherNumber: editingTxn.txn_ref_number_char || '',
       txnDate: editingTxn.txn_date || new Date().toISOString().split('T')[0],
       dueDate: editingTxn.txn_due_date || editingTxn.txn_date || new Date().toISOString().split('T')[0],
@@ -355,6 +361,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
         customerAddress: '',
         customerGstin: '',
         placeOfSupply: activeCompany?.state || '29-Karnataka',
+        storeId: stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1,
         voucherNumber: res.refNumber,
         txnDate: new Date().toISOString().split('T')[0],
         dueDate: new Date().toISOString().split('T')[0],
@@ -907,6 +914,7 @@ Thank you for your business!`;
       additional_charges: [],
       txn_notes: activeDraft.notes,
       txn_terms: activeDraft.terms,
+      store_id: activeDraft.storeId || 1,
       line_items: validLines,
     };
 
@@ -1324,18 +1332,37 @@ Thank you for your business!`;
                 />
               </div>
 
-              <div className="sm:col-span-2 flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 text-xs font-semibold shrink-0">State of Supply</span>
                 <select
                   value={activeDraft.placeOfSupply}
                   onChange={(e) => updateActiveDraft((prev) => ({ ...prev, placeOfSupply: e.target.value }))}
-                  className="w-60 h-9 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 text-sm text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
+                  className="w-40 h-9 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 text-sm text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
                 >
                   {Object.entries(GST_STATE_MAP).map(([code, name]) => (
                     <option key={code} value={name}>
                       {name}
                     </option>
                   ))}
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 text-xs font-semibold shrink-0">Godown / Store</span>
+                <select
+                  value={activeDraft.storeId || 1}
+                  onChange={(e) => updateActiveDraft((prev) => ({ ...prev, storeId: Number(e.target.value) || 1 }))}
+                  className="w-40 h-9 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 text-sm text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
+                >
+                  {stores.length === 0 ? (
+                    <option value={1}>Main Warehouse / Store</option>
+                  ) : (
+                    stores.map((s) => (
+                      <option key={s.store_id} value={s.store_id}>
+                        {s.store_name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             </div>

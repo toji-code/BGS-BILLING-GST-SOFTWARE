@@ -62,6 +62,7 @@ export const LineItemSchema = z.object({
   serial_numbers: z.array(z.string()).optional().default([]),
   serial_number: z.string().optional(),
   conversion_rate: z.number().optional().default(1.0),
+  lineitem_store_id: z.number().nullable().optional(),
 });
 
 export type CreateLineItemInput = z.input<typeof LineItemSchema>;
@@ -99,6 +100,7 @@ export const CreateSalesTransactionSchema = z.object({
     .default([]),
   txn_notes: z.string().optional().default(''),
   txn_terms: z.string().optional().default(''),
+  store_id: z.number().optional().default(1),
   converted_from_txn_id: z.number().nullable().optional(),
   line_items: z.array(LineItemSchema).min(1, 'At least one line item is required'),
 });
@@ -153,6 +155,8 @@ export interface SalesTransaction {
   txn_description?: string;
   txn_notes?: string;
   txn_terms?: string;
+  store_id?: number;
+  store_name?: string;
   converted_from_txn_id?: number | null;
   converted_from_ref_number?: string;
   additional_charges: AdditionalChargeResult[];

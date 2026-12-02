@@ -10,6 +10,10 @@ import {
   StockAdjustmentInput,
   UnitConversion,
 } from '../../../src/types/item';
+import {
+  applyWarehouseStockDelta,
+  getPrimaryStoreId,
+} from './stock-sync';
 
 export class ItemRepository {
   private db?: SQLiteConnection;
@@ -20,6 +24,67 @@ export class ItemRepository {
 
   private getConn(): SQLiteConnection {
     return this.db || getDatabaseConnection();
+  }
+
+  private attachWarehouseBreakdown(conn: SQLiteConnection, items: any[]): Item[] {
+    if (items.length === 0) return [];
+    const itemIds = items.map((i) => Number(i.item_id)).filter((id) => id > 0);
+    const breakdownMap = new Map<number, Array<{
+      store_id: number;
+      store_name: string;
+      store_code: string;
+      is_default: number;
+      quantity: number;
+      rack_bin_location: string;
+      min_stock_level: number;
+    }>>();
+
+    if (itemIds.length > 0) {
+      const placeholders = itemIds.map(() => '?').join(',');
+      const rows = conn
+        .prepare(`
+          SELECT ss.item_id, ss.store_id, s.store_name, s.store_code, s.is_default,
+                 ss.quantity, COALESCE(ss.rack_bin_location, '') AS rack_bin_location,
+                 COALESCE(ss.min_stock_level, 0) AS min_stock_level
+          FROM store_stock ss
+          JOIN stores s ON ss.store_id = s.store_id
+          WHERE ss.item_id IN (${placeholders}) AND s.is_active = 1
+          ORDER BY s.is_default DESC, ss.quantity DESC, s.store_name ASC
+        `)
+        .all(...itemIds) as any[];
+
+      for (const r of rows) {
+        const list = breakdownMap.get(r.item_id) || [];
+        list.push({
+          store_id: Number(r.store_id),
+          store_name: r.store_name,
+          store_code: r.store_code,
+          is_default: Number(r.is_default) || 0,
+          quantity: Number(r.quantity) || 0,
+          rack_bin_location: r.rack_bin_location || '',
+          min_stock_level: Number(r.min_stock_level) || 0,
+        });
+        breakdownMap.set(r.item_id, list);
+      }
+    }
+
+    return items.map((r) => {
+      const breakdown = breakdownMap.get(r.item_id) || [];
+      const nonZero = breakdown.filter((b) => Math.abs(b.quantity) > 0.0001);
+      const dynamicGodownName =
+        nonZero.length > 1
+          ? nonZero.map((b) => `${b.store_name}: ${b.quantity}`).join(' | ')
+          : nonZero.length === 1
+          ? nonZero[0].store_name
+          : breakdown[0]?.store_name || r.godown_name || 'Main Warehouse / Store';
+
+      return {
+        ...r,
+        godown_name: dynamicGodownName,
+        warehouse_breakdown: breakdown,
+        conversion_rate: r.conversion_rate ?? 1.0,
+      };
+    }) as Item[];
   }
 
   public listItems(filter?: ItemFilter): Item[] {
@@ -91,10 +156,7 @@ export class ItemRepository {
     query += ' ORDER BY i.item_name ASC';
     const rows = conn.prepare(query).all(...params) as any[];
 
-    return rows.map((r) => ({
-      ...r,
-      conversion_rate: r.conversion_rate ?? 1.0,
-    })) as Item[];
+    return this.attachWarehouseBreakdown(conn, rows);
   }
 
   public getItemById(id: number): Item | null {
@@ -143,10 +205,7 @@ export class ItemRepository {
     `;
     const row = conn.prepare(query).get(id) as any;
     if (!row) return null;
-    return {
-      ...row,
-      conversion_rate: row.conversion_rate ?? 1.0,
-    } as Item;
+    return this.attachWarehouseBreakdown(conn, [row])[0] || null;
   }
 
   public createItem(data: ItemInput): Item {
@@ -163,7 +222,17 @@ export class ItemRepository {
       stockValue = stockQty * rate;
     }
 
+    const isPhysical = (data.item_type ?? 1) === 1;
+    const effectivePurchasePrice =
+      data.item_purchase_unit_price && data.item_purchase_unit_price > 0
+        ? data.item_purchase_unit_price
+        : (data.opening_stock_price && data.opening_stock_price > 0 ? data.opening_stock_price : 0.0);
+
     return conn.transaction(() => {
+      const targetStoreId = data.opening_store_id && data.opening_store_id > 0
+        ? data.opening_store_id
+        : getPrimaryStoreId(conn);
+
       const res = conn.prepare(`
         INSERT INTO kb_items (
           item_name, item_type, item_code, item_hsn_sac_code, category_id,
@@ -172,7 +241,7 @@ export class ItemRepository {
           item_mrp, item_wholesale_price, item_min_wholesale_qty,
           item_stock_quantity, item_min_stock_quantity, item_stock_value,
           opening_stock_quantity, opening_stock_price, item_location, item_is_active
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 1)
       `).run(
         data.item_name,
         data.item_type ?? 1,
@@ -182,21 +251,36 @@ export class ItemRepository {
         data.base_unit_id ?? 1,
         data.secondary_unit_id || null,
         data.item_sale_unit_price || 0.0,
-        data.item_purchase_unit_price || 0.0,
+        effectivePurchasePrice,
         data.item_tax_id ?? 1,
         data.item_tax_type ?? 1,
         data.item_mrp || 0.0,
         data.item_wholesale_price || 0.0,
         data.item_min_wholesale_qty || 0.0,
-        stockQty,
         data.item_min_stock_quantity || 0.0,
-        stockValue,
         data.opening_stock_quantity || 0.0,
         data.opening_stock_price || 0.0,
         data.item_location || ''
       );
 
       const itemId = res.lastInsertRowid;
+
+      // Single-Source-of-Truth: route initial/opening stock through store_stock
+      if (isPhysical) {
+        applyWarehouseStockDelta(conn, {
+          itemId,
+          storeId: targetStoreId,
+          quantityDelta: stockQty,
+          movementType: 'OPENING_STOCK',
+          referenceNumber: `ITEM-${itemId}`,
+          notes: stockQty > 0 ? 'Opening stock initialized on item creation' : 'Item registered in primary godown',
+          rackBinLocation: data.item_location || '',
+          overridePurchaseUnitPrice:
+            data.opening_stock_price && data.opening_stock_price > 0
+              ? data.opening_stock_price
+              : undefined,
+        });
+      }
 
       // Handle unit conversion mapping if secondary unit is present
       if (data.secondary_unit_id && data.conversion_rate && data.conversion_rate > 0) {
@@ -285,7 +369,7 @@ export class ItemRepository {
       }
 
       const qtyDelta = data.adjustment_type === 'add' ? data.quantity : -data.quantity;
-      const newStockQty = currentItem.item_stock_quantity + qtyDelta;
+      const targetStoreId = data.store_id && data.store_id > 0 ? data.store_id : getPrimaryStoreId(conn);
 
       // Rate for stock adjustment
       const rate = data.unit_price && data.unit_price > 0
@@ -293,18 +377,8 @@ export class ItemRepository {
         : (currentItem.item_purchase_unit_price || currentItem.item_sale_unit_price || 0.0);
 
       const totalVal = Math.abs(data.quantity * rate);
-      const newStockValue = Math.max(0, newStockQty * rate);
 
-      // 1. Update item stock quantity and value
-      conn.prepare(`
-        UPDATE kb_items SET
-          item_stock_quantity = ?,
-          item_stock_value = ?,
-          item_date_modified = CURRENT_TIMESTAMP
-        WHERE item_id = ?
-      `).run(newStockQty, newStockValue, data.item_id);
-
-      // 2. Insert adjustment record
+      // 1. Insert adjustment record
       const adjRes = conn.prepare(`
         INSERT INTO kb_item_adjustments (
           item_id, adjustment_type, quantity, unit_id, unit_price,
@@ -320,6 +394,16 @@ export class ItemRepository {
         data.adjustment_reason || '',
         data.adjustment_date || new Date().toISOString().split('T')[0]
       );
+
+      // 2. Single-Source-of-Truth: update store_stock & recompute kb_items + log movement
+      applyWarehouseStockDelta(conn, {
+        itemId: data.item_id,
+        storeId: targetStoreId,
+        quantityDelta: qtyDelta,
+        movementType: 'ADJUSTMENT',
+        referenceNumber: `ADJ-${adjRes.lastInsertRowid}`,
+        notes: data.adjustment_reason || `Manual ${data.adjustment_type} adjustment`,
+      });
 
       const updatedItem = this.getItemById(data.item_id)!;
       const adjustmentRecord = conn.prepare('SELECT * FROM kb_item_adjustments WHERE adjustment_id = ?').get(adjRes.lastInsertRowid) as StockAdjustment;

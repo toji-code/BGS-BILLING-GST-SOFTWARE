@@ -6,15 +6,12 @@ import {
   Trash2,
   Boxes,
   Layers,
-  Search,
   AlertTriangle,
   CheckCircle2,
-  DollarSign,
-  Calendar,
-  Building,
+  IndianRupee,
   RefreshCw,
   PackageCheck,
-  ChevronRight,
+  Printer,
 } from 'lucide-react';
 import { useManufacturingStore } from '../../store/manufacturing.store';
 import { useItemStore } from '../../store/item.store';
@@ -23,9 +20,15 @@ import {
   BOMHeaderDetail,
   CreateBOMInput,
   ExecuteProductionInput,
+  ManufacturingOrder,
 } from '../../types/manufacturing';
-import { Item } from '../../types/item';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
+import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
+import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
+import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { PrintPreviewTarget } from '../../types/print';
+import { exportReportToExcel } from '../../utils/export-utils';
+import { Button } from '../../components/ui/button';
 
 export const ManufacturingView: React.FC = () => {
   const {
@@ -64,11 +67,20 @@ export const ManufacturingView: React.FC = () => {
   // Production Run Modal State
   const [batchMultiplier, setBatchMultiplier] = useState<number>(1.0);
   const [productionStoreId, setProductionStoreId] = useState<number>(1);
+  const [finishedStoreId, setFinishedStoreId] = useState<number>(1);
   const [productionDate, setProductionDate] = useState<string>(
     new Date().toISOString().split('T')[0]
   );
   const [prodAdditionalCost, setProdAdditionalCost] = useState<number>(0);
   const [productionNotes, setProductionNotes] = useState<string>('');
+
+  // Unified Filter & Print State
+  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activePreset, setActivePreset] = useState<StandardDatePreset>('this_year');
+  const [startDate, setStartDate] = useState(defaultRange.startDate);
+  const [endDate, setEndDate] = useState(defaultRange.endDate);
+  const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
     loadBOMs();
@@ -136,14 +148,20 @@ export const ManufacturingView: React.FC = () => {
     }
   };
 
-  // Live stock check for production modal
+  // Live stock check for production modal strictly against selected Raw Material warehouse
   const productionStockCheck = useMemo(() => {
     if (!producingBOM) return { isReady: false, items: [] };
 
     let allAvailable = true;
     const checked = producingBOM.components.map((comp) => {
       const required = Number(comp.quantity_per_batch) * Number(batchMultiplier);
-      const available = Number(comp.current_stock) || 0;
+      const itemRecord = items.find((i) => (i.item_id || i.id) === comp.raw_item_id);
+      const storeEntry = itemRecord?.warehouse_breakdown?.find((b) => b.store_id === productionStoreId);
+      const available = storeEntry
+        ? Number(storeEntry.quantity) || 0
+        : productionStoreId === 1
+        ? Number(comp.current_stock) || 0
+        : 0;
       const isSufficient = available >= required;
       if (!isSufficient) allAvailable = false;
 
@@ -159,7 +177,7 @@ export const ManufacturingView: React.FC = () => {
       isReady: allAvailable,
       items: checked,
     };
-  }, [producingBOM, batchMultiplier]);
+  }, [producingBOM, batchMultiplier, productionStoreId, items]);
 
   const handleRunProduction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,7 +185,7 @@ export const ManufacturingView: React.FC = () => {
 
     if (!productionStockCheck.isReady) {
       alert(
-        'Cannot proceed: Raw materials are insufficient in stock. Please adjust or purchase components first.'
+        'Cannot proceed: Raw materials are insufficient in selected source warehouse. Please adjust, transfer, or purchase components first.'
       );
       return;
     }
@@ -175,7 +193,9 @@ export const ManufacturingView: React.FC = () => {
     const payload: ExecuteProductionInput = {
       bom_id: producingBOM.bom_id,
       batch_multiplier: batchMultiplier,
-      store_id: productionStoreId,
+      store_id: finishedStoreId,
+      raw_store_id: productionStoreId,
+      finished_store_id: finishedStoreId,
       mfg_date: productionDate,
       additional_cost: prodAdditionalCost,
       notes: productionNotes,
@@ -183,76 +203,314 @@ export const ManufacturingView: React.FC = () => {
 
     const success = await executeProduction(payload);
     if (success) {
-      loadItems(); // refresh stocks
+      await Promise.all([loadItems(), useInventoryStore.getState().loadStockSummaries()]);
+    }
+  };
+
+  // Filtered BOMs & Orders + 3-state sort
+  const filteredBoms = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return boms;
+    return boms.filter(
+      (b) =>
+        b.bom_name.toLowerCase().includes(q) ||
+        b.finished_item_name.toLowerCase().includes(q)
+    );
+  }, [boms, searchQuery]);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (startDate && o.mfg_date < startDate) return false;
+      if (endDate && o.mfg_date > endDate) return false;
+      if (!q) return true;
+      return (
+        o.mfg_number.toLowerCase().includes(q) ||
+        o.finished_item_name.toLowerCase().includes(q) ||
+        o.bom_name.toLowerCase().includes(q) ||
+        (o.store_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [orders, searchQuery, startDate, endDate]);
+
+  const orderSort = useTableSort<
+    ManufacturingOrder,
+    'mfg_number' | 'mfg_date' | 'finished_item_name' | 'produced_qty' | 'total_production_cost' | 'unit_cost'
+  >(filteredOrders, {
+    mfg_number: (o) => o.mfg_number,
+    mfg_date: (o) => o.mfg_date,
+    finished_item_name: (o) => o.finished_item_name,
+    produced_qty: (o) => o.produced_qty,
+    total_production_cost: (o) => o.total_production_cost,
+    unit_cost: (o) => o.unit_cost,
+  });
+
+  const kpis = useMemo(() => {
+    const totalProduced = orders.reduce((acc, o) => acc + (o.produced_qty || 0), 0);
+    const totalSpend = orders.reduce((acc, o) => acc + (o.total_production_cost || 0), 0);
+    return {
+      bomCount: boms.length,
+      runCount: orders.length,
+      totalProduced,
+      totalSpend,
+    };
+  }, [boms.length, orders]);
+
+  const handleExportExcel = () => {
+    if (activeTab === 'recipes') {
+      exportReportToExcel('BOM_Recipes', [
+        {
+          name: 'BOM Recipes',
+          data: filteredBoms.map((b) => ({
+            'Recipe Name': b.bom_name,
+            'Finished Product': b.finished_item_name,
+            'Output Qty': b.output_quantity,
+            'Raw Cost': b.raw_material_cost,
+            'Overheads': b.additional_cost,
+            'Batch Total Cost': b.total_batch_cost,
+            'Unit Cost': b.estimated_unit_cost,
+          })),
+        },
+      ]);
+    } else {
+      exportReportToExcel('Manufacturing_Production_Runs', [
+        {
+          name: 'Production Runs',
+          data: orderSort.sortedItems.map((o) => ({
+            'Order #': o.mfg_number,
+            Date: o.mfg_date,
+            'Finished Product': o.finished_item_name,
+            Recipe: o.bom_name,
+            Godown: o.store_name || 'Main Warehouse',
+            Multiplier: o.batch_multiplier,
+            'Produced Qty': o.produced_qty,
+            'Total Cost': o.total_production_cost,
+            'Unit Cost': o.unit_cost,
+          })),
+        },
+      ]);
+    }
+  };
+
+  const handlePrint = () => {
+    if (activeTab === 'recipes') {
+      setPrintTarget({
+        kind: 'report',
+        report: {
+          title: 'Bill of Materials (BOM) Catalog',
+          subtitle: `${filteredBoms.length} Active Assembly Recipes`,
+          columns: [
+            { key: 'bom_name', label: 'Recipe Name' },
+            { key: 'finished_item', label: 'Finished Product' },
+            { key: 'output_qty', label: 'Batch Output', align: 'right', isMono: true },
+            { key: 'raw_cost', label: 'Raw Cost', align: 'right', isCurrency: true },
+            { key: 'total_cost', label: 'Total Cost', align: 'right', isCurrency: true },
+            { key: 'unit_cost', label: 'Unit Cost', align: 'right', isCurrency: true },
+          ],
+          rows: filteredBoms.map((b) => ({
+            bom_name: b.bom_name,
+            finished_item: b.finished_item_name,
+            output_qty: b.output_quantity,
+            raw_cost: b.raw_material_cost,
+            total_cost: b.total_batch_cost,
+            unit_cost: b.estimated_unit_cost,
+          })),
+        },
+      });
+    } else {
+      setPrintTarget({
+        kind: 'report',
+        report: {
+          title: 'Manufacturing Production Run Ledger',
+          dateRange: `${startDate} to ${endDate}`,
+          summaryCards: [
+            { label: 'Runs', value: String(orderSort.sortedItems.length) },
+            {
+              label: 'Units Produced',
+              value: orderSort.sortedItems.reduce((a, o) => a + o.produced_qty, 0).toLocaleString('en-IN'),
+              accent: 'green',
+            },
+            {
+              label: 'Total Cost',
+              value: `₹${orderSort.sortedItems.reduce((a, o) => a + o.total_production_cost, 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+              accent: 'blue',
+            },
+          ],
+          columns: [
+            { key: 'mfg_number', label: 'Order #', isMono: true },
+            { key: 'mfg_date', label: 'Date', isMono: true },
+            { key: 'finished_item_name', label: 'Finished Product' },
+            { key: 'store_name', label: 'Godown' },
+            { key: 'produced_qty', label: 'Produced', align: 'right', isMono: true },
+            { key: 'total_production_cost', label: 'Total Cost', align: 'right', isCurrency: true },
+            { key: 'unit_cost', label: 'Unit Cost', align: 'right', isCurrency: true },
+          ],
+          rows: orderSort.sortedItems.map((o) => ({
+            mfg_number: o.mfg_number,
+            mfg_date: o.mfg_date,
+            finished_item_name: o.finished_item_name,
+            store_name: o.store_name || 'Main Warehouse',
+            produced_qty: o.produced_qty,
+            total_production_cost: o.total_production_cost,
+            unit_cost: o.unit_cost,
+          })),
+        },
+      });
     }
   };
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 border-b border-border bg-card/40">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-border bg-card/40 shrink-0">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Factory className="w-6 h-6 text-primary" />
-            Manufacturing & Bill of Materials (BOM)
+          <h1 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            <Factory className="w-5 h-5 text-primary" />
+            Manufacturing &amp; Bill of Materials (BOM)
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Define assembly recipes, validate raw component stock, deduct raw materials and produce finished goods
+          <p className="text-xs text-muted-foreground">
+            Define assembly recipes, validate godown raw component availability, deduct inputs &amp; produce finished goods
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => {
               loadBOMs();
               loadOrders();
             }}
             disabled={isLoading}
-            className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            title="Refresh Data"
+            className="gap-1.5"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
 
-          <button
-            onClick={() => openBOMModal()}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary/90 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create BOM Recipe</span>
-          </button>
+          <Button size="sm" onClick={() => openBOMModal()} className="gap-1.5">
+            <Plus className="w-3.5 h-3.5" />
+            Create BOM Recipe
+          </Button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="px-6 pt-4 flex gap-3 border-b border-border">
-        <button
-          onClick={() => setActiveTab('recipes')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${activeTab === 'recipes'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+      {/* 4 Executive KPI Cards */}
+      <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Active BOM Recipes
+            </span>
+            <span className="text-xl font-bold font-mono text-foreground">{kpis.bomCount}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-primary/10 text-primary">
+            <Layers className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Production Runs
+            </span>
+            <span className="text-xl font-bold font-mono text-foreground">{kpis.runCount}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+            <Factory className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Units Manufactured
+            </span>
+            <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {kpis.totalProduced.toLocaleString('en-IN')}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <Boxes className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+              Production Cost
+            </span>
+            <span className="text-xl font-bold font-mono text-foreground">
+              ₹{kpis.totalSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <IndianRupee className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs + TransactionFilterBar */}
+      <div className="px-6 pt-3 pb-3 border-b border-border space-y-3 bg-card/20 shrink-0">
+        <div className="inline-flex items-center gap-1 bg-secondary/60 p-1 rounded-xl border border-border">
+          <button
+            type="button"
+            onClick={() => setActiveTab('recipes')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'recipes'
+                ? 'bg-card text-primary shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
             }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>BOM Recipes ({boms.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('production_runs')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${activeTab === 'production_runs'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>BOM Recipes ({filteredBoms.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('production_runs')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'production_runs'
+                ? 'bg-card text-primary shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
             }`}
-        >
-          <Factory className="w-4 h-4" />
-          <span>Production Run History ({orders.length})</span>
-        </button>
+          >
+            <Factory className="w-3.5 h-3.5" />
+            <span>Production Run History ({filteredOrders.length})</span>
+          </button>
+        </div>
+
+        <TransactionFilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search recipe, finished good, or MFG-#..."
+          activePreset={activePreset}
+          onPresetChange={(p, s, e) => {
+            setActivePreset(p);
+            setStartDate(s);
+            setEndDate(e);
+          }}
+          startDate={startDate}
+          endDate={endDate}
+          onStartDateChange={(d) => {
+            setActivePreset('custom');
+            setStartDate(d);
+          }}
+          onEndDateChange={(d) => {
+            setActivePreset('custom');
+            setEndDate(d);
+          }}
+          onAnalyticsClick={() => setActiveTab(activeTab === 'recipes' ? 'production_runs' : 'recipes')}
+          analyticsTitle="Switch Recipes / Production Runs"
+          onExportClick={handleExportExcel}
+          onPrintClick={handlePrint}
+        />
       </div>
 
       {/* Tab 1: BOM Recipes List */}
       {activeTab === 'recipes' && (
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {boms.length === 0 ? (
+            {filteredBoms.length === 0 ? (
               <div className="col-span-3 py-16 text-center text-muted-foreground bg-card border border-border rounded-2xl">
                 <Factory className="w-10 h-10 mx-auto mb-2 opacity-30" />
                 <p className="font-semibold text-base text-foreground">
@@ -269,7 +527,7 @@ export const ManufacturingView: React.FC = () => {
                 </button>
               </div>
             ) : (
-              boms.map((bom) => (
+              filteredBoms.map((bom) => (
                 <div
                   key={bom.bom_id}
                   className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-4 hover:border-primary/40 transition-all flex flex-col justify-between"
@@ -358,23 +616,24 @@ export const ManufacturingView: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-6">
           <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
-                  <th className="py-3 px-4">Order #</th>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Finished Product</th>
+              <thead className="bg-secondary/60 text-[10px] uppercase font-bold tracking-wider text-muted-foreground border-b border-border">
+                <tr>
+                  <SortableTh label="Order #" sortKey="mfg_number" sortState={orderSort.sortState} onSort={orderSort.toggleSort} />
+                  <SortableTh label="Date" sortKey="mfg_date" sortState={orderSort.sortState} onSort={orderSort.toggleSort} />
+                  <SortableTh label="Finished Product" sortKey="finished_item_name" sortState={orderSort.sortState} onSort={orderSort.toggleSort} />
                   <th className="py-3 px-4">Recipe Used</th>
-                  <th className="py-3 px-4">Warehouse</th>
+                  <th className="py-3 px-4">Finished Godown</th>
                   <th className="py-3 px-4 text-center">Multiplier</th>
-                  <th className="py-3 px-4 text-right">Produced Qty</th>
-                  <th className="py-3 px-4 text-right">Total Cost</th>
-                  <th className="py-3 px-4 text-right">Unit Cost</th>
+                  <SortableTh label="Produced Qty" sortKey="produced_qty" sortState={orderSort.sortState} onSort={orderSort.toggleSort} align="right" />
+                  <SortableTh label="Total Cost" sortKey="total_production_cost" sortState={orderSort.sortState} onSort={orderSort.toggleSort} align="right" />
+                  <SortableTh label="Unit Cost" sortKey="unit_cost" sortState={orderSort.sortState} onSort={orderSort.toggleSort} align="right" />
+                  <th className="py-3 px-4 text-right">Slip</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {orders.length === 0 ? (
+                {orderSort.sortedItems.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={10} className="py-12 text-center text-muted-foreground">
                       <Factory className="w-8 h-8 mx-auto mb-2 opacity-30" />
                       <p className="font-medium">No manufacturing runs executed yet</p>
                       <p className="text-[11px] mt-0.5">
@@ -383,30 +642,65 @@ export const ManufacturingView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  orders.map((o) => (
-                    <tr key={o.mfg_id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-foreground">
+                  orderSort.sortedItems.map((o) => (
+                    <tr key={o.mfg_id} className="hover:bg-secondary/30 transition-colors">
+                      <td className="py-2.5 px-4 font-mono font-bold text-primary">
                         {o.mfg_number}
                       </td>
-                      <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">
+                      <td className="py-2.5 px-4 font-mono text-muted-foreground whitespace-nowrap">
                         {o.mfg_date}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-foreground">
+                      <td className="py-2.5 px-4 font-semibold text-foreground">
                         {o.finished_item_name}
                       </td>
-                      <td className="py-3 px-4 text-muted-foreground">{o.bom_name}</td>
-                      <td className="py-3 px-4 text-muted-foreground">
+                      <td className="py-2.5 px-4 text-muted-foreground">{o.bom_name}</td>
+                      <td className="py-2.5 px-4 text-muted-foreground">
                         {o.store_name || 'Main Warehouse'}
                       </td>
-                      <td className="py-3 px-4 text-center font-mono">{o.batch_multiplier}x</td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-emerald-600">
+                      <td className="py-2.5 px-4 text-center font-mono">{o.batch_multiplier}x</td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
                         +{o.produced_qty}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-medium text-foreground">
+                      <td className="py-2.5 px-4 text-right font-mono font-medium text-foreground">
                         ₹{o.total_production_cost.toFixed(2)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-primary">
+                      <td className="py-2.5 px-4 text-right font-mono font-bold text-primary">
                         ₹{o.unit_cost.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintTarget({
+                              kind: 'report',
+                              report: {
+                                title: `PRODUCTION ORDER SLIP — ${o.mfg_number}`,
+                                subtitle: `${o.bom_name} • ${o.finished_item_name}`,
+                                dateRange: `Production Date: ${o.mfg_date}`,
+                                summaryCards: [
+                                  { label: 'Destination Godown', value: o.store_name || 'Main Warehouse' },
+                                  { label: 'Batch Multiplier', value: `${o.batch_multiplier}x` },
+                                  { label: 'Produced Qty', value: `+${o.produced_qty}`, accent: 'green' },
+                                  { label: 'Unit Cost', value: `₹${o.unit_cost.toFixed(2)}`, accent: 'blue' },
+                                ],
+                                columns: [
+                                  { key: 'desc', label: 'Cost Component' },
+                                  { key: 'val', label: 'Amount (₹)', align: 'right', isCurrency: true },
+                                ],
+                                rows: [
+                                  { desc: 'Raw Material Consumption Cost', val: o.raw_material_cost },
+                                  { desc: 'Labor / Overhead Additional Cost', val: o.additional_cost },
+                                ],
+                                totalsRow: { desc: 'TOTAL PRODUCTION COST', val: o.total_production_cost },
+                                notes: o.notes,
+                              },
+                            })
+                          }
+                          className="p-1.5 rounded-md border border-border hover:bg-primary/10 text-muted-foreground hover:text-primary"
+                          title="Print Production Slip"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -639,11 +933,28 @@ export const ManufacturingView: React.FC = () => {
 
                 <div>
                   <label className="text-muted-foreground block mb-1">
-                    Production Warehouse / Godown
+                    Source Godown (Raw Materials)
                   </label>
                   <select
                     value={productionStoreId}
                     onChange={(e) => setProductionStoreId(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs bg-background border border-border rounded-xl"
+                  >
+                    {stores.map((s) => (
+                      <option key={s.store_id} value={s.store_id}>
+                        {s.store_name} ({s.store_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-muted-foreground block mb-1">
+                    Destination Godown (Finished Good)
+                  </label>
+                  <select
+                    value={finishedStoreId}
+                    onChange={(e) => setFinishedStoreId(Number(e.target.value))}
                     className="w-full px-3 py-2 text-xs bg-background border border-border rounded-xl"
                   >
                     {stores.map((s) => (
@@ -773,6 +1084,11 @@ export const ManufacturingView: React.FC = () => {
           </div>
         </div>
       )}
+      <UniversalPrintPreviewModal
+        target={printTarget}
+        isOpen={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+      />
     </div>
   );
 };

@@ -24,6 +24,7 @@ export const ItemSchema = z.object({
   opening_stock_quantity: z.number().default(0.0),
   opening_stock_price: z.number().default(0.0),
   item_location: z.string().optional(), // Rack/Shelf/Bin
+  opening_store_id: z.number().optional(), // Target Godown for initial opening stock
   item_is_active: z.number().default(1),
   item_date_created: z.string().optional(),
   item_date_modified: z.string().optional(),
@@ -38,6 +39,15 @@ export const ItemSchema = z.object({
   tax_rate: z.number().optional(),
   godown_name: z.string().optional(),
   purchased_from: z.string().optional(),
+  warehouse_breakdown: z.array(z.object({
+    store_id: z.number(),
+    store_name: z.string(),
+    store_code: z.string(),
+    is_default: z.number().optional(),
+    quantity: z.number(),
+    rack_bin_location: z.string().optional(),
+    min_stock_level: z.number().optional(),
+  })).optional(),
 });
 
 export type Item = z.infer<typeof ItemSchema>;
@@ -74,6 +84,7 @@ export interface UnitConversion {
 export const StockAdjustmentSchema = z.object({
   adjustment_id: z.number().optional(),
   item_id: z.number().min(1, 'Item is required'),
+  store_id: z.number().optional().default(1),
   adjustment_type: z.enum(['add', 'reduce']),
   quantity: z.number().positive('Quantity must be greater than 0'),
   unit_id: z.number().default(1),

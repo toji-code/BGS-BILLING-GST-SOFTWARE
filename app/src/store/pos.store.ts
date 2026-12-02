@@ -48,6 +48,7 @@ interface POSState {
   selectedCustomerId: number | null;
   customerName: string;
   customerPhone: string;
+  storeId: number;
   paymentModeId: number; // 1=Cash, 4=UPI, 5=Credit Card
   tenderedCash: number;
   billDiscountPercent: number;
@@ -73,6 +74,7 @@ interface POSState {
   removeItem: (index: number) => void;
   clearCart: () => void;
   setCustomer: (id: number | null, name: string, phone?: string) => void;
+  setStoreId: (storeId: number) => void;
   setPaymentMode: (modeId: number) => void;
   setTenderedCash: (amount: number) => void;
   setBillDiscount: (percent: number, amount?: number) => void;
@@ -109,6 +111,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
   selectedCustomerId: null,
   customerName: 'Walk-in Customer',
   customerPhone: '',
+  storeId: 1,
   paymentModeId: 1, // Cash
   tenderedCash: 0,
   billDiscountPercent: 0,
@@ -311,6 +314,10 @@ export const usePOSStore = create<POSState>((set, get) => ({
     }));
   },
 
+  setStoreId: (storeId) => {
+    set({ storeId });
+  },
+
   setPaymentMode: (modeId) => {
     set({ paymentModeId: modeId });
   },
@@ -485,6 +492,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
       selectedCustomerId,
       customerName,
       customerPhone,
+      storeId,
       paymentModeId,
       billDiscountPercent,
       billDiscountAmount,
@@ -499,6 +507,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
     const payload: CreateSalesTransactionInput = {
       txn_type: TXN_TYPE_SALE_INVOICE,
       txn_sub_type: TXN_SUB_TYPE_POS,
+      store_id: storeId || 1,
       txn_name_id: selectedCustomerId,
       customer_name: customerName,
       customer_phone: customerPhone,

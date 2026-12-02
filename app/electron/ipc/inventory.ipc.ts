@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { InventoryRepository } from '../db/repositories/inventory.repo';
-import { BatchFilter, SerialFilter, StoreInput, StoreTransferInput } from '../../src/types/inventory';
+import { BatchFilter, SerialFilter, StockMovementFilter, StoreInput, StoreTransferInput } from '../../src/types/inventory';
 
 export function registerInventoryIPC(): void {
   const invRepo = new InventoryRepository();
@@ -61,6 +61,56 @@ export function registerInventoryIPC(): void {
     } catch (err: any) {
       console.error('[IPC] inventory:listTransfers error:', err);
       throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:getTransferById', async (_event, transferId: number) => {
+    try {
+      return invRepo.getStoreTransferById(transferId);
+    } catch (err: any) {
+      console.error('[IPC] inventory:getTransferById error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:getWarehouseInventory', async (_event, storeId?: number) => {
+    try {
+      return invRepo.getWarehouseInventory(storeId);
+    } catch (err: any) {
+      console.error('[IPC] inventory:getWarehouseInventory error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle(
+    'inventory:updateStoreRackBin',
+    async (_event, storeId: number, itemId: number, rackBinLocation: string, minStockLevel?: number) => {
+      try {
+        invRepo.updateStoreRackBin(storeId, itemId, rackBinLocation, minStockLevel);
+        return { success: true };
+      } catch (err: any) {
+        console.error('[IPC] inventory:updateStoreRackBin error:', err);
+        return { success: false, error: err.message || 'Failed to update rack/bin' };
+      }
+    }
+  );
+
+  ipcMain.handle('inventory:listStockMovements', async (_event, filter?: StockMovementFilter) => {
+    try {
+      return invRepo.listStockMovements(filter);
+    } catch (err: any) {
+      console.error('[IPC] inventory:listStockMovements error:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('inventory:reconcileStock', async () => {
+    try {
+      const result = invRepo.reconcileWarehouseStock();
+      return { success: true, ...result };
+    } catch (err: any) {
+      console.error('[IPC] inventory:reconcileStock error:', err);
+      return { success: false, error: err.message || 'Failed to reconcile stock' };
     }
   });
 

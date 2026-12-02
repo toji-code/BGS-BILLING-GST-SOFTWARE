@@ -1,4 +1,5 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import { reconcileAllWarehouseStock } from './stock-sync';
 
 export interface DataVerificationReport {
   health_score: number;
@@ -8,6 +9,7 @@ export interface DataVerificationReport {
   total_credits: number;
   difference: number;
   negative_stock_items: any[];
+  warehouse_stock_mismatches: any[];
   missing_hsn_items: any[];
   missing_gstin_parties: any[];
   orphan_transaction_items: number;
@@ -152,10 +154,33 @@ export class UtilitiesRepository {
 
     const orphanTransactionItems = Number(orphanCountRow.count);
 
+    // 5b. Warehouse stock vs global stock invariant check
+    const warehouseStockMismatches = this.getConn().prepare(`
+      SELECT
+        i.item_id,
+        i.item_name,
+        i.item_stock_quantity AS global_qty,
+        COALESCE((
+          SELECT SUM(ss.quantity)
+          FROM store_stock ss
+          JOIN stores s ON ss.store_id = s.store_id
+          WHERE ss.item_id = i.item_id AND s.is_active = 1
+        ), 0) AS store_sum
+      FROM kb_items i
+      WHERE i.item_type = 1 AND i.item_is_active = 1
+        AND ABS(i.item_stock_quantity - COALESCE((
+          SELECT SUM(ss.quantity)
+          FROM store_stock ss
+          JOIN stores s ON ss.store_id = s.store_id
+          WHERE ss.item_id = i.item_id AND s.is_active = 1
+        ), 0)) > 0.001
+    `).all();
+
     // Calculate health score (100 minus penalty deductions)
     let score = 100;
     if (!ledgerBalanced) score -= 40;
     if (negativeStockItems.length > 0) score -= Math.min(20, negativeStockItems.length * 5);
+    if (warehouseStockMismatches.length > 0) score -= Math.min(15, warehouseStockMismatches.length * 3);
     if (missingHsnItems.length > 0) score -= Math.min(15, missingHsnItems.length * 2);
     if (missingGstinParties.length > 0) score -= Math.min(15, missingGstinParties.length * 3);
     if (orphanTransactionItems > 0) score -= 10;
@@ -169,6 +194,7 @@ export class UtilitiesRepository {
       total_credits: totalCredits,
       difference: diff,
       negative_stock_items: negativeStockItems,
+      warehouse_stock_mismatches: warehouseStockMismatches,
       missing_hsn_items: missingHsnItems,
       missing_gstin_parties: missingGstinParties,
       orphan_transaction_items: orphanTransactionItems,
@@ -176,7 +202,7 @@ export class UtilitiesRepository {
     };
   }
 
-  public autoFixDataIssues(): { fixed_negative_stock: number; fixed_hsn: number } {
+  public autoFixDataIssues(): { fixed_negative_stock: number; fixed_hsn: number; reconciled_warehouse_items: number } {
     return this.getConn().transaction(() => {
       // 1. Reset negative stocks to 0
       const negItems = this.getConn().prepare('SELECT item_id FROM kb_items WHERE item_stock_quantity < 0').all();
@@ -186,7 +212,10 @@ export class UtilitiesRepository {
         fixedStock++;
       }
 
-      // 2. Assign default general HSN (998311 for service / 847130 for goods) for items missing HSN
+      // 2. Reconcile warehouse sum === global stock
+      const reconcileRes = reconcileAllWarehouseStock(this.getConn(), false);
+
+      // 3. Assign default general HSN (998311 for service / 847130 for goods) for items missing HSN
       const hsnItems = this.getConn().prepare(`
         SELECT item_id, item_type FROM kb_items 
         WHERE (hsn_code IS NULL OR TRIM(hsn_code) = '') AND tax_rate > 0
@@ -198,7 +227,11 @@ export class UtilitiesRepository {
         fixedHsn++;
       }
 
-      return { fixed_negative_stock: fixedStock, fixed_hsn: fixedHsn };
+      return {
+        fixed_negative_stock: fixedStock,
+        fixed_hsn: fixedHsn,
+        reconciled_warehouse_items: reconcileRes.reconciledItems,
+      };
     });
   }
 
