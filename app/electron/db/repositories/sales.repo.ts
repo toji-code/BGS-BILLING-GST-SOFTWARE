@@ -126,14 +126,14 @@ export class SalesRepository {
       // 3. Insert Header into kb_transactions
       const insertTxnStmt = conn.prepare(`
         INSERT INTO kb_transactions (
-          txn_name_id, txn_firm_id, store_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
+          txn_name_id, txn_firm_id, store_id, salesman_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
           txn_type, txn_sub_type, txn_date, txn_due_date, txn_discount_percent,
           txn_discount_amount, txn_tax_amount, txn_cgst_amount, txn_sgst_amount, txn_igst_amount,
           txn_cess_amount, txn_ref_number_char, txn_status, txn_reverse_charge, txn_place_of_supply,
           txn_round_off_amount, txn_payment_type_id, txn_additional_charges_json, txn_notes, txn_terms,
           converted_from_txn_id, txn_description
         ) VALUES (
-          ?, 1, ?, ?, ?, ?,
+          ?, 1, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
@@ -145,6 +145,7 @@ export class SalesRepository {
       const res = insertTxnStmt.run(
         input.txn_name_id || null,
         headerStoreId,
+        input.salesman_id || null,
         calc.amountReceived,
         calc.balanceDue,
         calc.finalTotal,
@@ -454,7 +455,7 @@ export class SalesRepository {
       conn
         .prepare(`
           UPDATE kb_transactions SET
-            txn_name_id = ?, store_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
+            txn_name_id = ?, store_id = ?, salesman_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
             txn_date = ?, txn_due_date = ?, txn_discount_percent = ?, txn_discount_amount = ?,
             txn_tax_amount = ?, txn_cgst_amount = ?, txn_sgst_amount = ?, txn_igst_amount = ?,
             txn_cess_amount = ?, txn_ref_number_char = ?, txn_status = ?, txn_reverse_charge = ?,
@@ -466,6 +467,7 @@ export class SalesRepository {
         .run(
           input.txn_name_id || null,
           headerStoreId,
+          input.salesman_id || null,
           calc.amountReceived,
           calc.balanceDue,
           calc.finalTotal,

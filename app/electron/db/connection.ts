@@ -22,6 +22,7 @@ export class SQLiteConnection {
   private dbPath: string;
   private isDirty = false;
   private inTransaction = false;
+  private savepointSeq = 0;
 
   private constructor(SQL: any, db: any, dbPath: string) {
     this.SQL = SQL;
@@ -126,6 +127,23 @@ export class SQLiteConnection {
   }
 
   public transaction<T>(fn: () => T): T {
+    if (this.inTransaction) {
+      const spName = `sp_${++this.savepointSeq}`;
+      this.db.exec(`SAVEPOINT ${spName};`);
+      try {
+        const result = fn();
+        this.db.exec(`RELEASE SAVEPOINT ${spName};`);
+        this.isDirty = true;
+        return result;
+      } catch (err) {
+        try {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
+          this.db.exec(`RELEASE SAVEPOINT ${spName};`);
+        } catch {}
+        throw err;
+      }
+    }
+
     this.inTransaction = true;
     this.db.exec('BEGIN TRANSACTION;');
     try {

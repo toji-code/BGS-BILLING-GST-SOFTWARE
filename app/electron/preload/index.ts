@@ -241,7 +241,26 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('utilities:purge', entityType, id),
   verifyData: () => ipcRenderer.invoke('utilities:verifyData'),
   autoFixDataIssues: () => ipcRenderer.invoke('utilities:autoFix'),
-  closeFinancialYear: (closingDate: string) => ipcRenderer.invoke('utilities:closeYear', closingDate),
+  closeFinancialYear: (closingDate: string, options?: { resetVoucherSequences?: boolean }) =>
+    ipcRenderer.invoke('utilities:closeYear', closingDate, options),
+  getYearEndPreview: (closingDate: string) =>
+    ipcRenderer.invoke('utilities:getYearEndPreview', closingDate),
+  importItemsBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') =>
+    ipcRenderer.invoke('utilities:importItemsBatch', rows, duplicateMode),
+  importPartiesBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') =>
+    ipcRenderer.invoke('utilities:importPartiesBatch', rows, duplicateMode),
+  previewVypItems: (vypFilePath: string) =>
+    ipcRenderer.invoke('utilities:previewVypItems', vypFilePath),
+  saveBulkItemSpreadsheet: (updates: any[]) =>
+    ipcRenderer.invoke('utilities:saveBulkSpreadsheet', updates),
+  listSalesmen: () => ipcRenderer.invoke('utilities:listSalesmen'),
+  upsertSalesman: (input: any) => ipcRenderer.invoke('utilities:upsertSalesman', input),
+  deleteSalesman: (salesmanId: number) => ipcRenderer.invoke('utilities:deleteSalesman', salesmanId),
+  getSalesmanPerformance: (filter?: { startDate?: string; endDate?: string }) =>
+    ipcRenderer.invoke('utilities:getSalesmanPerformance', filter),
+  getBusinessSetupStatus: () => ipcRenderer.invoke('utilities:getBusinessSetupStatus'),
+  exportFullBusinessJson: () => ipcRenderer.invoke('utilities:exportFullJson'),
+  generateCaAuditPackage: () => ipcRenderer.invoke('utilities:generateCaAuditPackage'),
 
   // User & RBAC APIs
   listUsers: () => ipcRenderer.invoke('user:list'),

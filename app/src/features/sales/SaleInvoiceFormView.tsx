@@ -79,6 +79,7 @@ interface DraftSaleInvoice {
   customerGstin: string;
   placeOfSupply: string;
   storeId: number;
+  salesmanId: number | null;
   voucherNumber: string;
   txnDate: string;
   dueDate: string;
@@ -162,6 +163,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
 
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [salesmen, setSalesmen] = useState<Array<{ salesman_id: number; name: string }>>([]);
 
   // Multi-tab draft state
   const [drafts, setDrafts] = useState<DraftSaleInvoice[]>([
@@ -175,6 +177,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
       customerGstin: '',
       placeOfSupply: activeCompany?.state || '29-Karnataka',
       storeId: 1,
+      salesmanId: null,
       voucherNumber: '',
       txnDate: new Date().toISOString().split('T')[0],
       dueDate: new Date().toISOString().split('T')[0],
@@ -236,6 +239,9 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
     loadTaxCodes();
     loadPaymentTypes();
     loadStores();
+    window.api.listSalesmen?.().then((list) => {
+      if (Array.isArray(list)) setSalesmen(list);
+    });
 
     if (!editingTxn) {
       window.api.getNextVoucherNumber(docType).then((res) => {
@@ -294,6 +300,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
       customerGstin: editingTxn.customer_gstin || '',
       placeOfSupply: editingTxn.txn_place_of_supply || activeCompany?.state || '29-Karnataka',
       storeId: editingTxn.store_id || 1,
+      salesmanId: editingTxn.salesman_id ?? null,
       voucherNumber: editingTxn.txn_ref_number_char || '',
       txnDate: editingTxn.txn_date || new Date().toISOString().split('T')[0],
       dueDate: editingTxn.txn_due_date || editingTxn.txn_date || new Date().toISOString().split('T')[0],
@@ -362,6 +369,7 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
         customerGstin: '',
         placeOfSupply: activeCompany?.state || '29-Karnataka',
         storeId: stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1,
+        salesmanId: null,
         voucherNumber: res.refNumber,
         txnDate: new Date().toISOString().split('T')[0],
         dueDate: new Date().toISOString().split('T')[0],
@@ -915,6 +923,7 @@ Thank you for your business!`;
       txn_notes: activeDraft.notes,
       txn_terms: activeDraft.terms,
       store_id: activeDraft.storeId || 1,
+      salesman_id: activeDraft.salesmanId || null,
       line_items: validLines,
     };
 
@@ -1365,6 +1374,29 @@ Thank you for your business!`;
                   )}
                 </select>
               </div>
+
+              {salesmen.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 text-xs font-semibold shrink-0">Salesman / Billed By</span>
+                  <select
+                    value={activeDraft.salesmanId || ''}
+                    onChange={(e) =>
+                      updateActiveDraft((prev) => ({
+                        ...prev,
+                        salesmanId: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                    className="w-40 h-9 border-b border-slate-300 dark:border-slate-700 bg-transparent px-2 text-sm text-slate-800 dark:text-white text-right outline-none focus:border-blue-600"
+                  >
+                    <option value="">None / Direct</option>
+                    {salesmen.map((sm) => (
+                      <option key={sm.salesman_id} value={sm.salesman_id}>
+                        {sm.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </div>
         </div>

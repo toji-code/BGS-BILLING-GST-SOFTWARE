@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { z } from 'zod';
 import { getDatabaseConnection } from '../db/connection';
+import { applyWarehouseStockDelta, getPrimaryStoreId } from '../db/repositories/stock-sync';
 import {
   ExcelPreviewResult,
   ExcelRowValidation,
@@ -355,18 +356,18 @@ export class ExcelImportService {
     try {
       conn.transaction(() => {
         if (entityType === 'items') {
+          const primaryStoreId = getPrimaryStoreId(conn);
           const insertStmt = conn.prepare(`
             INSERT INTO kb_items (
               item_name, item_code, item_hsn_sac_code, item_sale_unit_price,
               item_purchase_unit_price, item_stock_quantity, item_min_stock_quantity,
               item_stock_value, base_unit_id, item_tax_id, item_mrp, item_is_active, opening_stock_quantity
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 1, ?)
           `);
 
           for (const r of validRows) {
             if (!r.isValid) continue;
             const d = r.data;
-            const stockVal = (d.openingStock || 0) * (d.purchasePrice || d.salePrice || 0);
 
             // Lookup unit or fallback to 1 (PCS)
             let unitId = 1;
@@ -382,20 +383,31 @@ export class ExcelImportService {
               if (t) taxId = t.tax_code_id;
             }
 
-            insertStmt.run(
+            const insRes = insertStmt.run(
               d.name,
               d.code || null,
               d.hsn || null,
               d.salePrice || 0,
               d.purchasePrice || 0,
-              d.openingStock || 0,
               d.minStock || 0,
-              stockVal,
               unitId,
               taxId,
               d.mrp || 0,
               d.openingStock || 0
             );
+            const newItemId = Number(insRes.lastInsertRowid);
+            const openQty = Number(d.openingStock || 0);
+            if (newItemId > 0) {
+              applyWarehouseStockDelta(conn, {
+                itemId: newItemId,
+                storeId: primaryStoreId,
+                quantityDelta: openQty,
+                movementType: 'OPENING_STOCK',
+                referenceNumber: 'EXCEL-IMPORT',
+                notes: `Imported via Excel (${d.name})`,
+                overridePurchaseUnitPrice: Number(d.purchasePrice || d.salePrice || 0),
+              });
+            }
             committedCount++;
           }
         } else {

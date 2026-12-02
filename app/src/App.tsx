@@ -114,6 +114,20 @@ export const App: React.FC = () => {
       case 'sync-backup':
         return <SyncBackupView />;
       case 'utilities':
+      case 'utilities-import-items':
+      case 'utilities-setup-business':
+      case 'utilities-ca-access':
+      case 'utilities-barcode':
+      case 'utilities-bulk-items':
+      case 'utilities-import-tally':
+      case 'utilities-import-parties':
+      case 'utilities-salesmen':
+      case 'utilities-export-tally':
+      case 'utilities-export-masters':
+      case 'utilities-export-data':
+      case 'utilities-verify-data':
+      case 'utilities-recycle-bin':
+      case 'utilities-close-fy':
         return <UtilitiesView />;
       case 'marketing':
         return <MarketingView />;

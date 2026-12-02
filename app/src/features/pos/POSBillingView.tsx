@@ -21,6 +21,7 @@ import {
   Sparkles,
   Trash2,
   User,
+  UserCheck,
   UserPlus,
   Warehouse,
   X,
@@ -73,6 +74,8 @@ export const POSBillingView: React.FC = () => {
     clearCart,
     setCustomer,
     setStoreId,
+    salesmanId,
+    setSalesmanId,
     setPaymentMode,
     setTenderedCash,
     setBillDiscount,
@@ -122,12 +125,16 @@ export const POSBillingView: React.FC = () => {
   const [lastSavedToast, setLastSavedToast] = useState<string | null>(null);
   const [awaitingNewParty, setAwaitingNewParty] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [salesmen, setSalesmen] = useState<Array<{ salesman_id: number; name: string }>>([]);
 
   useEffect(() => {
     loadItems();
     loadCategories();
     loadParties();
     loadStores();
+    window.api.listSalesmen?.().then((list) => {
+      if (Array.isArray(list)) setSalesmen(list);
+    });
     const t = setTimeout(() => barcodeInputRef.current?.focus(), 60);
     return () => clearTimeout(t);
   }, [loadItems, loadCategories, loadParties, loadStores]);
@@ -598,6 +605,24 @@ export const POSBillingView: React.FC = () => {
               )}
             </select>
           </div>
+          {salesmen.length > 0 && (
+            <div className="hidden lg:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-secondary/40 text-xs">
+              <UserCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <select
+                value={salesmanId || ''}
+                onChange={(e) => setSalesmanId(e.target.value ? Number(e.target.value) : null)}
+                className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[130px]"
+                title="Salesman / Staff Credited"
+              >
+                <option value="">Direct Sale</option>
+                {salesmen.map((sm) => (
+                  <option key={sm.salesman_id} value={sm.salesman_id}>
+                    {sm.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setShowQuickCatalog((v) => !v)}

@@ -334,8 +334,20 @@ export interface ElectronAPI {
   restoreFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) => Promise<{ success: boolean; error?: string }>;
   purgeFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) => Promise<{ success: boolean; error?: string }>;
   verifyData: () => Promise<{ success: boolean; report?: any; error?: string }>;
-  autoFixDataIssues: () => Promise<{ success: boolean; fixed_negative_stock?: number; fixed_hsn?: number; error?: string }>;
-  closeFinancialYear: (closingDate: string) => Promise<{ success: boolean; status?: string; net_profit?: number; closing_entry_id?: number; error?: string }>;
+  autoFixDataIssues: () => Promise<{ success: boolean; fixed_negative_stock?: number; reconciled_warehouse_items?: number; removed_orphan_lines?: number; reconciled_party_balances?: number; fixed_hsn?: number; error?: string }>;
+  closeFinancialYear: (closingDate: string, options?: { resetVoucherSequences?: boolean }) => Promise<{ success: boolean; status?: string; net_profit?: number; closing_entry_id?: number; error?: string }>;
+  getYearEndPreview: (closingDate: string) => Promise<{ success: boolean; preview?: any; error?: string }>;
+  importItemsBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') => Promise<{ success: boolean; insertedCount: number; updatedCount: number; skippedCount: number; errors: string[] }>;
+  importPartiesBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') => Promise<{ success: boolean; insertedCount: number; updatedCount: number; skippedCount: number; errors: string[] }>;
+  previewVypItems: (vypFilePath: string) => Promise<{ success: boolean; companyName: string; items: any[]; error?: string }>;
+  saveBulkItemSpreadsheet: (updates: any[]) => Promise<{ success: boolean; updatedCount: number; error?: string }>;
+  listSalesmen: () => Promise<any[]>;
+  upsertSalesman: (input: any) => Promise<{ success: boolean; salesman?: any; error?: string }>;
+  deleteSalesman: (salesmanId: number) => Promise<{ success: boolean; error?: string }>;
+  getSalesmanPerformance: (filter?: { startDate?: string; endDate?: string }) => Promise<any[]>;
+  getBusinessSetupStatus: () => Promise<{ success: boolean; checklist?: any; error?: string }>;
+  exportFullBusinessJson: () => Promise<{ success: boolean; data?: any; error?: string }>;
+  generateCaAuditPackage: () => Promise<{ success: boolean; packageDir?: string; filesCreated?: string[]; canceled?: boolean; error?: string }>;
 
   // User & RBAC APIs
   listUsers: () => Promise<{ success: boolean; users?: User[]; error?: string }>;

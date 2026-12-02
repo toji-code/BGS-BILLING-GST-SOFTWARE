@@ -101,6 +101,7 @@ export const CreateSalesTransactionSchema = z.object({
   txn_notes: z.string().optional().default(''),
   txn_terms: z.string().optional().default(''),
   store_id: z.number().optional().default(1),
+  salesman_id: z.number().nullable().optional(),
   converted_from_txn_id: z.number().nullable().optional(),
   line_items: z.array(LineItemSchema).min(1, 'At least one line item is required'),
 });
@@ -157,6 +158,7 @@ export interface SalesTransaction {
   txn_terms?: string;
   store_id?: number;
   store_name?: string;
+  salesman_id?: number | null;
   converted_from_txn_id?: number | null;
   converted_from_ref_number?: string;
   additional_charges: AdditionalChargeResult[];

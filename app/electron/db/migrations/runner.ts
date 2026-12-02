@@ -234,6 +234,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 014_marketing_whatsapp is already applied.');
     }
+
+    // 15. Check if 015_utilities_salesmen is applied
+    const applied015 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('015_utilities_salesmen');
+
+    if (!applied015) {
+      console.log('[Migration] Applying 015_utilities_salesmen.sql...');
+      this.applyPhase23UtilitiesSalesmen();
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('015_utilities_salesmen');
+      console.log('[Migration] 015_utilities_salesmen applied successfully.');
+    } else {
+      console.log('[Migration] 015_utilities_salesmen is already applied.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {
@@ -675,6 +691,31 @@ export class MigrationRunner {
     }
 
     this.db.transaction(() => {
+      this.db.exec(sqlContent);
+    });
+  }
+
+  private applyPhase23UtilitiesSalesmen(): void {
+    const possiblePaths = [
+      path.join(__dirname, '015_utilities_salesmen.sql'),
+      path.resolve(__dirname, '../../electron/db/migrations/015_utilities_salesmen.sql'),
+      path.resolve(process.cwd(), 'electron/db/migrations/015_utilities_salesmen.sql'),
+      path.resolve(process.cwd(), 'app/electron/db/migrations/015_utilities_salesmen.sql'),
+      path.resolve(__dirname, '../../../electron/db/migrations/015_utilities_salesmen.sql'),
+    ];
+    let sqlContent = '';
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf-8');
+        break;
+      }
+    }
+    if (!sqlContent) {
+      throw new Error(`Cannot locate 015_utilities_salesmen.sql in any of: ${possiblePaths.join(', ')}`);
+    }
+
+    this.db.transaction(() => {
+      this.ensureColumn('kb_transactions', 'salesman_id', 'INTEGER DEFAULT NULL');
       this.db.exec(sqlContent);
     });
   }

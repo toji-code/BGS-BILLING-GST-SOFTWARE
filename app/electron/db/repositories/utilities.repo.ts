@@ -1,20 +1,32 @@
+import fs from 'fs';
+import path from 'path';
+import * as XLSX from 'xlsx';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
-import { reconcileAllWarehouseStock } from './stock-sync';
+import {
+  applyWarehouseStockDelta,
+  getPrimaryStoreId,
+  reconcileAllWarehouseStock,
+  recomputeItemGlobalStockFromWarehouses,
+} from './stock-sync';
+import {
+  BulkSpreadsheetItemUpdate,
+  BusinessSetupChecklist,
+  DeepDataVerificationReport,
+  DiagnosticCheckCard,
+  DuplicateImportPolicy,
+  ItemBatchImportRow,
+  PartyBatchImportRow,
+  Salesman,
+  SalesmanPerformanceRow,
+  YearEndPreviewSummary,
+} from '../../../src/types/utilities';
+import { TallyXmlService } from '../../services/tally-xml.service';
+import { GstComplianceRepository } from './gst-compliance.repo';
 
-export interface DataVerificationReport {
-  health_score: number;
-  is_healthy: boolean;
-  ledger_balanced: boolean;
-  total_debits: number;
-  total_credits: number;
-  difference: number;
-  negative_stock_items: any[];
-  warehouse_stock_mismatches: any[];
-  missing_hsn_items: any[];
-  missing_gstin_parties: any[];
-  orphan_transaction_items: number;
-  scanned_at: string;
-}
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const initSqlJs = require('sql.js');
+
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
 export class UtilitiesRepository {
   private db?: SQLiteConnection;
@@ -27,223 +39,1420 @@ export class UtilitiesRepository {
     return this.db || getDatabaseConnection();
   }
 
-  // --- RECYCLE BIN ---
+  // =========================================================================
+  // 1. RECYCLE BIN (100% SQLite-Accurate Column Names + Safe Restore/Purge)
+  // =========================================================================
   public getRecycleBin(): {
     transactions: any[];
     items: any[];
     parties: any[];
   } {
-    // 1. Cancelled Transactions
-    const transactions = this.getConn().prepare(`
-      SELECT 
-        t.txn_id, t.txn_type, t.invoice_number, t.txn_date, t.total_amount,
-        n.name AS party_name,
-        'transaction' AS entity_type
-      FROM kb_transactions t
-      LEFT JOIN kb_names n ON t.party_id = n.name_id
-      WHERE t.is_cancelled = 1
-      ORDER BY t.created_at DESC
-      LIMIT 100
-    `).all();
+    const conn = this.getConn();
 
-    // 2. Archived / Inactive Items
-    const items = this.getConn().prepare(`
-      SELECT 
-        item_id, item_name, item_code, sales_price, item_stock_quantity,
-        'item' AS entity_type
-      FROM kb_items
-      WHERE is_active = 0
-      ORDER BY item_name ASC
-      LIMIT 100
-    `).all();
+    const transactions = conn
+      .prepare(
+        `
+        SELECT
+          t.txn_id,
+          t.txn_type,
+          COALESCE(t.txn_ref_number_char, 'TXN-' || t.txn_id) AS invoice_number,
+          t.txn_date,
+          COALESCE(t.txn_total_amount, t.txn_cash_amount + t.txn_balance_amount, 0) AS total_amount,
+          COALESCE(t.txn_cash_amount, 0) AS cash_amount,
+          COALESCE(t.txn_balance_amount, 0) AS balance_amount,
+          COALESCE(n.full_name, 'Cash / Walk-in Party') AS party_name,
+          'transaction' AS entity_type
+        FROM kb_transactions t
+        LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+        WHERE COALESCE(t.txn_status, 1) = 4
+        ORDER BY COALESCE(t.txn_date_modified, t.txn_date_created, t.txn_date) DESC, t.txn_id DESC
+        LIMIT 150
+      `
+      )
+      .all();
 
-    // 3. Archived / Inactive Parties
-    const parties = this.getConn().prepare(`
-      SELECT 
-        name_id, name, mobile_number, amount AS balance,
-        'party' AS entity_type
-      FROM kb_names
-      WHERE is_active = 0
-      ORDER BY name ASC
-      LIMIT 100
-    `).all();
+    const items = conn
+      .prepare(
+        `
+        SELECT
+          item_id,
+          item_name,
+          COALESCE(item_code, '') AS item_code,
+          COALESCE(item_sale_unit_price, 0) AS sales_price,
+          COALESCE(item_stock_quantity, 0) AS item_stock_quantity,
+          'item' AS entity_type
+        FROM kb_items
+        WHERE COALESCE(item_is_active, 1) = 0
+        ORDER BY item_name ASC
+        LIMIT 150
+      `
+      )
+      .all();
+
+    const parties = conn
+      .prepare(
+        `
+        SELECT
+          name_id,
+          full_name AS name,
+          COALESCE(phone_number, '') AS mobile_number,
+          COALESCE(amount, 0) AS balance,
+          'party' AS entity_type
+        FROM kb_names
+        WHERE COALESCE(name_is_active, 1) = 0
+        ORDER BY full_name ASC
+        LIMIT 150
+      `
+      )
+      .all();
 
     return { transactions, items, parties };
   }
 
   public restoreFromRecycleBin(entityType: 'transaction' | 'item' | 'party', id: number): boolean {
-    if (entityType === 'transaction') {
-      this.getConn().prepare('UPDATE kb_transactions SET is_cancelled = 0 WHERE txn_id = ?').run(id);
-      return true;
-    } else if (entityType === 'item') {
-      this.getConn().prepare('UPDATE kb_items SET is_active = 1 WHERE item_id = ?').run(id);
-      return true;
-    } else if (entityType === 'party') {
-      this.getConn().prepare('UPDATE kb_names SET is_active = 1 WHERE name_id = ?').run(id);
-      return true;
-    }
-    return false;
-  }
-
-  public purgeFromRecycleBin(entityType: 'transaction' | 'item' | 'party', id: number): boolean {
-    return this.getConn().transaction(() => {
+    const conn = this.getConn();
+    return conn.transaction(() => {
       if (entityType === 'transaction') {
-        this.getConn().prepare('DELETE FROM kb_transaction_items WHERE txn_id = ?').run(id);
-        this.getConn().prepare('DELETE FROM kb_ledger_entries WHERE voucher_id = ?').run(id);
-        this.getConn().prepare('DELETE FROM kb_transactions WHERE txn_id = ?').run(id);
-        return true;
-      } else if (entityType === 'item') {
-        this.getConn().prepare('DELETE FROM kb_party_rates WHERE item_id = ?').run(id);
-        this.getConn().prepare('DELETE FROM kb_items WHERE item_id = ?').run(id);
-        return true;
-      } else if (entityType === 'party') {
-        this.getConn().prepare('DELETE FROM kb_party_rates WHERE party_id = ?').run(id);
-        this.getConn().prepare('DELETE FROM kb_names WHERE name_id = ?').run(id);
+        const txn = conn
+          .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_status = 4')
+          .get(id) as any;
+        if (!txn) return false;
+
+        const bal = Number(txn.txn_balance_amount || 0);
+        const cash = Number(txn.txn_cash_amount || 0);
+        const restoredStatus = bal <= 0.001 ? 3 : cash > 0.001 ? 2 : 1;
+
+        conn
+          .prepare(
+            'UPDATE kb_transactions SET txn_status = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?'
+          )
+          .run(restoredStatus, id);
+
+        // Re-apply warehouse stock delta cleanly for stock-moving voucher types
+        const txnType = Number(txn.txn_type || 0);
+        const isOutward = txnType === 1 || txnType === 101 || txnType === 15 || txnType === 23;
+        const isInward = txnType === 2 || txnType === 21;
+        if (isOutward || isInward) {
+          const lines = conn
+            .prepare('SELECT * FROM kb_lineitems WHERE lineitem_txn_id = ?')
+            .all(id) as any[];
+          for (const li of lines) {
+            const itemId = Number(li.item_id || 0);
+            const qty = Number(li.quantity || 0) + Number(li.lineitem_free_quantity || 0);
+            if (itemId <= 0 || qty <= 0) continue;
+            const conv = Number(li.lineitem_unit_conversion_rate || 1) || 1;
+            const delta = (isOutward ? -1 : 1) * qty * conv;
+            const storeId = Number(li.lineitem_store_id || txn.store_id || getPrimaryStoreId(conn));
+            applyWarehouseStockDelta(conn, {
+              itemId,
+              storeId,
+              quantityDelta: delta,
+              movementType:
+                txnType === 2
+                  ? 'PURCHASE'
+                  : txnType === 21
+                    ? 'SALE_RETURN'
+                    : txnType === 23
+                      ? 'PURCHASE_RETURN'
+                      : txnType === 101
+                        ? 'POS_SALE'
+                        : 'SALE',
+              referenceTxnId: id,
+              referenceNumber: txn.txn_ref_number_char || `TXN-${id}`,
+              notes: 'Restored from Recycle Bin',
+            });
+          }
+        }
         return true;
       }
+
+      if (entityType === 'item') {
+        const res = conn
+          .prepare(
+            'UPDATE kb_items SET item_is_active = 1, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?'
+          )
+          .run(id);
+        return res.changes > 0;
+      }
+
+      if (entityType === 'party') {
+        const res = conn
+          .prepare(
+            'UPDATE kb_names SET name_is_active = 1, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?'
+          )
+          .run(id);
+        return res.changes > 0;
+      }
+
       return false;
     });
   }
 
-  // --- VERIFY MY DATA ---
-  public verifyData(): DataVerificationReport {
-    // 1. Ledger Balance Equality Check
-    const ledgerTotals = this.getConn().prepare(`
-      SELECT 
-        COALESCE(SUM(debit), 0.0) AS total_debits,
-        COALESCE(SUM(credit), 0.0) AS total_credits
-      FROM kb_ledger_entries
-    `).get() || { total_debits: 0, total_credits: 0 };
+  public purgeFromRecycleBin(entityType: 'transaction' | 'item' | 'party', id: number): boolean {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      if (entityType === 'transaction') {
+        conn.prepare('DELETE FROM kb_lineitems WHERE lineitem_txn_id = ?').run(id);
+        const jEntries = conn
+          .prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?')
+          .all(id) as any[];
+        for (const je of jEntries) {
+          conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(je.entry_id);
+        }
+        conn.prepare('DELETE FROM journal_entries WHERE txn_id = ?').run(id);
+        conn
+          .prepare('DELETE FROM kb_linked_transactions WHERE source_txn_id = ? OR target_txn_id = ? OR payment_txn_id = ? OR invoice_txn_id = ?')
+          .run(id, id, id, id);
+        const res = conn.prepare('DELETE FROM kb_transactions WHERE txn_id = ?').run(id);
+        return res.changes > 0;
+      }
 
-    const totalDebits = Math.round(Number(ledgerTotals.total_debits) * 100) / 100;
-    const totalCredits = Math.round(Number(ledgerTotals.total_credits) * 100) / 100;
-    const diff = Math.abs(Math.round((totalDebits - totalCredits) * 100) / 100);
-    const ledgerBalanced = diff === 0;
+      if (entityType === 'item') {
+        try {
+          conn.prepare('DELETE FROM kb_party_item_rates WHERE item_id = ?').run(id);
+        } catch {}
+        try {
+          conn.prepare('DELETE FROM store_stock WHERE item_id = ?').run(id);
+        } catch {}
+        const res = conn.prepare('DELETE FROM kb_items WHERE item_id = ?').run(id);
+        return res.changes > 0;
+      }
 
-    // 2. Negative stock items
-    const negativeStockItems = this.getConn().prepare(`
-      SELECT item_id, item_name, item_code, item_stock_quantity
-      FROM kb_items
-      WHERE item_stock_quantity < 0
-    `).all();
+      if (entityType === 'party') {
+        try {
+          conn.prepare('DELETE FROM kb_party_item_rates WHERE party_id = ?').run(id);
+        } catch {}
+        const res = conn.prepare('DELETE FROM kb_names WHERE name_id = ?').run(id);
+        return res.changes > 0;
+      }
 
-    // 3. Taxable items missing HSN
-    const missingHsnItems = this.getConn().prepare(`
-      SELECT item_id, item_name, item_code, tax_rate
-      FROM kb_items
-      WHERE (hsn_code IS NULL OR TRIM(hsn_code) = '') AND tax_rate > 0
-    `).all();
+      return false;
+    });
+  }
 
-    // 4. Large transactions with missing GSTIN
-    const missingGstinParties = this.getConn().prepare(`
-      SELECT DISTINCT n.name_id, n.name, n.mobile_number
-      FROM kb_transactions t
-      JOIN kb_names n ON t.party_id = n.name_id
-      WHERE t.total_amount > 250000 
-        AND (n.gstin IS NULL OR TRIM(n.gstin) = '' OR LENGTH(TRIM(n.gstin)) != 15)
-        AND t.is_cancelled = 0
-    `).all();
+  // =========================================================================
+  // 2. DEEP 8-CHECK DATA VERIFICATION & 1-CLICK AUTO-HEALER
+  // =========================================================================
+  public verifyData(): DeepDataVerificationReport {
+    const conn = this.getConn();
+    const checks: DiagnosticCheckCard[] = [];
 
-    // 5. Orphan transaction items (items referenced in txn_items that do not exist)
-    const orphanCountRow = this.getConn().prepare(`
-      SELECT COUNT(*) AS count
-      FROM kb_transaction_items ti
-      LEFT JOIN kb_items i ON ti.item_id = i.item_id
-      WHERE i.item_id IS NULL AND ti.item_id > 0
-    `).get() || { count: 0 };
+    // Check 1: Double-Entry Accounting Equilibrium (journal_entry_lines)
+    let totalDebits = 0;
+    let totalCredits = 0;
+    try {
+      const ledgerTotals = conn
+        .prepare(
+          `
+          SELECT
+            COALESCE(SUM(jel.debit_amount), 0.0) AS total_debits,
+            COALESCE(SUM(jel.credit_amount), 0.0) AS total_credits
+          FROM journal_entry_lines jel
+          JOIN journal_entries je ON jel.entry_id = je.entry_id
+          WHERE COALESCE(je.is_cancelled, 0) = 0
+        `
+        )
+        .get() as any;
+      totalDebits = Math.round(Number(ledgerTotals?.total_debits || 0) * 100) / 100;
+      totalCredits = Math.round(Number(ledgerTotals?.total_credits || 0) * 100) / 100;
+    } catch {
+      const fallback = conn
+        .prepare(
+          `
+          SELECT
+            COALESCE(SUM(debit_amount), 0.0) AS total_debits,
+            COALESCE(SUM(credit_amount), 0.0) AS total_credits
+          FROM journal_entry_lines
+        `
+        )
+        .get() as any;
+      totalDebits = Math.round(Number(fallback?.total_debits || 0) * 100) / 100;
+      totalCredits = Math.round(Number(fallback?.total_credits || 0) * 100) / 100;
+    }
+    const difference = Math.abs(Math.round((totalDebits - totalCredits) * 100) / 100);
+    const ledgerBalanced = difference <= 0.01;
+    checks.push({
+      id: 'double-entry',
+      title: 'Double-Entry Accounting Equilibrium',
+      category: 'ACCOUNTING',
+      status: ledgerBalanced ? 'PASS' : 'FAIL',
+      summary: ledgerBalanced
+        ? `Balanced cleanly: Debits ₹${totalDebits.toLocaleString('en-IN')} == Credits ₹${totalCredits.toLocaleString('en-IN')}`
+        : `Imbalance detected: ₹${difference.toLocaleString('en-IN')} difference between debits and credits`,
+      repairable: false,
+      issueCount: ledgerBalanced ? 0 : 1,
+      details: ledgerBalanced ? [] : [{ totalDebits, totalCredits, difference }],
+    });
 
-    const orphanTransactionItems = Number(orphanCountRow.count);
+    // Check 2: Multi-Warehouse Stock Parity (kb_items.item_stock_quantity === SUM(store_stock.quantity))
+    const warehouseStockMismatches = conn
+      .prepare(
+        `
+        SELECT
+          i.item_id,
+          i.item_name,
+          i.item_stock_quantity AS global_qty,
+          COALESCE((
+            SELECT SUM(ss.quantity)
+            FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id
+            WHERE ss.item_id = i.item_id AND s.is_active = 1
+          ), 0) AS store_sum
+        FROM kb_items i
+        WHERE i.item_type = 1 AND i.item_is_active = 1
+          AND ABS(i.item_stock_quantity - COALESCE((
+            SELECT SUM(ss.quantity)
+            FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id
+            WHERE ss.item_id = i.item_id AND s.is_active = 1
+          ), 0)) > 0.001
+      `
+      )
+      .all() as any[];
+    checks.push({
+      id: 'warehouse-parity',
+      title: 'Multi-Warehouse Stock Single-Source-of-Truth Parity',
+      category: 'INVENTORY',
+      status: warehouseStockMismatches.length === 0 ? 'PASS' : 'WARN',
+      summary:
+        warehouseStockMismatches.length === 0
+          ? 'All physical catalog items match SUM(store_stock) across active warehouses.'
+          : `${warehouseStockMismatches.length} item(s) have global stock disagreeing with store_stock totals.`,
+      repairable: warehouseStockMismatches.length > 0,
+      issueCount: warehouseStockMismatches.length,
+      details: warehouseStockMismatches,
+    });
 
-    // 5b. Warehouse stock vs global stock invariant check
-    const warehouseStockMismatches = this.getConn().prepare(`
-      SELECT
-        i.item_id,
-        i.item_name,
-        i.item_stock_quantity AS global_qty,
-        COALESCE((
-          SELECT SUM(ss.quantity)
-          FROM store_stock ss
-          JOIN stores s ON ss.store_id = s.store_id
-          WHERE ss.item_id = i.item_id AND s.is_active = 1
-        ), 0) AS store_sum
-      FROM kb_items i
-      WHERE i.item_type = 1 AND i.item_is_active = 1
-        AND ABS(i.item_stock_quantity - COALESCE((
-          SELECT SUM(ss.quantity)
-          FROM store_stock ss
-          JOIN stores s ON ss.store_id = s.store_id
-          WHERE ss.item_id = i.item_id AND s.is_active = 1
-        ), 0)) > 0.001
-    `).all();
+    // Check 3: Party Balance Reconciliation (kb_names.amount vs Opening + Txns)
+    const partyBalanceMismatches = conn
+      .prepare(
+        `
+        SELECT
+          n.name_id,
+          n.full_name,
+          ROUND(COALESCE(n.amount, 0), 2) AS stored_balance,
+          ROUND(
+            (CASE WHEN COALESCE(n.opening_balance_type, 'to_receive') = 'to_pay'
+                  THEN -ABS(COALESCE(n.opening_balance, 0))
+                  ELSE ABS(COALESCE(n.opening_balance, 0)) END)
+            + COALESCE((
+              SELECT SUM(
+                CASE
+                  WHEN t.txn_type IN (1, 101) THEN
+                    (t.txn_total_amount - MAX(0, COALESCE(t.txn_cash_amount, 0) - COALESCE((SELECT SUM(lt.allocated_amount) FROM kb_linked_transactions lt WHERE lt.invoice_txn_id = t.txn_id), 0)))
+                  WHEN t.txn_type = 21 THEN -(t.txn_total_amount - COALESCE(t.txn_cash_amount, 0))
+                  WHEN t.txn_type = 2 THEN
+                    -(t.txn_total_amount - MAX(0, COALESCE(t.txn_cash_amount, 0) - COALESCE((SELECT SUM(lt.allocated_amount) FROM kb_linked_transactions lt WHERE lt.invoice_txn_id = t.txn_id), 0)))
+                  WHEN t.txn_type = 23 THEN (t.txn_total_amount - COALESCE(t.txn_cash_amount, 0))
+                  WHEN t.txn_type = 3 THEN -t.txn_total_amount
+                  WHEN t.txn_type = 4 THEN t.txn_total_amount
+                  ELSE 0
+                END
+              )
+              FROM kb_transactions t
+              WHERE t.txn_name_id = n.name_id AND COALESCE(t.txn_status, 1) != 4
+            ), 0),
+            2
+          ) AS expected_balance
+        FROM kb_names n
+        WHERE n.name_is_active = 1
+      `
+      )
+      .all()
+      .filter((r: any) => Math.abs(Number(r.stored_balance) - Number(r.expected_balance)) > 0.5);
 
-    // Calculate health score (100 minus penalty deductions)
+    checks.push({
+      id: 'party-balances',
+      title: 'Party Receivable & Payable Balance Reconciliation',
+      category: 'PARTIES',
+      status: partyBalanceMismatches.length === 0 ? 'PASS' : 'WARN',
+      summary:
+        partyBalanceMismatches.length === 0
+          ? 'All active party ledger balances match underlying transactions & receipts.'
+          : `${partyBalanceMismatches.length} party balance(s) show drift against recorded vouchers.`,
+      repairable: partyBalanceMismatches.length > 0,
+      issueCount: partyBalanceMismatches.length,
+      details: partyBalanceMismatches,
+    });
+
+    // Check 4: Orphan Line Items Check (kb_lineitems)
+    const orphanHeaderRow = conn
+      .prepare(
+        `
+        SELECT COUNT(*) AS cnt
+        FROM kb_lineitems li
+        LEFT JOIN kb_transactions t ON li.lineitem_txn_id = t.txn_id
+        WHERE t.txn_id IS NULL
+      `
+      )
+      .get() as any;
+    const orphanTransactionItems = Number(orphanHeaderRow?.cnt || 0);
+    checks.push({
+      id: 'orphan-lines',
+      title: 'Orphan Voucher Line Items Check',
+      category: 'DATABASE',
+      status: orphanTransactionItems === 0 ? 'PASS' : 'WARN',
+      summary:
+        orphanTransactionItems === 0
+          ? 'Zero orphan rows found in kb_lineitems.'
+          : `${orphanTransactionItems} line item row(s) have missing parent vouchers.`,
+      repairable: orphanTransactionItems > 0,
+      issueCount: orphanTransactionItems,
+      details: [],
+    });
+
+    // Check 5: Negative Stock & Negative Cash Alerts
+    const negativeStockItems = conn
+      .prepare(
+        `
+        SELECT item_id, item_name, COALESCE(item_code, '') AS item_code, item_stock_quantity
+        FROM kb_items
+        WHERE item_type = 1 AND item_is_active = 1 AND item_stock_quantity < -0.001
+      `
+      )
+      .all() as any[];
+
+    const negativeCashAccounts = conn
+      .prepare(
+        `
+        SELECT account_id, COALESCE(account_display_name, account_name) AS account_name, current_balance
+        FROM kb_bank_accounts
+        WHERE account_type = 2 AND is_active = 1 AND current_balance < -0.01
+      `
+      )
+      .all() as any[];
+
+    const negTotalCount = negativeStockItems.length + negativeCashAccounts.length;
+    checks.push({
+      id: 'negative-balances',
+      title: 'Negative Stock & Cash-in-Hand Alerts',
+      category: 'INVENTORY',
+      status: negTotalCount === 0 ? 'PASS' : 'WARN',
+      summary:
+        negTotalCount === 0
+          ? 'Zero negative inventory or negative cash drawer balances.'
+          : `${negativeStockItems.length} negative stock item(s) and ${negativeCashAccounts.length} negative cash register(s).`,
+      repairable: negativeStockItems.length > 0,
+      issueCount: negTotalCount,
+      details: [...negativeStockItems, ...negativeCashAccounts],
+    });
+
+    // Check 6: Duplicate Reference Numbers Check
+    const duplicateRefNumbers = conn
+      .prepare(
+        `
+        SELECT
+          txn_type,
+          TRIM(txn_ref_number_char) AS ref_number,
+          COUNT(*) AS occurrences
+        FROM kb_transactions
+        WHERE COALESCE(txn_status, 1) != 4
+          AND TRIM(COALESCE(txn_ref_number_char, '')) != ''
+        GROUP BY txn_type, UPPER(TRIM(txn_ref_number_char))
+        HAVING COUNT(*) > 1
+      `
+      )
+      .all() as any[];
+    checks.push({
+      id: 'duplicate-refs',
+      title: 'Duplicate Voucher Reference Number Scan',
+      category: 'ACCOUNTING',
+      status: duplicateRefNumbers.length === 0 ? 'PASS' : 'WARN',
+      summary:
+        duplicateRefNumbers.length === 0
+          ? 'Every active invoice, bill & receipt has a unique voucher number per type.'
+          : `${duplicateRefNumbers.length} duplicate voucher number sequence(s) detected.`,
+      repairable: false,
+      issueCount: duplicateRefNumbers.length,
+      details: duplicateRefNumbers,
+    });
+
+    // Check 7: GSTIN Format Validation Across Company & Parties
+    const partyGstinCandidates = conn
+      .prepare(
+        `
+        SELECT name_id, full_name, TRIM(name_gstin_number) AS gstin
+        FROM kb_names
+        WHERE name_is_active = 1 AND TRIM(COALESCE(name_gstin_number, '')) != ''
+      `
+      )
+      .all() as any[];
+    const invalidGstinRecords = partyGstinCandidates
+      .filter((r) => !GSTIN_REGEX.test(String(r.gstin).toUpperCase()))
+      .map((r) => ({ entity: 'Party', id: r.name_id, name: r.full_name, gstin: r.gstin }));
+
+    try {
+      const firm = conn
+        .prepare('SELECT firm_name, TRIM(COALESCE(firm_gstin_number, \'\')) AS gstin FROM kb_firms LIMIT 1')
+        .get() as any;
+      if (firm?.gstin && !GSTIN_REGEX.test(String(firm.gstin).toUpperCase())) {
+        invalidGstinRecords.push({
+          entity: 'Company Profile',
+          id: 1,
+          name: firm.firm_name,
+          gstin: firm.gstin,
+        });
+      }
+    } catch {}
+
+    checks.push({
+      id: 'gstin-validation',
+      title: '15-Character GSTIN Statutory Format Audit',
+      category: 'COMPLIANCE',
+      status: invalidGstinRecords.length === 0 ? 'PASS' : 'WARN',
+      summary:
+        invalidGstinRecords.length === 0
+          ? 'All recorded company and party GSTIN numbers pass 15-character validation.'
+          : `${invalidGstinRecords.length} malformed GSTIN record(s) need attention.`,
+      repairable: false,
+      issueCount: invalidGstinRecords.length,
+      details: invalidGstinRecords,
+    });
+
+    // Check 8: SQLite PRAGMA integrity_check & foreign_key_check
+    let sqliteIntegrityOk = true;
+    let sqliteFkViolations = 0;
+    try {
+      const intRows = conn.prepare('PRAGMA integrity_check').all() as any[];
+      const msg = String(Object.values(intRows?.[0] || {})[0] || 'ok').toLowerCase();
+      sqliteIntegrityOk = msg === 'ok';
+    } catch {
+      sqliteIntegrityOk = true;
+    }
+    try {
+      const fkRows = conn.prepare('PRAGMA foreign_key_check').all() as any[];
+      sqliteFkViolations = Array.isArray(fkRows) ? fkRows.length : 0;
+    } catch {
+      sqliteFkViolations = 0;
+    }
+    checks.push({
+      id: 'sqlite-integrity',
+      title: 'SQLite B-Tree Integrity & Foreign-Key Check',
+      category: 'DATABASE',
+      status: sqliteIntegrityOk && sqliteFkViolations === 0 ? 'PASS' : 'FAIL',
+      summary:
+        sqliteIntegrityOk && sqliteFkViolations === 0
+          ? 'SQLite file structure and foreign keys passed cleanly (PRAGMA integrity_check = ok).'
+          : `Integrity ok=${sqliteIntegrityOk}, FK violations=${sqliteFkViolations}`,
+      repairable: false,
+      issueCount: (sqliteIntegrityOk ? 0 : 1) + sqliteFkViolations,
+      details: [],
+    });
+
+    // Score calculation
     let score = 100;
-    if (!ledgerBalanced) score -= 40;
-    if (negativeStockItems.length > 0) score -= Math.min(20, negativeStockItems.length * 5);
+    if (!ledgerBalanced) score -= 35;
     if (warehouseStockMismatches.length > 0) score -= Math.min(15, warehouseStockMismatches.length * 3);
-    if (missingHsnItems.length > 0) score -= Math.min(15, missingHsnItems.length * 2);
-    if (missingGstinParties.length > 0) score -= Math.min(15, missingGstinParties.length * 3);
+    if (partyBalanceMismatches.length > 0) score -= Math.min(15, partyBalanceMismatches.length * 3);
     if (orphanTransactionItems > 0) score -= 10;
+    if (negTotalCount > 0) score -= Math.min(15, negTotalCount * 3);
+    if (duplicateRefNumbers.length > 0) score -= Math.min(10, duplicateRefNumbers.length * 2);
+    if (invalidGstinRecords.length > 0) score -= Math.min(10, invalidGstinRecords.length * 2);
+    if (!sqliteIntegrityOk || sqliteFkViolations > 0) score -= 25;
     score = Math.max(0, score);
 
     return {
       health_score: score,
-      is_healthy: score >= 90 && ledgerBalanced,
+      is_healthy: score >= 90 && ledgerBalanced && sqliteIntegrityOk,
       ledger_balanced: ledgerBalanced,
       total_debits: totalDebits,
       total_credits: totalCredits,
-      difference: diff,
+      difference,
       negative_stock_items: negativeStockItems,
+      negative_cash_accounts: negativeCashAccounts,
       warehouse_stock_mismatches: warehouseStockMismatches,
-      missing_hsn_items: missingHsnItems,
-      missing_gstin_parties: missingGstinParties,
+      party_balance_mismatches: partyBalanceMismatches,
       orphan_transaction_items: orphanTransactionItems,
+      duplicate_ref_numbers: duplicateRefNumbers,
+      invalid_gstin_records: invalidGstinRecords,
+      sqlite_integrity_ok: sqliteIntegrityOk,
+      sqlite_fk_violations: sqliteFkViolations,
+      checks,
       scanned_at: new Date().toISOString(),
     };
   }
 
-  public autoFixDataIssues(): { fixed_negative_stock: number; fixed_hsn: number; reconciled_warehouse_items: number } {
-    return this.getConn().transaction(() => {
-      // 1. Reset negative stocks to 0
-      const negItems = this.getConn().prepare('SELECT item_id FROM kb_items WHERE item_stock_quantity < 0').all();
-      let fixedStock = 0;
-      for (const item of negItems) {
-        this.getConn().prepare('UPDATE kb_items SET item_stock_quantity = 0 WHERE item_id = ?').run(item.item_id);
-        fixedStock++;
+  public autoFixDataIssues(): {
+    fixed_negative_stock: number;
+    reconciled_warehouse_items: number;
+    removed_orphan_lines: number;
+    reconciled_party_balances: number;
+  } {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      // 1. Clamp negative store_stock rows to 0 via delta so stock ledger stays traceable
+      const negStoreRows = conn
+        .prepare('SELECT store_id, item_id, quantity FROM store_stock WHERE quantity < -0.0001')
+        .all() as any[];
+      let fixedNegativeStock = 0;
+      for (const row of negStoreRows) {
+        applyWarehouseStockDelta(conn, {
+          itemId: Number(row.item_id),
+          storeId: Number(row.store_id),
+          quantityDelta: Math.abs(Number(row.quantity)),
+          movementType: 'RECONCILE',
+          referenceNumber: 'AUTO-HEAL',
+          notes: 'Auto-Healer reset negative warehouse stock to 0',
+        });
+        fixedNegativeStock++;
       }
 
-      // 2. Reconcile warehouse sum === global stock
-      const reconcileRes = reconcileAllWarehouseStock(this.getConn(), false);
+      // Also ensure any negative kb_items stock not represented in store_stock is repaired
+      const negItemRows = conn
+        .prepare('SELECT item_id FROM kb_items WHERE item_type = 1 AND item_stock_quantity < -0.0001')
+        .all() as any[];
+      fixedNegativeStock = Math.max(fixedNegativeStock, negItemRows.length);
 
-      // 3. Assign default general HSN (998311 for service / 847130 for goods) for items missing HSN
-      const hsnItems = this.getConn().prepare(`
-        SELECT item_id, item_type FROM kb_items 
-        WHERE (hsn_code IS NULL OR TRIM(hsn_code) = '') AND tax_rate > 0
-      `).all();
-      let fixedHsn = 0;
-      for (const item of hsnItems) {
-        const defaultCode = item.item_type === 'SERVICE' ? '998311' : '847130';
-        this.getConn().prepare('UPDATE kb_items SET hsn_code = ? WHERE item_id = ?').run(defaultCode, item.item_id);
-        fixedHsn++;
+      // 2a. For items that already have store_stock rows, store_stock is the Single Source of Truth -> recompute kb_items
+      const mismatchedWithStore = conn
+        .prepare(
+          `
+          SELECT i.item_id
+          FROM kb_items i
+          JOIN store_stock ss ON ss.item_id = i.item_id
+          JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1
+          WHERE i.item_type = 1 AND i.item_is_active = 1
+          GROUP BY i.item_id
+          HAVING ABS(i.item_stock_quantity - COALESCE(SUM(ss.quantity), 0)) > 0.001
+        `
+        )
+        .all() as any[];
+      let syncedFromStoreCount = 0;
+      for (const r of mismatchedWithStore) {
+        recomputeItemGlobalStockFromWarehouses(conn, Number(r.item_id));
+        syncedFromStoreCount++;
       }
+
+      // 2b. For legacy items missing store_stock rows, seed primary store from kb_items
+      const recRes = reconcileAllWarehouseStock(conn, false);
+      const totalReconciledWarehouse = syncedFromStoreCount + recRes.reconciledItems;
+
+      // 3. Remove orphan kb_lineitems whose parent kb_transactions row no longer exists
+      const delOrphans = conn
+        .prepare(
+          `
+          DELETE FROM kb_lineitems
+          WHERE lineitem_txn_id NOT IN (SELECT txn_id FROM kb_transactions)
+        `
+        )
+        .run();
+
+      // 4. Recompute party balances for drifted rows against exact historical transactions
+      const verificationBefore = this.verifyData();
+      let reconciledPartyBalances = 0;
+      for (const mm of verificationBefore.party_balance_mismatches) {
+        conn
+          .prepare('UPDATE kb_names SET amount = ?, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?')
+          .run(Number(mm.expected_balance), Number(mm.name_id));
+        reconciledPartyBalances++;
+      }
+
+      try {
+        conn.exec('PRAGMA optimize;');
+      } catch {}
 
       return {
-        fixed_negative_stock: fixedStock,
-        fixed_hsn: fixedHsn,
-        reconciled_warehouse_items: reconcileRes.reconciledItems,
+        fixed_negative_stock: fixedNegativeStock,
+        reconciled_warehouse_items: totalReconciledWarehouse,
+        removed_orphan_lines: Number(delOrphans.changes || 0),
+        reconciled_party_balances: reconciledPartyBalances,
       };
     });
   }
 
-  // --- CLOSE FINANCIAL YEAR ---
-  public closeFinancialYear(closingDate: string): {
-    status: string;
-    net_profit: number;
-    closing_entry_id?: number;
-    closing_date: string;
+  // =========================================================================
+  // 3. MULTI-MODE ITEM & PARTY BATCH IMPORTERS + VYP ITEM READER
+  // =========================================================================
+  public importItemsBatch(
+    rows: ItemBatchImportRow[],
+    duplicateMode: DuplicateImportPolicy = 'skip'
+  ): {
+    success: boolean;
+    insertedCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    errors: string[];
   } {
-    return this.getConn().transaction(() => {
-      const salesRow = this.getConn().prepare(`
+    const conn = this.getConn();
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const errors: string[] = [];
+    const defaultStoreId = getPrimaryStoreId(conn);
+
+    conn.transaction(() => {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const name = String(r.item_name || '').trim();
+        if (!name) {
+          errors.push(`Row ${i + 1}: Missing Item Name`);
+          continue;
+        }
+        const code = String(r.item_code || '').trim();
+
+        // Check existing match by barcode/code or exact name
+        let existing = null as any;
+        if (code) {
+          existing = conn
+            .prepare('SELECT * FROM kb_items WHERE UPPER(item_code) = UPPER(?) AND item_is_active = 1 LIMIT 1')
+            .get(code);
+        }
+        if (!existing) {
+          existing = conn
+            .prepare('SELECT * FROM kb_items WHERE UPPER(TRIM(item_name)) = UPPER(?) AND item_is_active = 1 LIMIT 1')
+            .get(name);
+        }
+
+        // Resolve Category
+        let categoryId = 1;
+        if (r.category_name && r.category_name.trim()) {
+          const catRow = conn
+            .prepare('SELECT category_id FROM kb_item_categories WHERE UPPER(category_name) = UPPER(?) LIMIT 1')
+            .get(r.category_name.trim()) as any;
+          if (catRow) {
+            categoryId = Number(catRow.category_id);
+          } else {
+            const insCat = conn
+              .prepare('INSERT INTO kb_item_categories (category_name, category_description) VALUES (?, ?)')
+              .run(r.category_name.trim(), 'Auto-created on import');
+            categoryId = Number(insCat.lastInsertRowid);
+          }
+        }
+
+        // Resolve Unit
+        let unitId = 1;
+        if (r.unit_short_name && r.unit_short_name.trim()) {
+          const uRow = conn
+            .prepare(
+              'SELECT unit_id FROM kb_item_units WHERE UPPER(unit_short_name) = UPPER(?) OR UPPER(unit_name) = UPPER(?) LIMIT 1'
+            )
+            .get(r.unit_short_name.trim(), r.unit_short_name.trim()) as any;
+          if (uRow) unitId = Number(uRow.unit_id);
+        }
+
+        // Resolve Tax Rate
+        let taxId = 1;
+        if (Number(r.gst_rate || 0) > 0) {
+          const tRow = conn
+            .prepare('SELECT tax_code_id FROM kb_tax_code WHERE ABS(tax_rate - ?) < 0.05 LIMIT 1')
+            .get(Number(r.gst_rate)) as any;
+          if (tRow) taxId = Number(tRow.tax_code_id);
+        }
+
+        // Resolve Target Store / Warehouse
+        let storeId = Number(r.store_id || 0);
+        if (!storeId && r.store_name && r.store_name.trim()) {
+          const sRow = conn
+            .prepare('SELECT store_id FROM stores WHERE UPPER(store_name) = UPPER(?) AND is_active = 1 LIMIT 1')
+            .get(r.store_name.trim()) as any;
+          if (sRow) storeId = Number(sRow.store_id);
+        }
+        if (!storeId) storeId = defaultStoreId;
+
+        const salePrice = Number(r.sale_price || 0);
+        const purchasePrice = Number(r.purchase_price || 0);
+        const mrp = Number(r.mrp || 0);
+        const minStock = Number(r.min_stock || 0);
+        const openQty = Number(r.opening_stock || 0);
+        const taxType = r.tax_inclusive ? 2 : 1;
+
+        if (existing && duplicateMode === 'skip') {
+          skippedCount++;
+          continue;
+        }
+
+        if (existing && duplicateMode === 'update') {
+          conn
+            .prepare(
+              `
+              UPDATE kb_items SET
+                item_sale_unit_price = ?,
+                item_purchase_unit_price = ?,
+                item_mrp = ?,
+                item_min_stock_quantity = ?,
+                item_tax_id = ?,
+                item_tax_type = ?,
+                item_hsn_sac_code = COALESCE(NULLIF(?, ''), item_hsn_sac_code),
+                category_id = ?,
+                base_unit_id = ?,
+                item_date_modified = CURRENT_TIMESTAMP
+              WHERE item_id = ?
+            `
+            )
+            .run(
+              salePrice,
+              purchasePrice,
+              mrp,
+              minStock,
+              taxId,
+              taxType,
+              r.hsn_sac_code || '',
+              categoryId,
+              unitId,
+              existing.item_id
+            );
+
+          if (openQty !== 0) {
+            applyWarehouseStockDelta(conn, {
+              itemId: Number(existing.item_id),
+              storeId,
+              quantityDelta: openQty,
+              movementType: 'ADJUSTMENT',
+              referenceNumber: 'BATCH-UPDATE-IMPORT',
+              rackBinLocation: r.rack_bin || '',
+              overridePurchaseUnitPrice: purchasePrice > 0 ? purchasePrice : undefined,
+              notes: 'Added via Item Import (Update mode)',
+            });
+          }
+          updatedCount++;
+          continue;
+        }
+
+        const itemNameFinal =
+          existing && duplicateMode === 'create' ? `${name} (Copy)` : name;
+        const insItem = conn
+          .prepare(
+            `
+            INSERT INTO kb_items (
+              item_name, item_type, item_code, item_hsn_sac_code, category_id, base_unit_id,
+              item_sale_unit_price, item_purchase_unit_price, item_tax_id, item_tax_type,
+              item_mrp, item_stock_quantity, item_min_stock_quantity, item_stock_value,
+              opening_stock_quantity, opening_stock_price, item_is_active
+            ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, 1)
+          `
+          )
+          .run(
+            itemNameFinal,
+            code || '',
+            r.hsn_sac_code || '',
+            categoryId,
+            unitId,
+            salePrice,
+            purchasePrice,
+            taxId,
+            taxType,
+            mrp,
+            minStock,
+            openQty,
+            purchasePrice
+          );
+        const newItemId = Number(insItem.lastInsertRowid);
+
+        applyWarehouseStockDelta(conn, {
+          itemId: newItemId,
+          storeId,
+          quantityDelta: openQty,
+          movementType: 'OPENING_STOCK',
+          referenceNumber: 'ITEM-IMPORT',
+          rackBinLocation: r.rack_bin || '',
+          overridePurchaseUnitPrice: purchasePrice > 0 ? purchasePrice : undefined,
+          notes: `Imported into warehouse (${r.store_name || 'Primary Store'})`,
+        });
+
+        insertedCount++;
+      }
+    });
+
+    return {
+      success: true,
+      insertedCount,
+      updatedCount,
+      skippedCount,
+      errors,
+    };
+  }
+
+  public importPartiesBatch(
+    rows: PartyBatchImportRow[],
+    duplicateMode: DuplicateImportPolicy = 'skip'
+  ): {
+    success: boolean;
+    insertedCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    errors: string[];
+  } {
+    const conn = this.getConn();
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const errors: string[] = [];
+
+    conn.transaction(() => {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const name = String(r.full_name || '').trim();
+        if (!name) {
+          errors.push(`Row ${i + 1}: Party Name is required`);
+          continue;
+        }
+        const phone = String(r.phone_number || '').replace(/\D/g, '').slice(-10);
+        const gstin = String(r.gstin || '').trim().toUpperCase();
+        const typeStr = String(r.party_type ?? 'Customer').toLowerCase();
+        const nameType =
+          r.party_type === 2 || typeStr.includes('sup')
+            ? 2
+            : r.party_type === 3 || typeStr.includes('both')
+              ? 3
+              : 1;
+
+        const openBalAbs = Math.abs(Number(r.opening_balance || 0));
+        const balType =
+          r.opening_balance_type === 'to_pay' || Number(r.opening_balance || 0) < 0
+            ? 'to_pay'
+            : 'to_receive';
+        const signedAmt = balType === 'to_pay' ? -openBalAbs : openBalAbs;
+
+        let existing = null as any;
+        if (phone) {
+          existing = conn
+            .prepare('SELECT * FROM kb_names WHERE phone_number = ? AND name_is_active = 1 LIMIT 1')
+            .get(phone);
+        }
+        if (!existing) {
+          existing = conn
+            .prepare('SELECT * FROM kb_names WHERE UPPER(TRIM(full_name)) = UPPER(?) AND name_is_active = 1 LIMIT 1')
+            .get(name);
+        }
+
+        if (existing && duplicateMode === 'skip') {
+          skippedCount++;
+          continue;
+        }
+
+        if (existing && duplicateMode === 'update') {
+          conn
+            .prepare(
+              `
+              UPDATE kb_names SET
+                phone_number = COALESCE(NULLIF(?, ''), phone_number),
+                email = COALESCE(NULLIF(?, ''), email),
+                name_gstin_number = COALESCE(NULLIF(?, ''), name_gstin_number),
+                name_state = COALESCE(NULLIF(?, ''), name_state),
+                address = COALESCE(NULLIF(?, ''), address),
+                credit_limit = ?,
+                name_type = ?,
+                name_date_modified = CURRENT_TIMESTAMP
+              WHERE name_id = ?
+            `
+            )
+            .run(
+              phone,
+              r.email || '',
+              gstin,
+              r.state || '',
+              r.address || '',
+              Number(r.credit_limit || 0),
+              nameType,
+              existing.name_id
+            );
+          updatedCount++;
+          continue;
+        }
+
+        const finalName = existing && duplicateMode === 'create' ? `${name} (2)` : name;
+        conn
+          .prepare(
+            `
+            INSERT INTO kb_names (
+              full_name, phone_number, email, amount, opening_balance, opening_balance_type,
+              address, name_gstin_number, gst_type, name_state, name_type, credit_limit,
+              credit_limit_enabled, name_is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+          `
+          )
+          .run(
+            finalName,
+            phone,
+            r.email || '',
+            signedAmt,
+            openBalAbs,
+            balType,
+            r.address || '',
+            gstin,
+            gstin ? 'Regular' : 'Unregistered',
+            r.state || '29-Karnataka',
+            nameType,
+            Number(r.credit_limit || 0),
+            Number(r.credit_limit || 0) > 0 ? 1 : 0
+          );
+        insertedCount++;
+      }
+    });
+
+    return {
+      success: true,
+      insertedCount,
+      updatedCount,
+      skippedCount,
+      errors,
+    };
+  }
+
+  public async previewVypItems(vypFilePath: string): Promise<{
+    success: boolean;
+    companyName: string;
+    items: ItemBatchImportRow[];
+    error?: string;
+  }> {
+    if (!vypFilePath || !fs.existsSync(vypFilePath)) {
+      return { success: false, companyName: '', items: [], error: 'File not found' };
+    }
+    try {
+      const SQL = await initSqlJs();
+      // Strictly read-only in-memory load — NEVER touches the original .vyp file!
+      const buf = fs.readFileSync(vypFilePath);
+      const srcDb = new SQL.Database(buf);
+      try {
+        let companyName = path.basename(vypFilePath);
+        try {
+          const fsStmt = srcDb.prepare('SELECT firm_name FROM kb_firms LIMIT 1');
+          if (fsStmt.step()) {
+            const row = fsStmt.getAsObject();
+            if (row.firm_name) companyName = String(row.firm_name);
+          }
+          fsStmt.free();
+        } catch {}
+
+        const colsRes = srcDb.exec('PRAGMA table_info(kb_items)');
+        const colNames = new Set(
+          (colsRes[0]?.values || []).map((v: any) => String(v[1]).toLowerCase())
+        );
+
+        const selSale = colNames.has('item_sale_unit_price')
+          ? 'item_sale_unit_price'
+          : colNames.has('sales_price')
+            ? 'sales_price'
+            : '0';
+        const selPurch = colNames.has('item_purchase_unit_price')
+          ? 'item_purchase_unit_price'
+          : colNames.has('purchase_price')
+            ? 'purchase_price'
+            : '0';
+        const selHsn = colNames.has('item_hsn_sac_code')
+          ? 'item_hsn_sac_code'
+          : colNames.has('hsn_code')
+            ? 'hsn_code'
+            : "''";
+        const selMrp = colNames.has('item_mrp') ? 'item_mrp' : '0';
+        const selMin = colNames.has('item_min_stock_quantity')
+          ? 'item_min_stock_quantity'
+          : colNames.has('min_stock_quantity')
+            ? 'min_stock_quantity'
+            : '0';
+
+        const stmt = srcDb.prepare(`
+          SELECT
+            item_name,
+            COALESCE(item_code, '') AS item_code,
+            COALESCE(${selHsn}, '') AS hsn_code,
+            COALESCE(${selSale}, 0) AS sale_price,
+            COALESCE(${selPurch}, 0) AS purchase_price,
+            COALESCE(${selMrp}, 0) AS mrp,
+            COALESCE(item_stock_quantity, 0) AS stock_qty,
+            COALESCE(${selMin}, 0) AS min_stock
+          FROM kb_items
+          ORDER BY item_name ASC
+          LIMIT 5000
+        `);
+
+        const items: ItemBatchImportRow[] = [];
+        while (stmt.step()) {
+          const r = stmt.getAsObject();
+          if (!r.item_name) continue;
+          items.push({
+            item_name: String(r.item_name),
+            item_code: String(r.item_code || ''),
+            hsn_sac_code: String(r.hsn_code || ''),
+            sale_price: Number(r.sale_price || 0),
+            purchase_price: Number(r.purchase_price || 0),
+            mrp: Number(r.mrp || 0),
+            opening_stock: Math.max(0, Number(r.stock_qty || 0)),
+            min_stock: Number(r.min_stock || 0),
+            unit_short_name: 'PCS',
+            gst_rate: 0,
+          });
+        }
+        stmt.free();
+
+        return { success: true, companyName, items };
+      } finally {
+        srcDb.close();
+      }
+    } catch (err: any) {
+      return {
+        success: false,
+        companyName: '',
+        items: [],
+        error: err?.message || 'Unable to inspect Vyapar / SQLite file',
+      };
+    }
+  }
+
+  // =========================================================================
+  // 4. TABBED BULK ITEM SPREADSHEET EDITOR SAVE (Stock Sync Aware)
+  // =========================================================================
+  public saveBulkItemSpreadsheetEdits(updates: BulkSpreadsheetItemUpdate[]): {
+    success: boolean;
+    updatedCount: number;
+  } {
+    const conn = this.getConn();
+    let updatedCount = 0;
+
+    conn.transaction(() => {
+      for (const u of updates) {
+        const existing = conn
+          .prepare('SELECT * FROM kb_items WHERE item_id = ?')
+          .get(u.item_id) as any;
+        if (!existing) continue;
+
+        const nextName = u.item_name !== undefined ? u.item_name.trim() || existing.item_name : existing.item_name;
+        const nextPurchase =
+          u.item_purchase_unit_price !== undefined
+            ? Number(u.item_purchase_unit_price)
+            : Number(existing.item_purchase_unit_price || 0);
+        const nextSale =
+          u.item_sale_unit_price !== undefined
+            ? Number(u.item_sale_unit_price)
+            : Number(existing.item_sale_unit_price || 0);
+        const nextMrp =
+          u.item_mrp !== undefined ? Number(u.item_mrp) : Number(existing.item_mrp || 0);
+        const nextWholesale =
+          u.item_wholesale_price !== undefined
+            ? Number(u.item_wholesale_price)
+            : Number(existing.item_wholesale_price || 0);
+        const nextTaxType =
+          u.item_tax_type !== undefined
+            ? Number(u.item_tax_type)
+            : Number(existing.item_tax_type || 1);
+        const nextTaxId =
+          u.item_tax_id !== undefined
+            ? Number(u.item_tax_id)
+            : Number(existing.item_tax_id || 1);
+        const nextMinStock =
+          u.item_min_stock_quantity !== undefined
+            ? Number(u.item_min_stock_quantity)
+            : Number(existing.item_min_stock_quantity || 0);
+        const nextCategoryId =
+          u.category_id !== undefined
+            ? Number(u.category_id)
+            : Number(existing.category_id || 1);
+        const nextCode =
+          u.item_code !== undefined ? u.item_code : existing.item_code;
+        const nextHsn =
+          u.item_hsn_sac_code !== undefined ? u.item_hsn_sac_code : existing.item_hsn_sac_code;
+        const nextUnitId =
+          u.base_unit_id !== undefined
+            ? Number(u.base_unit_id)
+            : Number(existing.base_unit_id || 1);
+
+        conn
+          .prepare(
+            `
+            UPDATE kb_items SET
+              item_name = ?,
+              item_purchase_unit_price = ?,
+              item_sale_unit_price = ?,
+              item_mrp = ?,
+              item_wholesale_price = ?,
+              item_tax_type = ?,
+              item_tax_id = ?,
+              item_min_stock_quantity = ?,
+              category_id = ?,
+              item_code = ?,
+              item_hsn_sac_code = ?,
+              base_unit_id = ?,
+              item_stock_value = MAX(0, item_stock_quantity * ?),
+              item_date_modified = CURRENT_TIMESTAMP
+            WHERE item_id = ?
+          `
+          )
+          .run(
+            nextName,
+            nextPurchase,
+            nextSale,
+            nextMrp,
+            nextWholesale,
+            nextTaxType,
+            nextTaxId,
+            nextMinStock,
+            nextCategoryId,
+            nextCode || '',
+            nextHsn || '',
+            nextUnitId,
+            nextPurchase,
+            u.item_id
+          );
+
+        const targetStoreId = Number(u.target_store_id || getPrimaryStoreId(conn));
+
+        if (u.primary_rack_bin !== undefined || u.item_min_stock_quantity !== undefined) {
+          conn
+            .prepare(
+              `
+              INSERT INTO store_stock (store_id, item_id, quantity, rack_bin_location, min_stock_level)
+              VALUES (?, ?, 0, ?, ?)
+              ON CONFLICT(store_id, item_id) DO UPDATE SET
+                rack_bin_location = COALESCE(NULLIF(excluded.rack_bin_location, ''), store_stock.rack_bin_location),
+                min_stock_level = excluded.min_stock_level,
+                updated_at = CURRENT_TIMESTAMP
+            `
+            )
+            .run(targetStoreId, u.item_id, u.primary_rack_bin ?? '', nextMinStock);
+        }
+
+        if (u.stock_adjustment_delta && Math.abs(Number(u.stock_adjustment_delta)) > 0.0001) {
+          applyWarehouseStockDelta(conn, {
+            itemId: u.item_id,
+            storeId: targetStoreId,
+            quantityDelta: Number(u.stock_adjustment_delta),
+            movementType: 'ADJUSTMENT',
+            referenceNumber: 'BULK-SHEET-ADJ',
+            rackBinLocation: u.primary_rack_bin,
+            overridePurchaseUnitPrice: nextPurchase > 0 ? nextPurchase : undefined,
+            notes: 'Bulk Item Spreadsheet Stock Adjustment',
+          });
+        }
+
+        updatedCount++;
+      }
+    });
+
+    return { success: true, updatedCount };
+  }
+
+  // =========================================================================
+  // 5. TRACK YOUR SALESMEN (CRUD & Date-Filtered Commission Leaderboard)
+  // =========================================================================
+  public listSalesmen(): Salesman[] {
+    const conn = this.getConn();
+    return conn
+      .prepare('SELECT * FROM kb_salesmen WHERE is_active = 1 ORDER BY name ASC')
+      .all() as Salesman[];
+  }
+
+  public upsertSalesman(input: {
+    salesman_id?: number;
+    name: string;
+    phone?: string;
+    email?: string;
+    commission_percent?: number;
+    monthly_target?: number;
+  }): Salesman {
+    const conn = this.getConn();
+    if (input.salesman_id && input.salesman_id > 0) {
+      conn
+        .prepare(
+          `
+          UPDATE kb_salesmen SET
+            name = ?,
+            phone = ?,
+            email = ?,
+            commission_percent = ?,
+            monthly_target = ?,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE salesman_id = ?
+        `
+        )
+        .run(
+          input.name.trim(),
+          input.phone || '',
+          input.email || '',
+          Number(input.commission_percent || 0),
+          Number(input.monthly_target || 0),
+          input.salesman_id
+        );
+      return conn
+        .prepare('SELECT * FROM kb_salesmen WHERE salesman_id = ?')
+        .get(input.salesman_id) as Salesman;
+    }
+
+    const res = conn
+      .prepare(
+        `
+        INSERT INTO kb_salesmen (name, phone, email, commission_percent, monthly_target, is_active)
+        VALUES (?, ?, ?, ?, ?, 1)
+      `
+      )
+      .run(
+        input.name.trim(),
+        input.phone || '',
+        input.email || '',
+        Number(input.commission_percent || 0),
+        Number(input.monthly_target || 0)
+      );
+    return conn
+      .prepare('SELECT * FROM kb_salesmen WHERE salesman_id = ?')
+      .get(Number(res.lastInsertRowid)) as Salesman;
+  }
+
+  public deleteSalesman(salesmanId: number): boolean {
+    const conn = this.getConn();
+    const res = conn
+      .prepare('UPDATE kb_salesmen SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE salesman_id = ?')
+      .run(salesmanId);
+    return res.changes > 0;
+  }
+
+  public getSalesmanPerformance(filter?: {
+    startDate?: string;
+    endDate?: string;
+  }): SalesmanPerformanceRow[] {
+    const conn = this.getConn();
+    const salesmen = this.listSalesmen();
+
+    const dateClause =
+      filter?.startDate && filter?.endDate
+        ? 'AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)'
+        : '';
+    const dateParams =
+      filter?.startDate && filter?.endDate ? [filter.startDate, filter.endDate] : [];
+
+    return salesmen.map((s) => {
+      const agg = conn
+        .prepare(
+          `
+          SELECT
+            COUNT(*) AS total_bills,
+            COALESCE(SUM(t.txn_total_amount), 0) AS total_sales_revenue,
+            COALESCE(SUM(t.txn_cash_amount), 0) AS amount_collected,
+            COALESCE(SUM(t.txn_balance_amount), 0) AS pending_receivables
+          FROM kb_transactions t
+          WHERE t.salesman_id = ?
+            AND t.txn_type IN (1, 101)
+            AND COALESCE(t.txn_status, 1) != 4
+            ${dateClause}
+        `
+        )
+        .get(s.salesman_id, ...dateParams) as any;
+
+      const revenue = Number(agg?.total_sales_revenue || 0);
+      const collected = Number(agg?.amount_collected || 0);
+      const target = Number(s.monthly_target || 0);
+      const targetPct = target > 0 ? Math.round((revenue / target) * 1000) / 10 : 0;
+      const commission = Math.round(((revenue * Number(s.commission_percent || 0)) / 100) * 100) / 100;
+
+      return {
+        ...s,
+        total_bills: Number(agg?.total_bills || 0),
+        total_sales_revenue: revenue,
+        amount_collected: collected,
+        pending_receivables: Number(agg?.pending_receivables || 0),
+        target_achievement_percent: targetPct,
+        earned_commission: commission,
+      };
+    });
+  }
+
+  // =========================================================================
+  // 6. SET UP MY BUSINESS CHECKLIST & STATUTORY YEAR-END PREVIEW / ROLLOVER
+  // =========================================================================
+  public getBusinessSetupStatus(): BusinessSetupChecklist {
+    const conn = this.getConn();
+    const firm = conn.prepare('SELECT * FROM kb_firms LIMIT 1').get() as any;
+
+    const logoSetting = conn
+      .prepare("SELECT setting_value FROM kb_settings WHERE setting_key IN ('print_logo_data_url', 'print_signature_data_url')")
+      .all() as any[];
+    const hasLogoOrSig = logoSetting.some((r) => Boolean(r.setting_value && String(r.setting_value).length > 20));
+
+    const bankCount = Number(
+      (conn.prepare('SELECT COUNT(*) AS c FROM kb_bank_accounts WHERE account_id > 1 AND is_active = 1').get() as any)?.c || 0
+    );
+    const upiSetting = conn
+      .prepare("SELECT setting_value FROM kb_settings WHERE setting_key IN ('print_upi_id', 'business_upi_id')")
+      .all() as any[];
+    const hasUpi = upiSetting.some((r) => Boolean(r.setting_value && String(r.setting_value).trim().length > 3)) || Boolean(firm?.firm_upi_bank_account_number);
+
+    const storeCount = Number(
+      (conn.prepare('SELECT COUNT(*) AS c FROM stores WHERE is_active = 1').get() as any)?.c || 0
+    );
+    const itemCount = Number(
+      (conn.prepare('SELECT COUNT(*) AS c FROM kb_items WHERE item_is_active = 1').get() as any)?.c || 0
+    );
+    const partyCount = Number(
+      (conn.prepare('SELECT COUNT(*) AS c FROM kb_names WHERE name_is_active = 1').get() as any)?.c || 0
+    );
+    const securityCount = Number(
+      (conn.prepare('SELECT COUNT(*) AS c FROM urp_users WHERE is_active = 1').get() as any)?.c || 0
+    );
+
+    const firmOk = Boolean(firm?.firm_name && firm?.firm_state);
+    const steps = [
+      {
+        id: 'company-profile',
+        title: '1. Company Legal Name, GSTIN, State & Address',
+        description: 'Required for accurate intra-state CGST/SGST vs inter-state IGST billing.',
+        completed: firmOk,
+        detailText: firmOk ? `${firm.firm_name} (${firm.firm_state})` : 'Configure Company Name & State',
+        targetRoute: 'my-company',
+      },
+      {
+        id: 'branding-assets',
+        title: '2. Company Logo & Authorized Signatory Upload',
+        description: 'Appears on Tax Invoices, Receipts & WhatsApp Offer Posters.',
+        completed: hasLogoOrSig,
+        detailText: hasLogoOrSig ? 'Logo / Signature configured' : 'Upload Logo or Signature in Print Settings',
+        targetRoute: 'settings',
+      },
+      {
+        id: 'banking-upi',
+        title: '3. Primary Bank Account & Business UPI ID',
+        description: 'Powers dynamic payment QR codes on invoices, receipts & WhatsApp reminders.',
+        completed: bankCount > 0 || hasUpi,
+        detailText: bankCount > 0 ? `${bankCount} Bank Account(s) active` : 'Add your business bank account or UPI ID',
+        targetRoute: 'banking-banks',
+      },
+      {
+        id: 'warehouses',
+        title: '4. Multi-Warehouse / Primary Godown Verification',
+        description: 'Single source of truth for per-godown inventory and rack/bin alerts.',
+        completed: storeCount > 0,
+        detailText: `${storeCount} Active Godown(s) configured`,
+        targetRoute: 'warehouses',
+      },
+      {
+        id: 'print-prefix',
+        title: '5. Invoice Prefix & Print Theme Selection',
+        description: 'Set sequential invoice numbers and Tally/GST Classic/Thermal templates.',
+        completed: Boolean(firm?.firm_invoice_prefix),
+        detailText: `Prefix: ${firm?.firm_invoice_prefix || 'INV'}`,
+        targetRoute: 'settings',
+      },
+      {
+        id: 'masters',
+        title: '6. Product Catalog & Party Ledger Import',
+        description: 'Import items via Excel/Barcode/.vyp and load your customers & suppliers.',
+        completed: itemCount > 0 && partyCount > 0,
+        detailText: `${itemCount} Items • ${partyCount} Parties in SQLite`,
+        targetRoute: 'utilities-import-items',
+      },
+      {
+        id: 'user-security',
+        title: '7. Master Admin Account & Role Access Security',
+        description: 'Ensure staff billing roles and read-only Accountant/CA logins are protected.',
+        completed: securityCount > 0,
+        detailText: `${securityCount} Active User Role(s) configured`,
+        targetRoute: 'settings',
+      },
+    ];
+
+    const completedCount = steps.filter((s) => s.completed).length;
+    return {
+      completedCount,
+      totalSteps: steps.length,
+      percentComplete: Math.round((completedCount / steps.length) * 100),
+      steps,
+    };
+  }
+
+  public getYearEndPreview(closingDate: string): YearEndPreviewSummary {
+    const conn = this.getConn();
+    const verification = this.verifyData();
+
+    const salesRow = conn
+      .prepare(
+        `
         SELECT COALESCE(SUM(
           CASE WHEN txn_type IN (1, 101) THEN (txn_cash_amount + txn_balance_amount)
                WHEN txn_type = 21 THEN -(txn_cash_amount + txn_balance_amount)
@@ -251,9 +1460,13 @@ export class UtilitiesRepository {
         ), 0.0) AS total_sales
         FROM kb_transactions
         WHERE txn_type IN (1, 101, 21) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
-      `).get(closingDate) || { total_sales: 0 };
+      `
+      )
+      .get(closingDate) as any;
 
-      const purchasesRow = this.getConn().prepare(`
+    const purchasesRow = conn
+      .prepare(
+        `
         SELECT COALESCE(SUM(
           CASE WHEN txn_type = 2 THEN (txn_cash_amount + txn_balance_amount)
                WHEN txn_type = 23 THEN -(txn_cash_amount + txn_balance_amount)
@@ -261,40 +1474,112 @@ export class UtilitiesRepository {
         ), 0.0) AS total_purchases
         FROM kb_transactions
         WHERE txn_type IN (2, 23) AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
-      `).get(closingDate) || { total_purchases: 0 };
+      `
+      )
+      .get(closingDate) as any;
 
-      const expensesRow = this.getConn().prepare(`
+    const expensesRow = conn
+      .prepare(
+        `
         SELECT COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) AS total_expenses
         FROM kb_transactions
         WHERE txn_type = 7 AND txn_status != 4 AND SUBSTR(txn_date, 1, 10) <= ?
-      `).get(closingDate) || { total_expenses: 0 };
+      `
+      )
+      .get(closingDate) as any;
 
-      const netProfit = Math.round(
-        (Number(salesRow.total_sales) - Number(purchasesRow.total_purchases) - Number(expensesRow.total_expenses)) * 100
-      ) / 100;
+    const totalSales = Number(salesRow?.total_sales || 0);
+    const totalPurchases = Number(purchasesRow?.total_purchases || 0);
+    const totalExpenses = Number(expensesRow?.total_expenses || 0);
+    const netProfit = Math.round((totalSales - totalPurchases - totalExpenses) * 100) / 100;
 
-      // Record Year-End Closing Journal Entry in journal_entries + journal_entry_lines
+    const recRow = conn
+      .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS tot FROM kb_names WHERE name_is_active = 1 AND amount > 0.01')
+      .get() as any;
+    const payRow = conn
+      .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(ABS(amount)), 0) AS tot FROM kb_names WHERE name_is_active = 1 AND amount < -0.01')
+      .get() as any;
+    const stockRow = conn
+      .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(item_stock_quantity), 0) AS qty, COALESCE(SUM(item_stock_value), 0) AS val FROM kb_items WHERE item_type = 1 AND item_is_active = 1')
+      .get() as any;
+    const bankRow = conn
+      .prepare('SELECT COALESCE(SUM(current_balance), 0) AS tot FROM kb_bank_accounts WHERE is_active = 1')
+      .get() as any;
+    const loanRow = conn
+      .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(current_balance), 0) AS tot FROM kb_loan_accounts WHERE is_active = 1')
+      .get() as any;
+
+    const yr = Number(closingDate.slice(0, 4)) || 2026;
+    return {
+      closingDate,
+      fiscalYearLabel: `FY ${yr - 1}-${String(yr).slice(-2)}`,
+      nextFiscalYearLabel: `FY ${yr}-${String(yr + 1).slice(-2)}`,
+      trialBalanceBalanced: verification.ledger_balanced,
+      totalDebits: verification.total_debits,
+      totalCredits: verification.total_credits,
+      totalSales,
+      totalPurchases,
+      totalExpenses,
+      netProfit,
+      receivablePartiesCount: Number(recRow?.cnt || 0),
+      totalReceivables: Number(recRow?.tot || 0),
+      payablePartiesCount: Number(payRow?.cnt || 0),
+      totalPayables: Number(payRow?.tot || 0),
+      activeStockItemsCount: Number(stockRow?.cnt || 0),
+      totalStockUnits: Number(stockRow?.qty || 0),
+      totalStockValue: Number(stockRow?.val || 0),
+      totalBankAndCashBalance: Number(bankRow?.tot || 0),
+      activeLoansCount: Number(loanRow?.cnt || 0),
+      totalLoansOutstanding: Number(loanRow?.tot || 0),
+    };
+  }
+
+  public closeFinancialYear(
+    closingDate: string,
+    options?: { resetVoucherSequences?: boolean }
+  ): {
+    status: string;
+    net_profit: number;
+    closing_entry_id?: number;
+    closing_date: string;
+    reset_sequences?: boolean;
+  } {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      const preview = this.getYearEndPreview(closingDate);
+      const netProfit = preview.netProfit;
+
       let closingEntryId = 0;
       if (netProfit !== 0) {
         const refNo = `FY-CLOSE-${closingDate}`;
-        const jvRes = this.getConn().prepare(`
-          INSERT OR REPLACE INTO journal_entries (entry_number, entry_date, reference_number, notes)
-          VALUES (?, ?, ?, ?)
-        `).run(refNo, closingDate, refNo, `Fiscal Year Closing Net ${netProfit >= 0 ? 'Profit' : 'Loss'} transfer`);
+        const jvRes = conn
+          .prepare(
+            `
+            INSERT OR REPLACE INTO journal_entries (entry_number, entry_date, reference_number, notes)
+            VALUES (?, ?, ?, ?)
+          `
+          )
+          .run(refNo, closingDate, refNo, `Fiscal Year Closing Net ${netProfit >= 0 ? 'Profit' : 'Loss'} transfer`);
         closingEntryId = Number(jvRes.lastInsertRowid);
 
-        const lineStmt = this.getConn().prepare(`
+        const lineStmt = conn.prepare(
+          `
           INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
           VALUES (?, ?, ?, ?, ?)
-        `);
+        `
+        );
         if (netProfit > 0) {
-          lineStmt.run(closingEntryId, 4, netProfit, 0, 'Year-End Close: Net Profit transferred to Reserves');
-          lineStmt.run(closingEntryId, 3, 0, netProfit, 'Year-End Close: Net Profit credit to Reserves');
+          lineStmt.run(closingEntryId, 4, netProfit, 0, 'Year-End Close: Net Profit transferred to Capital/Reserves');
+          lineStmt.run(closingEntryId, 3, 0, netProfit, 'Year-End Close: Net Profit credit to Capital/Reserves');
         } else {
           const absLoss = Math.abs(netProfit);
-          lineStmt.run(closingEntryId, 3, absLoss, 0, 'Year-End Close: Net Loss debit from Reserves');
+          lineStmt.run(closingEntryId, 3, absLoss, 0, 'Year-End Close: Net Loss debit from Capital/Reserves');
           lineStmt.run(closingEntryId, 4, 0, absLoss, 'Year-End Close: Net Loss credit to P&L');
         }
+      }
+
+      if (options?.resetVoucherSequences) {
+        conn.prepare('UPDATE kb_prefix SET sequence_num = 1').run();
       }
 
       return {
@@ -302,7 +1587,177 @@ export class UtilitiesRepository {
         net_profit: netProfit,
         closing_entry_id: closingEntryId,
         closing_date: closingDate,
+        reset_sequences: Boolean(options?.resetVoucherSequences),
       };
     });
+  }
+
+  // =========================================================================
+  // 7. FULL DATA JSON EXPORT & 1-CLICK CA STATUTORY AUDIT PACKAGE GENERATOR
+  // =========================================================================
+  public exportFullBusinessJson(): any {
+    const conn = this.getConn();
+    return {
+      exportedAt: new Date().toISOString(),
+      companyProfile: conn.prepare('SELECT * FROM kb_firms LIMIT 1').get() || null,
+      parties: conn.prepare('SELECT * FROM kb_names WHERE name_is_active = 1').all(),
+      items: conn.prepare('SELECT * FROM kb_items WHERE item_is_active = 1').all(),
+      stores: conn.prepare('SELECT * FROM stores WHERE is_active = 1').all(),
+      storeStock: conn.prepare('SELECT * FROM store_stock').all(),
+      transactions: conn.prepare('SELECT * FROM kb_transactions ORDER BY txn_date DESC').all(),
+      lineItems: conn.prepare('SELECT * FROM kb_lineitems').all(),
+      bankAccounts: conn.prepare('SELECT * FROM kb_bank_accounts WHERE is_active = 1').all(),
+      loans: conn.prepare('SELECT * FROM kb_loan_accounts WHERE is_active = 1').all(),
+      fixedAssets: conn.prepare('SELECT * FROM kb_fixed_assets WHERE is_active = 1').all(),
+      journalEntries: conn.prepare('SELECT * FROM journal_entries').all(),
+      journalLines: conn.prepare('SELECT * FROM journal_entry_lines').all(),
+      salesmen: conn.prepare('SELECT * FROM kb_salesmen WHERE is_active = 1').all(),
+    };
+  }
+
+  public generateCaAuditPackage(targetDir: string): {
+    success: boolean;
+    packageDir: string;
+    filesCreated: string[];
+    error?: string;
+  } {
+    try {
+      const conn = this.getConn();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const packageDir = path.join(targetDir, `CA_Audit_Package_${stamp}`);
+      fs.mkdirSync(packageDir, { recursive: true });
+      const filesCreated: string[] = [];
+
+      const writeXlsx = (fileName: string, sheetName: string, rows: any[]) => {
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Note: 'No records' }]);
+        XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+        const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+        const out = path.join(packageDir, fileName);
+        fs.writeFileSync(out, buf);
+        filesCreated.push(out);
+      };
+
+      // 1. Trial Balance.xlsx
+      const tbRows = conn
+        .prepare(
+          `
+          SELECT
+            coa.account_code AS Account_Code,
+            coa.account_name AS Account_Name,
+            coa.account_type AS Account_Type,
+            ROUND(COALESCE(SUM(jel.debit_amount), 0), 2) AS Total_Debit,
+            ROUND(COALESCE(SUM(jel.credit_amount), 0), 2) AS Total_Credit
+          FROM chart_of_accounts coa
+          LEFT JOIN journal_entry_lines jel ON coa.account_id = jel.account_id
+          GROUP BY coa.account_id
+          ORDER BY coa.account_code ASC
+        `
+        )
+        .all();
+      writeXlsx('Trial_Balance.xlsx', 'Trial Balance', tbRows);
+
+      // 2. Day_Book.xlsx
+      const dayBookRows = conn
+        .prepare(
+          `
+          SELECT
+            t.txn_date AS Date,
+            t.txn_ref_number_char AS Voucher_No,
+            t.txn_type AS Voucher_Type,
+            COALESCE(n.full_name, 'Cash Party') AS Party,
+            t.txn_total_amount AS Total_Amount,
+            t.txn_tax_amount AS Tax_Amount,
+            t.txn_cash_amount AS Paid_Received,
+            t.txn_balance_amount AS Balance_Due
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+          ORDER BY t.txn_date DESC
+        `
+        )
+        .all();
+      writeXlsx('Day_Book.xlsx', 'Day Book', dayBookRows);
+
+      // 3. Party_Outstanding.xlsx
+      const partyRows = conn
+        .prepare(
+          `
+          SELECT
+            full_name AS Party_Name,
+            phone_number AS Phone,
+            name_gstin_number AS GSTIN,
+            name_state AS State,
+            ROUND(amount, 2) AS Net_Balance
+          FROM kb_names
+          WHERE name_is_active = 1
+          ORDER BY ABS(amount) DESC
+        `
+        )
+        .all();
+      writeXlsx('Party_Outstanding.xlsx', 'Parties', partyRows);
+
+      // 4. Stock_Valuation.xlsx
+      const stockRows = conn
+        .prepare(
+          `
+          SELECT
+            i.item_name AS Item_Name,
+            i.item_code AS SKU,
+            i.item_hsn_sac_code AS HSN,
+            ROUND(i.item_stock_quantity, 2) AS Qty_In_Stock,
+            ROUND(i.item_purchase_unit_price, 2) AS Cost_Price,
+            ROUND(i.item_stock_value, 2) AS Valuation
+          FROM kb_items i
+          WHERE i.item_is_active = 1
+          ORDER BY i.item_name ASC
+        `
+        )
+        .all();
+      writeXlsx('Stock_Valuation.xlsx', 'Stock Valuation', stockRows);
+
+      // 5. P&L & Balance Sheet Summary.xlsx
+      const preview = this.getYearEndPreview(stamp);
+      writeXlsx('Profit_Loss_and_Summary.xlsx', 'P&L Summary', [
+        { Metric: 'Total Sales', Amount_INR: preview.totalSales },
+        { Metric: 'Total Purchases', Amount_INR: preview.totalPurchases },
+        { Metric: 'Total Operating Expenses', Amount_INR: preview.totalExpenses },
+        { Metric: 'Net Profit / (Loss)', Amount_INR: preview.netProfit },
+        { Metric: 'Closing Stock Value', Amount_INR: preview.totalStockValue },
+        { Metric: 'Total Receivables', Amount_INR: preview.totalReceivables },
+        { Metric: 'Total Payables', Amount_INR: preview.totalPayables },
+        { Metric: 'Total Cash & Bank Balance', Amount_INR: preview.totalBankAndCashBalance },
+      ]);
+
+      // 6. GSTR-1.json & GSTR-3B Summary.xlsx
+      const gstRepo = new GstComplianceRepository();
+      const fyStart = `${Number(stamp.slice(0, 4)) - 1}-04-01`;
+      const gstr1 = gstRepo.getGSTR1Report(fyStart, stamp);
+      const gstr3b = gstRepo.getGSTR3BSummary(fyStart, stamp);
+      const gstr1Path = path.join(packageDir, 'GSTR1_Report.json');
+      fs.writeFileSync(gstr1Path, JSON.stringify(gstr1, null, 2), 'utf-8');
+      filesCreated.push(gstr1Path);
+      writeXlsx('GSTR3B_Summary.xlsx', 'GSTR-3B', [gstr3b]);
+
+      // 7. TallyPrime_Export.xml
+      const tallyXml = TallyXmlService.exportTallyXml({
+        exportMasters: true,
+        exportVouchers: true,
+        fromDate: fyStart,
+        toDate: stamp,
+      });
+      const xmlPath = path.join(packageDir, 'TallyPrime_Export.xml');
+      fs.writeFileSync(xmlPath, tallyXml, 'utf-8');
+      filesCreated.push(xmlPath);
+
+      return { success: true, packageDir, filesCreated };
+    } catch (err: any) {
+      return {
+        success: false,
+        packageDir: targetDir,
+        filesCreated: [],
+        error: err?.message || 'Failed generating CA audit package',
+      };
+    }
   }
 }

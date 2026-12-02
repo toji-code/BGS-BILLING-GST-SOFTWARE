@@ -84,6 +84,7 @@ export const LeftSidebar: React.FC = () => {
   const [purchaseExpanded, setPurchaseExpanded] = useState(getInitialSubmenuState);
   const [bankingExpanded, setBankingExpanded] = useState(getInitialSubmenuState);
   const [inventoryExpanded, setInventoryExpanded] = useState(getInitialSubmenuState);
+  const [utilitiesExpanded, setUtilitiesExpanded] = useState(getInitialSubmenuState);
 
   React.useEffect(() => {
     const handlePrefChange = () => {
@@ -92,6 +93,7 @@ export const LeftSidebar: React.FC = () => {
       setPurchaseExpanded(state);
       setBankingExpanded(state);
       setInventoryExpanded(state);
+      setUtilitiesExpanded(state);
     };
     window.addEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
     return () => window.removeEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
@@ -772,20 +774,70 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
         </button>
 
-        {/* 11. Utilities */}
-        <button
-          onClick={() => navigate('utilities')}
-          className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
-            currentRoute === 'utilities'
-              ? 'bg-red-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+        {/* 11. Utilities & Data Operations (Expandable 14-Tool Submenu) */}
+        <div>
+          <button
+            onClick={() => {
+              navigate('utilities');
+              if (!sidebarCollapsed) {
+                setUtilitiesExpanded(!utilitiesExpanded);
+              }
+            }}
+            className={cn(
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              currentRoute === 'utilities' || currentRoute.startsWith('utilities-')
+                ? 'text-white font-bold bg-slate-800/80'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            )}
+            title={sidebarCollapsed ? 'Utilities, Imports & Diagnostics' : undefined}
+          >
+            <div className="flex items-center gap-3">
+              <Wrench className="w-4 h-4 shrink-0 text-emerald-400" />
+              {!sidebarCollapsed && <span>Utilities</span>}
+            </div>
+            {!sidebarCollapsed && (
+              <ChevronDown
+                className={cn('w-3.5 h-3.5 transition-transform text-slate-400', !utilitiesExpanded && '-rotate-90')}
+              />
+            )}
+          </button>
+
+          {!sidebarCollapsed && utilitiesExpanded && (
+            <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
+              {(
+                [
+                  { route: 'utilities-import-items', label: 'Import Items' },
+                  { route: 'utilities-setup-business', label: 'Set Up My Business' },
+                  { route: 'utilities-ca-access', label: 'Accountant / CA Access' },
+                  { route: 'utilities-barcode', label: 'Barcode Generator' },
+                  { route: 'utilities-bulk-items', label: 'Update Items in Bulk' },
+                  { route: 'utilities-import-tally', label: 'Import From Tally' },
+                  { route: 'utilities-import-parties', label: 'Import Parties' },
+                  { route: 'utilities-salesmen', label: 'Track Your Salesmen' },
+                  { route: 'utilities-export-tally', label: 'Exports To Tally' },
+                  { route: 'utilities-export-masters', label: 'Export Items & Parties' },
+                  { route: 'utilities-export-data', label: 'Export Full Data' },
+                  { route: 'utilities-verify-data', label: 'Verify & Heal My Data' },
+                  { route: 'utilities-recycle-bin', label: 'Recycle Bin' },
+                  { route: 'utilities-close-fy', label: 'Close Financial Year' },
+                ] as { route: AppRoute; label: string }[]
+              ).map((sub) => (
+                <button
+                  key={sub.route}
+                  onClick={() => navigate(sub.route)}
+                  className={cn(
+                    'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors truncate',
+                    currentRoute === sub.route
+                      ? 'text-emerald-400 font-bold bg-emerald-500/10'
+                      : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
           )}
-          title={sidebarCollapsed ? 'Utilities, Verify & Recycle Bin' : undefined}
-        >
-          <Wrench className="w-4 h-4 shrink-0 text-emerald-400" />
-          {!sidebarCollapsed && <span className="truncate">Utilities</span>}
-        </button>
+        </div>
 
         {/* 12. Sync & Google Cloud Backup */}
         <button
