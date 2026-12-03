@@ -43,6 +43,7 @@ import { canRoleViewActivityLogs, normalizeRole } from '../../utils/role-permiss
 import { useCompanyStore } from '../../store/company.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
+import { usePOSStore } from '../../store/pos.store';
 import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
 import { cn } from '../ui/button';
@@ -477,10 +478,11 @@ export const LeftSidebar: React.FC = () => {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
+                    usePOSStore.getState().startFreshPOSBill();
                     navigate('pos');
                   }}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Start New POS Sale (Alt+Z)"
+                  className="p-0.5 text-slate-300 hover:text-white rounded opacity-75 group-hover/item:opacity-100"
+                  title="Add POS Bill (Alt+Z)"
                 >
                   <Plus className="w-3 h-3" />
                 </button>

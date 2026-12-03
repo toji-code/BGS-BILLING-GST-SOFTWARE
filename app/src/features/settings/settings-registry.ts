@@ -98,6 +98,7 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
     label: 'POS & HARDWARE',
     subtitle: 'High-speed counter checkout, scanner & cash drawer',
     keys: [
+      'pos_default_print_mode',
       'pos_auto_print_receipt',
       'pos_auto_open_whatsapp',
       'pos_beep_on_scan',

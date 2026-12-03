@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { canRoleAccessRoute, canRoleManageCompanies, ROUTE_TITLES } from '../../utils/role-permissions';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
+import { usePOSStore } from '../../store/pos.store';
 import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
 import {
@@ -95,6 +96,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             return;
           case 'z':
             e.preventDefault();
+            usePOSStore.getState().startFreshPOSBill();
             navigateIfAllowed('pos');
             return;
           case 'm':

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Printer,
   X,
@@ -70,6 +70,21 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
   const [isPrinting, setIsPrinting] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const directPrintTriggeredRef = useRef(false);
+
+  const isDirectSalesPrint = Boolean(
+    isOpen &&
+      target &&
+      config.directSilentPrint &&
+      (target.kind === 'sale' ||
+        (target.kind === 'voucher' && target.voucher.kind === 'payment_in'))
+  );
+
+  useEffect(() => {
+    if (!isOpen) {
+      directPrintTriggeredRef.current = false;
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -84,7 +99,13 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
   useEffect(() => {
     if (!target) return;
     if (target.kind === 'sale' || target.kind === 'purchase') {
-      const initialMode = target.forceMode || config.defaultMode || 'regular';
+      const isPosTxn =
+        target.kind === 'sale' && Number((target.transaction as any)?.txn_sub_type) === 101;
+      const initialMode =
+        target.forceMode ||
+        (isPosTxn ? config.posDefaultPrintMode || 'thermal' : undefined) ||
+        (config.thermalMakeDefault ? 'thermal' : config.defaultMode) ||
+        'regular';
       setMode(initialMode);
       setSelectedPrinter(
         initialMode === 'thermal' ? config.thermalPrinterName : config.defaultRegularPrinter
@@ -103,6 +124,72 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
     setShowUpiQr(config.showUpiQr);
     setShowPrevBal(config.showPreviousBalance);
   }, [target, config]);
+
+  useEffect(() => {
+    if (!isDirectSalesPrint || !target || directPrintTriggeredRef.current) return;
+    directPrintTriggeredRef.current = true;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const container = document.getElementById('universal-print-document-root');
+        if (!container) {
+          onClose();
+          return;
+        }
+        const isPosTxn =
+          target.kind === 'sale' && Number((target.transaction as any)?.txn_sub_type) === 101;
+        const resolvedMode =
+          target.kind === 'sale'
+            ? target.forceMode ||
+              (isPosTxn ? config.posDefaultPrintMode || 'thermal' : undefined) ||
+              (config.thermalMakeDefault ? 'thermal' : config.defaultMode) ||
+              'regular'
+            : 'regular';
+        const isThermalMode = target.kind === 'sale' && resolvedMode === 'thermal';
+        const targetDevice = isThermalMode
+          ? config.thermalPrinterName
+          : config.defaultRegularPrinter;
+
+        const html = buildPrintableHtmlDocument({
+          bodyHtml: container.innerHTML,
+          title:
+            target.kind === 'sale'
+              ? `Invoice_${target.transaction.txn_ref_number_char || 'Doc'}`
+              : 'Payment_Receipt',
+          isThermal: isThermalMode,
+          paperSize: isThermalMode ? config.thermalPageSize : config.paperSize,
+          orientation: config.orientation,
+          marginTopMm: config.marginTopMm,
+          marginBottomMm: config.marginBottomMm,
+          marginLeftMm: config.marginLeftMm,
+          marginRightMm: config.marginRightMm,
+        });
+
+        if (html && window.api?.printHtml) {
+          await window.api.printHtml(html, {
+            silent: true,
+            deviceName: targetDevice || undefined,
+            isThermal: isThermalMode,
+            paperSize: isThermalMode ? config.thermalPageSize : config.paperSize,
+            orientation: config.orientation,
+            copies: isThermalMode ? config.thermalCopies || 1 : config.copies || 1,
+            marginTopMm: config.marginTopMm,
+            marginBottomMm: config.marginBottomMm,
+            marginLeftMm: config.marginLeftMm,
+            marginRightMm: config.marginRightMm,
+          });
+        } else {
+          window.print();
+        }
+      } catch (err) {
+        console.error('[UniversalPrintPreview] Direct silent print failed:', err);
+      } finally {
+        onClose();
+      }
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [isDirectSalesPrint, target, config, onClose]);
 
   if (!isOpen || !target) return null;
 
@@ -350,6 +437,63 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
   };
 
   const copyCount = isInvoiceTarget && mode === 'regular' ? Math.max(1, Math.min(3, copies)) : 1;
+
+  if (isDirectSalesPrint) {
+    const directDevice =
+      isInvoiceTarget && mode === 'thermal'
+        ? config.thermalPrinterName || 'Default Thermal Printer'
+        : config.defaultRegularPrinter || 'Default System Printer';
+
+    return (
+      <>
+        <div className="fixed bottom-4 right-4 z-[120] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700 flex items-center gap-2 text-xs font-semibold">
+          <Printer className="w-4 h-4 text-emerald-400 animate-pulse" />
+          <span>Printing directly to {directDevice}...</span>
+        </div>
+        <div className="fixed -left-[10000px] top-0 pointer-events-none opacity-0" aria-hidden="true">
+          <div id={containerId}>
+            {target.kind === 'sale' ? (
+              mode === 'thermal' ? (
+                <ThermalReceiptTemplate
+                  kind="sale"
+                  transaction={enrichedTransaction || target.transaction}
+                  config={effectiveConfig}
+                  company={activeCompany}
+                  bankAccounts={accounts}
+                  previousPartyBalance={resolvedPreviousPartyBalance}
+                />
+              ) : (
+                Array.from({ length: copyCount }).map((_, idx) => (
+                  <div key={idx} className="print-copy-page bg-white">
+                    <RegularInvoiceTemplate
+                      kind="sale"
+                      transaction={enrichedTransaction || target.transaction}
+                      config={effectiveConfig}
+                      company={activeCompany}
+                      bankAccounts={accounts}
+                      previousPartyBalance={resolvedPreviousPartyBalance}
+                      copyLabel={
+                        copyCount > 1
+                          ? effectiveConfig.copyLabels[idx] || `COPY ${idx + 1}`
+                          : undefined
+                      }
+                    />
+                  </div>
+                ))
+              )
+            ) : target.kind === 'voucher' ? (
+              <VoucherPrintTemplate
+                voucher={target.voucher}
+                config={effectiveConfig}
+                company={activeCompany}
+                previousPartyBalance={target.previousPartyBalance}
+              />
+            ) : null}
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <div

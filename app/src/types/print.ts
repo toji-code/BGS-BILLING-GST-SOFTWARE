@@ -92,6 +92,7 @@ export interface CustomTransactionTitles {
 export interface PrintConfig {
   // General mode & hardware
   defaultMode: 'regular' | 'thermal';
+  posDefaultPrintMode: 'thermal' | 'regular';
   regularTheme: RegularThemeId;
   paperSize: PaperSizeRegular;
   orientation: PrintOrientation;
@@ -203,6 +204,7 @@ export interface PrintConfig {
 
 export const DEFAULT_PRINT_CONFIG: PrintConfig = {
   defaultMode: 'regular',
+  posDefaultPrintMode: 'thermal',
   regularTheme: 'bgs-standard',
   paperSize: 'A4',
   orientation: 'portrait',

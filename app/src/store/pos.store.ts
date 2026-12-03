@@ -279,6 +279,7 @@ export interface POSState {
 
   // Cart tab actions
   addNewCartTab: () => void;
+  startFreshPOSBill: () => void;
   switchCartTab: (cartId: string) => void;
   closeCartTab: (cartId: string) => void;
 
@@ -419,6 +420,42 @@ export const usePOSStore = create<POSState>((set, get) => ({
         carts: [...state.carts, newTab],
         activeCartId: newTab.id,
         ...mirrorCart(newTab),
+        error: null,
+      };
+    });
+  },
+
+  startFreshPOSBill: () => {
+    set((state) => {
+      const current = state.carts.find((c) => c.id === state.activeCartId) || state.carts[0];
+      if (!current || current.cartItems.length === 0) {
+        const freshTab = {
+          ...createEmptyCartTab(1),
+          id: current?.id || `cart-${Date.now()}`,
+          label: current?.label || 'Cart #1',
+        };
+        const updatedCarts = state.carts.length
+          ? state.carts.map((t) => (t.id === freshTab.id ? freshTab : t))
+          : [freshTab];
+        return {
+          carts: updatedCarts,
+          activeCartId: freshTab.id,
+          ...mirrorCart(freshTab),
+          lastCompletedTxn: null,
+          lastReceiptSummary: null,
+          isReceiptModalOpen: false,
+          error: null,
+        };
+      }
+      const nextNum = state.carts.length + 1;
+      const newTab = createEmptyCartTab(nextNum);
+      return {
+        carts: [...state.carts, newTab],
+        activeCartId: newTab.id,
+        ...mirrorCart(newTab),
+        lastCompletedTxn: null,
+        lastReceiptSummary: null,
+        isReceiptModalOpen: false,
         error: null,
       };
     });
@@ -703,7 +740,6 @@ export const usePOSStore = create<POSState>((set, get) => ({
     set((state) =>
       updateActiveCart(state, (c) => {
         if (mode === 'credit') {
-          if (!c.selectedCustomerId) return c;
           return {
             ...c,
             tenderMode: 'credit',
@@ -730,6 +766,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
           tenderMode: mode,
           paymentModeId,
           isCreditSale: false,
+          customPaidAmount: null,
         };
       })
     );
@@ -790,9 +827,9 @@ export const usePOSStore = create<POSState>((set, get) => ({
     set((state) =>
       updateActiveCart(state, (c) => ({
         ...c,
-        isCreditSale: val && c.selectedCustomerId !== null,
-        tenderMode: val && c.selectedCustomerId !== null ? 'credit' : 'cash',
-        customPaidAmount: val && c.selectedCustomerId !== null ? 0 : null,
+        isCreditSale: val,
+        tenderMode: val ? 'credit' : c.tenderMode === 'credit' ? 'cash' : c.tenderMode,
+        customPaidAmount: val ? (c.customPaidAmount ?? 0) : null,
       }))
     );
   },
@@ -1045,8 +1082,8 @@ export const usePOSStore = create<POSState>((set, get) => ({
     const splitSum = round2((splitTenders.cash || 0) + (splitTenders.upi || 0) + (splitTenders.card || 0));
 
     let effectiveReceived = grandTotal;
-    if (tenderMode === 'credit' || (isCreditSale && selectedCustomerId)) {
-      effectiveReceived = selectedCustomerId ? Math.min(grandTotal, Math.max(0, customPaidAmount ?? 0)) : 0;
+    if (tenderMode === 'credit' || isCreditSale) {
+      effectiveReceived = Math.min(grandTotal, Math.max(0, customPaidAmount ?? 0));
     } else if (tenderMode === 'split') {
       effectiveReceived = Math.min(grandTotal, splitSum);
     }

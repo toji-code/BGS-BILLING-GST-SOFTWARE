@@ -118,6 +118,8 @@ export const POSBillingView: React.FC = () => {
     setLoyaltyRedeem,
     setNotes,
     setCustomPaidAmount,
+    setIsCreditSale,
+    isCreditSale,
     holdCurrentBill,
     recallHeldBill,
     deleteHeldBill,
@@ -1457,6 +1459,37 @@ export const POSBillingView: React.FC = () => {
               </div>
             </div>
 
+            {/* Payment Settlement Toggle (Default: Received / Paid in Full, optional Mark as Unpaid) */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-background border border-border">
+              <span className="text-[11px] font-bold text-muted-foreground">Payment Status</span>
+              <div className="inline-flex bg-secondary/70 p-0.5 rounded-md border border-border text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setIsCreditSale(false)}
+                  className={cn(
+                    'px-2.5 py-1 rounded transition-all',
+                    !isCreditSale && tenderMode !== 'credit'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Received (Paid)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCreditSale(true)}
+                  className={cn(
+                    'px-2.5 py-1 rounded transition-all',
+                    isCreditSale || tenderMode === 'credit'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Mark as Unpaid
+                </button>
+              </div>
+            </div>
+
             {/* 5-Button Payment Tender Bar */}
             <div className="grid grid-cols-5 gap-1.5">
               {(
@@ -1466,10 +1499,10 @@ export const POSBillingView: React.FC = () => {
                   { id: 'card', label: 'Card', keyHint: 'F10', icon: CreditCard, disabled: false },
                   {
                     id: 'credit',
-                    label: 'Credit',
+                    label: 'Unpaid',
                     keyHint: 'F11',
                     icon: Users,
-                    disabled: !selectedCustomerId,
+                    disabled: false,
                   },
                   { id: 'split', label: 'Split', keyHint: 'F12', icon: Split, disabled: false },
                 ] as Array<{ id: POSTenderMode; label: string; keyHint: string; icon: any; disabled: boolean }>
@@ -1587,27 +1620,34 @@ export const POSBillingView: React.FC = () => {
               </div>
             )}
 
-            {tenderMode === 'credit' && selectedCustomerId && (
-              <div className="p-2.5 rounded-xl border border-border bg-background flex items-center justify-between gap-3">
-                <div className="flex-1">
-                  <span className="text-[10px] font-bold text-muted-foreground block">
-                    Part-Payment Received Now (₹)
-                  </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={totals.grandTotal}
-                    value={customPaidAmount ?? 0}
-                    onChange={(e) => setCustomPaidAmount(parseFloat(e.target.value) || 0)}
-                    className="h-8 font-mono font-bold mt-0.5"
-                  />
+            {(tenderMode === 'credit' || isCreditSale) && (
+              <div className="p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5 space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex-1">
+                    <span className="text-[10px] font-bold text-muted-foreground block">
+                      Part-Payment Received Now (₹) — Leave 0 for Full Unpaid
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={totals.grandTotal}
+                      value={customPaidAmount ?? 0}
+                      onChange={(e) => setCustomPaidAmount(parseFloat(e.target.value) || 0)}
+                      className="h-8 font-mono font-bold mt-0.5 bg-background"
+                    />
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-muted-foreground block">Unpaid Balance Due</span>
+                    <span className="text-sm font-extrabold font-mono text-rose-500">
+                      ₹{totals.balanceDue.toFixed(2)}
+                    </span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-muted-foreground block">Ledger Credit Due</span>
-                  <span className="text-sm font-extrabold font-mono text-rose-500">
-                    ₹{totals.balanceDue.toFixed(2)}
-                  </span>
-                </div>
+                {!selectedCustomerId && (
+                  <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
+                    Walk-in Unpaid Bill — press F2 if you want to link a customer ledger account.
+                  </div>
+                )}
               </div>
             )}
 
@@ -1671,7 +1711,7 @@ export const POSBillingView: React.FC = () => {
                 onClick={() => triggerCheckout(false)}
                 className="h-10 text-xs font-bold"
               >
-                Complete Only
+                {isProcessing ? 'Saving...' : 'Save'}
               </Button>
               <Button
                 type="button"
@@ -1680,7 +1720,7 @@ export const POSBillingView: React.FC = () => {
                 className="col-span-2 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold gap-1.5 shadow-sm"
               >
                 <Printer className="w-4 h-4" />
-                <span>{isProcessing ? 'Processing...' : 'Complete & Print Bill [Ctrl+Enter]'}</span>
+                <span>{isProcessing ? 'Saving...' : 'Save & Print [Ctrl+Enter]'}</span>
               </Button>
             </div>
           </div>
@@ -1715,13 +1755,13 @@ export const POSBillingView: React.FC = () => {
             <strong className="text-foreground">F10</strong> Card
           </span>
           <span>
-            <strong className="text-foreground">F11</strong> Credit
+            <strong className="text-foreground">F11</strong> Unpaid
           </span>
           <span>
             <strong className="text-foreground">F12</strong> Split
           </span>
           <span>
-            <strong className="text-foreground">Ctrl+Enter</strong> Complete &amp; Print
+            <strong className="text-foreground">Ctrl+Enter</strong> Save &amp; Print
           </span>
         </div>
         <span>{activeCompany?.name || 'BGS POS Terminal'}</span>
@@ -1982,11 +2022,11 @@ export const POSBillingView: React.FC = () => {
       {/* Shift & Cash Drawer Modal */}
       <POSShiftModal />
 
-      {/* Receipt Print Preview Modal */}
+      {/* Receipt Print Preview / Direct Print Modal */}
       <InvoicePrintPreviewModal
         transaction={lastCompletedTxn}
         isOpen={isReceiptModalOpen || showFullPrintModal}
-        forceMode="thermal"
+        forceMode={printConfig.posDefaultPrintMode || 'thermal'}
         onClose={() => {
           closeReceiptModal();
           setShowFullPrintModal(false);

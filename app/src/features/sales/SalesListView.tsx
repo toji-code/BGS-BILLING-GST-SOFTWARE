@@ -320,14 +320,21 @@ export const SalesListView: React.FC = () => {
 
   if (isEditorOpen) {
     return (
-      <SaleInvoiceFormView
-        onClose={closeEditor}
-        onSuccess={() => {
-          loadTransactions();
-          loadStats();
-        }}
-        initialDocType={activeDocType}
-      />
+      <>
+        <SaleInvoiceFormView
+          onClose={closeEditor}
+          onSuccess={() => {
+            loadTransactions();
+            loadStats();
+          }}
+          initialDocType={activeDocType}
+        />
+        <InvoicePrintPreviewModal
+          isOpen={isPrintModalOpen}
+          onClose={closePrintModal}
+          transaction={printingTransaction}
+        />
+      </>
     );
   }
 

@@ -22,6 +22,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
+import { usePOSStore } from '../../store/pos.store';
 import {
   TXN_TYPE_DELIVERY_CHALLAN,
   TXN_TYPE_ESTIMATE,
@@ -192,12 +193,13 @@ export const TopQuickActions: React.FC = () => {
                 <button
                   onClick={() => {
                     setIsMoreOpen(false);
+                    usePOSStore.getState().startFreshPOSBill();
                     setCurrentRoute('pos');
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-50 text-slate-700 hover:text-slate-900 transition-colors text-left font-medium"
                 >
                   <Zap className="w-3.5 h-3.5 text-amber-500" />
-                  <span>High-Speed POS</span>
+                  <span>Add POS Bill</span>
                 </button>
               </div>
 

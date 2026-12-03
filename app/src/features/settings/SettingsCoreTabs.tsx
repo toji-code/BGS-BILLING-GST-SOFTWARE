@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Barcode,
   Building2,
@@ -6,7 +6,9 @@ import {
   FileSpreadsheet,
   Percent,
   Plus,
+  Printer,
   Receipt,
+  RefreshCw,
   Save,
   Shield,
   Sliders,
@@ -21,6 +23,8 @@ import { ACCENT_PALETTES, useAppSettingsStore } from '../../store/settings.store
 import { SidebarSizeOption, TextSizeOption, useUIStore } from '../../store/ui.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useTaxStore } from '../../store/tax.store';
+import { usePrintStore } from '../../store/print.store';
+import { PaperSizeThermal, THERMAL_THEMES, ThermalThemeId } from '../../types/print';
 
 export const SettingToggleRow: React.FC<{
   checked: boolean;
@@ -684,10 +688,174 @@ export const TransactionSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }
 
 export const PosHardwareSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) => {
   const { getBool, getVal, setSetting } = useAppSettingsStore();
+  const { config: printConfig, printers, loadConfig, loadPrinters, updateConfig } = usePrintStore();
+  const [refreshingPrinters, setRefreshingPrinters] = useState(false);
   const isHi = (k: string) => highlightKey === k;
+
+  useEffect(() => {
+    void loadConfig();
+    void loadPrinters();
+  }, [loadConfig, loadPrinters]);
+
+  const handleRefreshPrinters = async () => {
+    setRefreshingPrinters(true);
+    await loadPrinters();
+    setRefreshingPrinters(false);
+  };
 
   return (
     <div className="space-y-6 max-w-5xl">
+      {/* POS Printer & Thermal Default Configuration Card */}
+      <Card className="border-border shadow-sm bg-card">
+        <CardContent className="p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Printer className="w-4 h-4 text-primary" />
+              POS Printer &amp; Thermal Receipt Configuration
+            </h3>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="text-[10px] font-mono bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
+                POS Default: {(printConfig.posDefaultPrintMode || 'thermal') === 'thermal' ? 'Thermal Printer' : 'Regular A4/A5'}
+              </Badge>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleRefreshPrinters()}
+                className="h-7 text-[11px] gap-1"
+              >
+                <RefreshCw className={`w-3 h-3 ${refreshingPrinters ? 'animate-spin' : ''}`} />
+                Refresh Printers ({printers.length})
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">
+                Default Printer Mode for POS Bills
+              </label>
+              <select
+                value={printConfig.posDefaultPrintMode || 'thermal'}
+                onChange={(e) => {
+                  const val = (e.target.value === 'regular' ? 'regular' : 'thermal') as 'thermal' | 'regular';
+                  void updateConfig({ posDefaultPrintMode: val });
+                  void setSetting('pos_default_print_mode', val);
+                }}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background font-semibold"
+              >
+                <option value="thermal">Thermal Receipt Printer (Default for POS)</option>
+                <option value="regular">Regular Laser / Inkjet Printer (A4/A5)</option>
+              </select>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                POS bills automatically print using your selected default mode.
+              </p>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">
+                Select POS Thermal Printer
+              </label>
+              <select
+                value={printConfig.thermalPrinterName || ''}
+                onChange={(e) => void updateConfig({ thermalPrinterName: e.target.value })}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
+              >
+                <option value="">System Default Printer</option>
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.displayName || p.name} {p.isDefault ? '(Windows Default)' : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                Used for 58mm / 80mm / 104mm POS receipts &amp; cash drawer.
+              </p>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">
+                Select Regular Printer (A4 / A5 Bills)
+              </label>
+              <select
+                value={printConfig.defaultRegularPrinter || ''}
+                onChange={(e) => void updateConfig({ defaultRegularPrinter: e.target.value })}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
+              >
+                <option value="">System Default Printer</option>
+                {printers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.displayName || p.name} {p.isDefault ? '(Windows Default)' : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                Used if Regular Printer mode is chosen for invoices or POS.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-border">
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">Thermal Paper Roll Width</label>
+              <select
+                value={printConfig.thermalPageSize || '3inch'}
+                onChange={(e) => void updateConfig({ thermalPageSize: e.target.value as PaperSizeThermal })}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
+              >
+                <option value="2inch">2 Inch (58mm Roll)</option>
+                <option value="3inch">3 Inch (80mm Roll — Standard)</option>
+                <option value="4inch">4 Inch (104mm Wide Roll)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">Thermal Receipt Layout</label>
+              <select
+                value={printConfig.thermalTheme || 'theme2'}
+                onChange={(e) => void updateConfig({ thermalTheme: e.target.value as ThermalThemeId })}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
+              >
+                {THERMAL_THEMES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} — {t.subtitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold block mb-1">Receipt Copies per Print</label>
+              <Input
+                type="number"
+                min={1}
+                max={5}
+                value={printConfig.thermalCopies || 1}
+                onChange={(e) =>
+                  void updateConfig({ thermalCopies: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })
+                }
+                className="h-8 text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <SettingToggleRow
+              checked={Boolean(printConfig.directSilentPrint)}
+              onChange={(v) => void updateConfig({ directSilentPrint: v })}
+              label="Direct Print Directly (Skip BGS Print Preview)"
+              description="Print straight to your configured printer on Save & Print or Print click across POS & Sales"
+            />
+            <SettingToggleRow
+              checked={Boolean(printConfig.thermalAutoCut)}
+              onChange={(v) => void updateConfig({ thermalAutoCut: v })}
+              label="Auto-Cut Paper After Thermal Print"
+              description="Trim receipt roll cleanly after POS bill completion"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Card className="border-border shadow-sm bg-card">
           <CardContent className="p-5 space-y-3 text-xs">

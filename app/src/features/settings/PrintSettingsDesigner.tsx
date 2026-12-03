@@ -26,6 +26,7 @@ import {
   ThermalThemeId,
 } from '../../types/print';
 import { usePrintStore } from '../../store/print.store';
+import { Badge } from '../../components/ui/badge';
 import { useCompanyStore } from '../../store/company.store';
 import { useBankingStore } from '../../store/banking.store';
 import { RegularInvoiceTemplate } from '../../components/print/RegularInvoiceTemplate';
@@ -299,6 +300,47 @@ export const PrintSettingsDesigner: React.FC = () => {
           </button>
         </div>
 
+        {/* Print Click Behavior Bar (Universal Across Sales & POS) */}
+        <div className="p-3 bg-card border border-border rounded-xl shadow-xs space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-foreground">When Print or Save &amp; Print is Clicked (All Sales Pages)</div>
+              <div className="text-[10.5px] text-muted-foreground">
+                {config.directSilentPrint
+                  ? 'Prints directly to your selected printer without opening BGS Print Preview.'
+                  : 'Opens BGS Print Preview window so you can review before printing.'}
+              </div>
+            </div>
+            <Badge variant={config.directSilentPrint ? 'success' : 'outline'} className="text-[10px] shrink-0">
+              {config.directSilentPrint ? 'Direct Print' : 'Preview First'}
+            </Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateConfig({ directSilentPrint: false })}
+              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                !config.directSilentPrint
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Open BGS Print Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => updateConfig({ directSilentPrint: true })}
+              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                config.directSilentPrint
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Direct Print Directly
+            </button>
+          </div>
+        </div>
+
         {printerTab === 'regular' ? (
           <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden text-xs">
             {/* Regular Sub-Tabs (CHANGE LAYOUT | CHANGE COLORS | OPTIONS | TITLES) */}
@@ -500,8 +542,8 @@ export const PrintSettingsDesigner: React.FC = () => {
 
                     {toggle(
                       'directSilentPrint',
-                      'Direct Silent Print on "Save & Print"',
-                      'Skip preview modal & send directly to configured printer'
+                      'Direct Print Directly (Skip BGS Print Preview)',
+                      'Print immediately on Print / Save & Print across POS & all Sales pages'
                     )}
                   </div>
                 </>
@@ -989,7 +1031,48 @@ export const PrintSettingsDesigner: React.FC = () => {
             id="settings-live-print-preview"
             className={printerTab === 'regular' ? 'w-full max-w-[740px]' : 'w-fit'}
           >
-            {printerTab === 'regular' ? (
+            {/* Print Click Behavior Bar (Universal Across Sales & POS) */}
+        <div className="p-3 bg-card border border-border rounded-xl shadow-xs space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-foreground">When Print or Save &amp; Print is Clicked (All Sales Pages)</div>
+              <div className="text-[10.5px] text-muted-foreground">
+                {config.directSilentPrint
+                  ? 'Prints directly to your selected printer without opening BGS Print Preview.'
+                  : 'Opens BGS Print Preview window so you can review before printing.'}
+              </div>
+            </div>
+            <Badge variant={config.directSilentPrint ? 'success' : 'outline'} className="text-[10px] shrink-0">
+              {config.directSilentPrint ? 'Direct Print' : 'Preview First'}
+            </Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateConfig({ directSilentPrint: false })}
+              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                !config.directSilentPrint
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Open BGS Print Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => updateConfig({ directSilentPrint: true })}
+              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold transition-all ${
+                config.directSilentPrint
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Direct Print Directly
+            </button>
+          </div>
+        </div>
+
+        {printerTab === 'regular' ? (
               <div className="shadow-lg bg-white">
                 <RegularInvoiceTemplate
                   kind="sale"

@@ -37,6 +37,7 @@ function mergeWithDefaults(raw: Partial<PrintConfig> | null | undefined): PrintC
   return {
     ...DEFAULT_PRINT_CONFIG,
     ...raw,
+    posDefaultPrintMode: raw.posDefaultPrintMode || 'thermal',
     regularTheme: normalizedTheme,
     copyLabels: Array.isArray(raw.copyLabels) && raw.copyLabels.length === 3
       ? (raw.copyLabels as [string, string, string])
@@ -52,6 +53,8 @@ function syncLegacyKeys(cfg: PrintConfig): Record<string, string> {
   const b = (v: boolean) => (v ? '1' : '0');
   return {
     print_default_mode: cfg.defaultMode,
+    pos_default_print_mode: cfg.posDefaultPrintMode || 'thermal',
+    print_direct_silent: b(cfg.directSilentPrint),
     print_regular_theme: cfg.regularTheme,
     print_paper_size: cfg.paperSize,
     print_accent_color: cfg.accentColor,
@@ -88,6 +91,8 @@ async function persistConfig(cfg: PrintConfig): Promise<void> {
         window.api.setSetting('business_upi_id', cfg.upiId || ''),
         window.api.setSetting('business_upi_payee_name', cfg.upiPayeeName || ''),
         window.api.setSetting('print_default_mode', cfg.defaultMode),
+        window.api.setSetting('pos_default_print_mode', cfg.posDefaultPrintMode || 'thermal'),
+        window.api.setSetting('print_direct_silent', cfg.directSilentPrint ? '1' : '0'),
         window.api.setSetting('print_show_you_saved', cfg.showYouSaved ? '1' : '0'),
         window.api.setSetting('print_show_upi_qr', cfg.showUpiQr ? '1' : '0'),
         window.api.setSetting('print_paper_size', cfg.paperSize),

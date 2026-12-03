@@ -16,6 +16,8 @@ import {
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useSalesStore } from '../../store/sales.store';
+import { usePOSStore } from '../../store/pos.store';
+import { usePrintStore } from '../../store/print.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
@@ -47,6 +49,7 @@ export const POSSalesListView: React.FC = () => {
   const { setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { activeCompany } = useCompanyStore();
   const { cancelTransaction } = useSalesStore();
+  const posDefaultPrintMode = usePrintStore((s) => s.config.posDefaultPrintMode || 'thermal');
   const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
@@ -299,12 +302,15 @@ export const POSSalesListView: React.FC = () => {
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setCurrentRoute('pos')}
-            title="Start New High-Speed POS Sale (Alt+Z)"
+            onClick={() => {
+              usePOSStore.getState().startFreshPOSBill();
+              setCurrentRoute('pos');
+            }}
+            title="Start New High-Speed POS Bill (Alt+Z)"
             className="flex items-center gap-2 py-3 px-6 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow-md transition-all"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Add POS Sale</span>
+            <span>Add POS Bill</span>
             <kbd className="hidden sm:inline-block ml-1 text-[10px] bg-red-800/80 px-1.5 py-0.5 rounded font-mono">
               Alt+Z
             </kbd>
@@ -686,7 +692,7 @@ export const POSSalesListView: React.FC = () => {
           setPrintingTransaction(null);
         }}
         transaction={printingTransaction}
-        forceMode="thermal"
+        forceMode={posDefaultPrintMode}
       />
 
       <UniversalPrintPreviewModal
