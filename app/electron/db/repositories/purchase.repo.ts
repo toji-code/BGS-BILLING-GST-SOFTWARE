@@ -360,6 +360,13 @@ export class PurchaseRepository {
           .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
           .run(calc.balanceDue, input.txn_name_id);
       }
+
+      // H. Cash Drawer balance decrement when Purchase Bill is paid in Cash
+      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
+          .run(calc.amountReceived);
+      }
     }
 
     // RULE 3: Purchase Return / Debit Note (23) -> Decreases physical stock via store_stock + kb_items
@@ -409,6 +416,13 @@ export class PurchaseRepository {
         conn
           .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
           .run(calc.finalTotal, input.txn_name_id);
+      }
+
+      // Cash Drawer balance increment when Purchase Return refund received in Cash
+      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
+          .run(calc.amountReceived);
       }
     }
   }
@@ -522,6 +536,12 @@ export class PurchaseRepository {
           .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
           .run(txn.txn_balance_amount, txn.txn_name_id);
       }
+
+      if ((txn.txn_payment_type_id ?? 1) === 1 && (txn.txn_cash_amount || 0) > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
+          .run(txn.txn_cash_amount);
+      }
     } else if (txn.txn_type === TXN_TYPE_PURCHASE_RETURN) {
       for (const li of txn.line_items) {
         if (!li.item_id) continue;
@@ -551,6 +571,12 @@ export class PurchaseRepository {
         conn
           .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
           .run(txn.txn_total_amount, txn.txn_name_id);
+      }
+
+      if ((txn.txn_payment_type_id ?? 1) === 1 && (txn.txn_cash_amount || 0) > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
+          .run(txn.txn_cash_amount);
       }
     }
   }

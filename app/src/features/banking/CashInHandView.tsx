@@ -10,6 +10,7 @@ import {
   ExternalLink,
   XCircle,
   ArrowRightLeft,
+  CheckCircle2,
 } from 'lucide-react';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useBankingStore } from '../../store/banking.store';
@@ -27,7 +28,7 @@ import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrin
 import { exportReportToExcel } from '../../utils/export-utils';
 import { toLocalYMD } from '../../utils/date';
 
-type CashSortCol = 'type' | 'ref' | 'party' | 'date' | 'amount' | 'balance';
+type CashSortCol = 'type' | 'ref' | 'party' | 'date' | 'inflow' | 'outflow' | 'balance';
 
 export const CashInHandView: React.FC = () => {
   const {
@@ -40,7 +41,7 @@ export const CashInHandView: React.FC = () => {
     adjustCash,
     transferBankToBank,
   } = useBankingStore();
-  const { setCurrentRoute, setAnalyticsMode, openEditableTransaction } = useUIStore();
+  const { openEditableTransaction } = useUIStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -84,11 +85,35 @@ export const CashInHandView: React.FC = () => {
     return () => window.removeEventListener('bgs:data-changed', onChanged);
   }, [loadCashSummary, loadAccountStatement, startDate, endDate]);
 
-  const cashBalance = cashSummary?.cashInHandBalance ?? 0;
   const isCashStatementLoaded = accountStatement?.account.account_id === 1;
+  const cashBalance = isCashStatementLoaded
+    ? accountStatement.closingBalance
+    : (cashSummary?.cashInHandBalance ?? 0);
   const totalInflow = isCashStatementLoaded ? accountStatement.totalDeposits : 0;
   const totalOutflow = isCashStatementLoaded ? accountStatement.totalWithdrawals : 0;
   const netCashFlow = totalInflow - totalOutflow;
+
+  const periodStats = useMemo(() => {
+    const entries = isCashStatementLoaded ? accountStatement.entries : [];
+    const inCount = entries.filter((e) => e.deposit_amount > 0).length;
+    const outCount = entries.filter((e) => e.withdrawal_amount > 0).length;
+    const periodOpeningBalance =
+      entries.length > 0
+        ? Number(
+            (
+              entries[entries.length - 1].running_balance -
+              entries[entries.length - 1].deposit_amount +
+              entries[entries.length - 1].withdrawal_amount
+            ).toFixed(2)
+          )
+        : Number((accountStatement?.openingBalance ?? cashBalance).toFixed(2));
+    return {
+      totalCount: entries.length,
+      inCount,
+      outCount,
+      periodOpeningBalance,
+    };
+  }, [isCashStatementLoaded, accountStatement, cashBalance]);
 
   const filteredEntries = useMemo(() => {
     const raw = isCashStatementLoaded ? accountStatement.entries : [];
@@ -112,7 +137,8 @@ export const CashInHandView: React.FC = () => {
       ref: (r) => r.ref_number,
       party: (r) => r.party_or_desc,
       date: (r) => r.entry_date,
-      amount: (r) => (r.deposit_amount > 0 ? r.deposit_amount : -r.withdrawal_amount),
+      inflow: (r) => r.deposit_amount,
+      outflow: (r) => r.withdrawal_amount,
       balance: (r) => r.running_balance,
     }
   );
@@ -201,38 +227,34 @@ export const CashInHandView: React.FC = () => {
 
   return (
     <div className="p-6 max-w-[1600px] mx-auto space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+      {/* Executive Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-card border border-border/80 rounded-2xl p-5 shadow-sm">
+        <div className="flex items-center gap-3.5">
+          <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
             <Wallet className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-bold tracking-tight">Cash In Hand</h1>
-              <span
-                className={`px-3 py-1 rounded-full text-sm font-mono font-black border ${
-                  cashBalance >= 0
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-500 border-rose-500/30'
-                }`}
-              >
-                ₹{cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </span>
-              {cashBalance < 0 && (
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-500 border border-rose-500/30 flex items-center gap-1">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  Negative Cash Balance — Verify Opening Cash
+              {cashBalance >= 0 ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Drawer Reconciled
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-500 border border-rose-500/25 inline-flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" />
+                  Negative Drawer Balance — Adjust Opening Cash
                 </span>
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Physical cash register inflows, petty cash expenses, customer cash receipts &amp; adjustments
+              Physical cash register inflows from Cash &amp; POS sales, customer receipts, expenses, bank deposits &amp; adjustments
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -247,7 +269,7 @@ export const CashInHandView: React.FC = () => {
               });
               setIsContraOpen(true);
             }}
-            className="px-3.5 py-2 rounded-lg border border-border bg-secondary hover:bg-secondary/80 text-xs font-semibold flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl border border-border bg-secondary/80 hover:bg-secondary text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-primary" />
             <span>Deposit Cash to Bank</span>
@@ -264,7 +286,7 @@ export const CashInHandView: React.FC = () => {
               });
               setIsAdjustOpen(true);
             }}
-            className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Adjust Cash</span>
@@ -272,62 +294,78 @@ export const CashInHandView: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Compact Cash KPI Cards */}
+      {/* 4 Clean Reconciled KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl border border-border bg-card">
+        <div
+          className={`p-4 rounded-2xl border bg-card shadow-sm ${
+            cashBalance >= 0 ? 'border-emerald-500/25' : 'border-rose-500/35'
+          }`}
+        >
           <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>Current Cash Drawer Balance</span>
-            <Wallet className="w-4 h-4 text-emerald-500" />
+            <span>Current Drawer Balance</span>
+            <Wallet className={`w-4 h-4 ${cashBalance >= 0 ? 'text-emerald-500' : 'text-rose-500'}`} />
           </div>
           <div
-            className={`text-xl font-black font-mono mt-1.5 ${
+            className={`text-2xl font-black font-mono mt-1.5 ${
               cashBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
             }`}
           >
             ₹{cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </div>
+          <div className="text-[11px] text-muted-foreground mt-1 font-mono">
+            Account Opening: ₹{(accountStatement?.openingBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
         </div>
 
-        <div className="p-4 rounded-xl border border-border bg-card">
+        <div className="p-4 rounded-2xl border border-border bg-card shadow-sm">
           <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>Total Cash Inflow (Period)</span>
+            <span>Cash Inflow (Period)</span>
             <ArrowDownLeft className="w-4 h-4 text-emerald-500" />
           </div>
-          <div className="text-xl font-black font-mono mt-1.5 text-emerald-600 dark:text-emerald-400">
+          <div className="text-2xl font-black font-mono mt-1.5 text-emerald-600 dark:text-emerald-400">
             +₹{totalInflow.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </div>
+          <div className="text-[11px] text-muted-foreground mt-1">
+            {periodStats.inCount} cash inflow {periodStats.inCount === 1 ? 'entry' : 'entries'}
+          </div>
         </div>
 
-        <div className="p-4 rounded-xl border border-border bg-card">
+        <div className="p-4 rounded-2xl border border-border bg-card shadow-sm">
           <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>Total Cash Outflow (Period)</span>
+            <span>Cash Outflow (Period)</span>
             <ArrowUpRight className="w-4 h-4 text-rose-500" />
           </div>
-          <div className="text-xl font-black font-mono mt-1.5 text-rose-500">
+          <div className="text-2xl font-black font-mono mt-1.5 text-rose-500">
             -₹{totalOutflow.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-1">
+            {periodStats.outCount} cash outflow {periodStats.outCount === 1 ? 'entry' : 'entries'}
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border border-border bg-card">
+        <div className="p-4 rounded-2xl border border-border bg-card shadow-sm">
           <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>Net Cash Flow (In - Out)</span>
+            <span>Net Period Change</span>
             <TrendingUp className="w-4 h-4 text-blue-500" />
           </div>
           <div
-            className={`text-xl font-black font-mono mt-1.5 ${
+            className={`text-2xl font-black font-mono mt-1.5 ${
               netCashFlow >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'
             }`}
           >
             {netCashFlow >= 0 ? '+' : ''}₹{netCashFlow.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </div>
+          <div className="text-[11px] text-muted-foreground mt-1 font-mono">
+            Period Opening: ₹{periodStats.periodOpeningBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
         </div>
       </div>
 
-      {/* Filter Bar + Flow Pills */}
+      {/* Unified Filter Bar + Flow Pills */}
       <TransactionFilterBar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Search cash transactions, reference, party..."
+        searchPlaceholder="Search cash entries, invoice #, party..."
         activePreset={dateFilter}
         onPresetChange={(p, s, e) => {
           setDateFilter(p);
@@ -344,36 +382,38 @@ export const CashInHandView: React.FC = () => {
           setEndDate(d);
           setDateFilter('custom');
         }}
-        onAnalyticsClick={() => {
-          setAnalyticsMode('sales');
-          setCurrentRoute('sales-analytics');
-        }}
         onExportClick={handleExportExcel}
         exportTitle="Export Cash Ledger (.xlsx)"
         onPrintClick={handlePrint}
         printTitle="Print Cash Register"
       >
-        <div className="flex items-center gap-1.5 pt-2 border-t border-border/50 text-xs">
-          {(
-            [
-              ['ALL', 'All Cash Entries'],
-              ['IN', 'Cash In (+)'],
-              ['OUT', 'Cash Out (-)'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFlowFilter(id)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                flowFilter === id
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-secondary/40 text-muted-foreground hover:bg-secondary'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-xs">
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                ['ALL', `All Entries (${periodStats.totalCount})`],
+                ['IN', `Cash In (${periodStats.inCount})`],
+                ['OUT', `Cash Out (${periodStats.outCount})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setFlowFilter(id)}
+                className={`px-3 py-1 rounded-lg font-medium transition-all ${
+                  flowFilter === id
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'bg-secondary/50 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Showing <span className="font-semibold text-foreground">{sortedItems.length}</span> of{' '}
+            {periodStats.totalCount} register {periodStats.totalCount === 1 ? 'entry' : 'entries'}
+          </span>
         </div>
       </TransactionFilterBar>
 
@@ -387,22 +427,22 @@ export const CashInHandView: React.FC = () => {
                 <SortableTh label="Reference ID" sortKey="ref" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Party / Description" sortKey="party" sortState={sortState} onSort={toggleSort} />
                 <SortableTh label="Date" sortKey="date" sortState={sortState} onSort={toggleSort} />
-                <SortableTh label="Amount (₹)" sortKey="amount" sortState={sortState} onSort={toggleSort} align="right" />
-                <SortableTh label="Running Cash Balance (₹)" sortKey="balance" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Cash In (+₹)" sortKey="inflow" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Cash Out (-₹)" sortKey="outflow" sortState={sortState} onSort={toggleSort} align="right" />
+                <SortableTh label="Running Balance (₹)" sortKey="balance" sortState={sortState} onSort={toggleSort} align="right" />
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               {sortedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     No physical cash drawer entries found for this date range.
                   </td>
                 </tr>
               ) : (
                 sortedItems.map((entry) => {
                   const isIn = entry.deposit_amount > 0;
-                  const amt = isIn ? entry.deposit_amount : entry.withdrawal_amount;
                   return (
                     <tr
                       key={entry.id}
@@ -416,21 +456,34 @@ export const CashInHandView: React.FC = () => {
                       }`}
                     >
                       <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded bg-secondary text-foreground text-[10.5px] font-semibold">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${
+                            isIn
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                          }`}
+                        >
                           {entry.type_label}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-semibold">{entry.ref_number}</td>
+                      <td className="py-2.5 px-3 font-mono font-semibold text-foreground">{entry.ref_number}</td>
                       <td className="py-2.5 px-3 text-foreground">{entry.party_or_desc}</td>
-                      <td className="py-2.5 px-3 font-mono text-muted-foreground">{entry.entry_date}</td>
+                      <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{entry.entry_date}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {entry.deposit_amount > 0
+                          ? `+₹${entry.deposit_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                          : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-500">
+                        {entry.withdrawal_amount > 0
+                          ? `-₹${entry.withdrawal_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                          : '—'}
+                      </td>
                       <td
                         className={`py-2.5 px-3 text-right font-mono font-bold ${
-                          isIn ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                          entry.running_balance >= 0 ? 'text-foreground' : 'text-rose-500'
                         }`}
                       >
-                        {isIn ? '+' : '-'}₹{amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
                         ₹{entry.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td

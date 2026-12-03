@@ -127,8 +127,119 @@ export class BankingRepository {
       .run(entryId, params.creditCoaId, params.amount, params.creditNarration);
   }
 
+  /**
+   * Computes true chronological balance for an account directly from all SQLite transactions,
+   * cash adjustments, cleared cheques, and loan cash flows, and reconciles kb_bank_accounts.current_balance
+   * if any historical drift exists.
+   */
+  public syncAccountBalanceFromLedger(accountId: number): number {
+    const conn = this.getConn();
+    const accRow = conn
+      .prepare('SELECT account_id, opening_balance, current_balance, account_type FROM kb_bank_accounts WHERE account_id = ?')
+      .get(accountId) as any;
+    if (!accRow) return 0;
+
+    const isCash = accountId === 1 || accRow.account_type === 2;
+    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
+    const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+
+    let computed = Number(accRow.opening_balance || 0);
+
+    const txnSql = `
+      SELECT txn_type, txn_cash_amount, bank_account_id,
+             ${hasFromCol ? 'from_bank_account_id' : 'NULL as from_bank_account_id'}
+      FROM kb_transactions
+      WHERE txn_status != 4
+        AND COALESCE(cheque_number, '') = ''
+        AND (
+          bank_account_id = ?
+          ${hasFromCol ? 'OR from_bank_account_id = ?' : ''}
+          ${isCash ? 'OR (bank_account_id IS NULL AND COALESCE(txn_payment_type_id, 1) = 1 AND txn_cash_amount > 0)' : ''}
+        )
+    `;
+    const txns = conn.prepare(txnSql).all(...(hasFromCol ? [accountId, accountId] : [accountId])) as any[];
+    for (const t of txns) {
+      const amt = Number(t.txn_cash_amount || 0);
+      if (amt <= 0) continue;
+      if (
+        t.txn_type === TXN_TYPE_SALE_INVOICE ||
+        t.txn_type === TXN_TYPE_POS_SALE ||
+        t.txn_type === TXN_TYPE_PURCHASE_RETURN ||
+        t.txn_type === TXN_TYPE_PAYMENT_IN ||
+        t.txn_type === TXN_TYPE_CASH_ADD
+      ) {
+        computed += amt;
+      } else if (
+        t.txn_type === TXN_TYPE_SALE_RETURN ||
+        t.txn_type === TXN_TYPE_PURCHASE_BILL ||
+        t.txn_type === TXN_TYPE_PAYMENT_OUT ||
+        t.txn_type === TXN_TYPE_EXPENSE ||
+        t.txn_type === TXN_TYPE_CASH_REDUCE
+      ) {
+        computed -= amt;
+      } else if (t.txn_type === TXN_TYPE_BANK_TO_BANK) {
+        if (t.from_bank_account_id === accountId) computed -= amt;
+        else computed += amt;
+      }
+    }
+
+    if (isCash) {
+      const cashAdjs = conn
+        .prepare('SELECT adj_type, amount FROM kb_cash_adjustments')
+        .all() as any[];
+      for (const a of cashAdjs) {
+        const amt = Number(a.amount || 0);
+        computed += a.adj_type === TXN_TYPE_CASH_ADD ? amt : -amt;
+      }
+    }
+
+    const cheques = conn
+      .prepare('SELECT direction, amount FROM kb_cheque_register WHERE target_bank_id = ? AND status = ?')
+      .all(accountId, CHEQUE_STATUS_CLEARED) as any[];
+    for (const c of cheques) {
+      const amt = Number(c.amount || 0);
+      computed += c.direction === 'INWARD' ? amt : -amt;
+    }
+
+    const loanCols = conn.prepare('PRAGMA table_info(kb_loan_transactions)').all() as any[];
+    if (loanCols.some((c) => c.name === 'bank_account_id')) {
+      const loanTxns = conn
+        .prepare(`
+          SELECT lt.txn_kind, lt.principal_paid, lt.interest_paid, l.loan_type
+          FROM kb_loan_transactions lt
+          JOIN kb_loans l ON lt.loan_id = l.loan_id
+          WHERE lt.bank_account_id = ?
+        `)
+        .all(accountId) as any[];
+      for (const lt of loanTxns) {
+        const total = Number(lt.principal_paid || 0) + Number(lt.interest_paid || 0);
+        if (total <= 0) continue;
+        const isInflow =
+          lt.txn_kind === 'DISBURSAL' || lt.txn_kind === 'TOP_UP'
+            ? lt.loan_type === 'BORROWED'
+            : lt.loan_type === 'LENT';
+        computed += isInflow ? total : -total;
+      }
+    }
+
+    const rounded = Math.round(computed * 100) / 100;
+    const stored = Math.round(Number(accRow.current_balance || 0) * 100) / 100;
+    if (Math.abs(rounded - stored) > 0.01) {
+      conn
+        .prepare('UPDATE kb_bank_accounts SET current_balance = ? WHERE account_id = ?')
+        .run(rounded, accountId);
+    }
+    return rounded;
+  }
+
   public listBankAccounts(): BankAccount[] {
     const conn = this.getConn();
+    const activeIds = conn
+      .prepare('SELECT account_id FROM kb_bank_accounts WHERE is_active = 1')
+      .all() as Array<{ account_id: number }>;
+    for (const row of activeIds) {
+      this.syncAccountBalanceFromLedger(Number(row.account_id));
+    }
     const rows = conn
       .prepare(`
         SELECT 
@@ -286,14 +397,16 @@ export class BankingRepository {
   public getCashRegisterSummary(): CashRegisterSummary {
     const conn = this.getConn();
 
-    const cashRow = conn
+    const cashAcc = conn
       .prepare(`
-        SELECT current_balance FROM kb_bank_accounts 
+        SELECT account_id FROM kb_bank_accounts 
         WHERE account_id = 1 OR account_type = 2 OR account_name LIKE '%Cash%'
         ORDER BY account_id ASC LIMIT 1
       `)
       .get() as any;
-    const cashInHandBalance = Number(cashRow?.current_balance || 0);
+    const cashInHandBalance = cashAcc?.account_id
+      ? this.syncAccountBalanceFromLedger(Number(cashAcc.account_id))
+      : 0;
 
     const bankRow = conn
       .prepare(`
@@ -620,7 +733,7 @@ export class BankingRepository {
         AND (
           t.bank_account_id = ?
           ${hasFromCol ? 'OR t.from_bank_account_id = ?' : ''}
-          ${isCash ? 'OR (t.bank_account_id IS NULL AND t.txn_payment_type_id = 1 AND t.txn_cash_amount > 0)' : ''}
+          ${isCash ? 'OR (t.bank_account_id IS NULL AND COALESCE(t.txn_payment_type_id, 1) = 1 AND t.txn_cash_amount > 0)' : ''}
         )
       ORDER BY t.txn_date ASC, t.txn_id ASC
     `;
@@ -825,10 +938,17 @@ export class BankingRepository {
       totalWithdrawals += e.withdrawal_amount;
     }
 
+    const trueClosingBalance = Math.round(running * 100) / 100;
+    if (Math.abs(trueClosingBalance - Number(accountRow.current_balance || 0)) > 0.01) {
+      conn
+        .prepare('UPDATE kb_bank_accounts SET current_balance = ? WHERE account_id = ?')
+        .run(trueClosingBalance, accountId);
+    }
+
     return {
-      account,
+      account: { ...account, current_balance: trueClosingBalance },
       openingBalance: account.opening_balance,
-      closingBalance: account.current_balance,
+      closingBalance: trueClosingBalance,
       totalDeposits,
       totalWithdrawals,
       entries: filtered.reverse(), // newest first for crisp UI reading while keeping chronological running balances

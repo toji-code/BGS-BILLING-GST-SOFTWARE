@@ -53,7 +53,7 @@ export const BankAccountsView: React.FC = () => {
     transferBankToBank,
     adjustBankBalance,
   } = useBankingStore();
-  const { setCurrentRoute, setAnalyticsMode, openEditableTransaction } = useUIStore();
+  const { openEditableTransaction } = useUIStore();
 
   const bankAccounts = useMemo(
     () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
@@ -596,10 +596,6 @@ export const BankAccountsView: React.FC = () => {
                   onEndDateChange={(d) => {
                     setEndDate(d);
                     setDateFilter('custom');
-                  }}
-                  onAnalyticsClick={() => {
-                    setAnalyticsMode('sales');
-                    setCurrentRoute('sales-analytics');
                   }}
                   onExportClick={handleExportExcel}
                   exportTitle="Export Bank Statement (.xlsx)"

@@ -11,7 +11,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useBankingStore } from '../../store/banking.store';
-import { useUIStore } from '../../store/ui.store';
 import { FixedAsset } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -48,7 +47,6 @@ export const FixedAssetsView: React.FC = () => {
     disposeFixedAsset,
     deleteFixedAsset,
   } = useBankingStore();
-  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -353,10 +351,6 @@ export const FixedAssetsView: React.FC = () => {
         onEndDateChange={(d) => {
           setEndDate(d);
           setDateFilter('custom');
-        }}
-        onAnalyticsClick={() => {
-          setAnalyticsMode('purchase');
-          setCurrentRoute('sales-analytics');
         }}
         onExportClick={() =>
           exportReportToExcel('Fixed_Assets_Register', [

@@ -352,6 +352,19 @@ export class SalesRepository {
           .run(calc.balanceDue, input.txn_name_id);
       }
     }
+    if (txnType === TXN_TYPE_SALE_INVOICE || txnType === TXN_TYPE_POS_SALE) {
+      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
+          .run(calc.amountReceived);
+      }
+    } else if (txnType === TXN_TYPE_SALE_RETURN) {
+      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
+          .run(calc.amountReceived);
+      }
+    }
     // ESTIMATE (27), PROFORMA (83), SALE_ORDER (24): zero stock deduction, zero party balance change.
   }
 
@@ -421,6 +434,18 @@ export class SalesRepository {
         conn
           .prepare('UPDATE kb_names SET amount = amount + ?, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?')
           .run(txn.txn_balance_amount, txn.txn_name_id);
+      }
+    }
+
+    if ((txn.txn_payment_type_id ?? 1) === 1 && (txn.txn_cash_amount || 0) > 0) {
+      if (txn.txn_type === TXN_TYPE_SALE_INVOICE || txn.txn_type === TXN_TYPE_POS_SALE) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
+          .run(txn.txn_cash_amount);
+      } else if (txn.txn_type === TXN_TYPE_SALE_RETURN) {
+        conn
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
+          .run(txn.txn_cash_amount);
       }
     }
   }

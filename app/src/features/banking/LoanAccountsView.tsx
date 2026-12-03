@@ -10,7 +10,6 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useBankingStore } from '../../store/banking.store';
-import { useUIStore } from '../../store/ui.store';
 import { LoanAccount, LoanTransactionRecord } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -38,7 +37,6 @@ export const LoanAccountsView: React.FC = () => {
     recordLoanPayment,
     deleteLoan,
   } = useBankingStore();
-  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
 
   const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
   const [selectedLoanDetail, setSelectedLoanDetail] = useState<LoanAccount | null>(null);
@@ -516,10 +514,6 @@ export const LoanAccountsView: React.FC = () => {
                   onEndDateChange={(d) => {
                     setEndDate(d);
                     setDateFilter('custom');
-                  }}
-                  onAnalyticsClick={() => {
-                    setAnalyticsMode('purchase');
-                    setCurrentRoute('sales-analytics');
                   }}
                   onExportClick={() =>
                     exportReportToExcel(`Loan_History_${activeLoan.account_name}`, [

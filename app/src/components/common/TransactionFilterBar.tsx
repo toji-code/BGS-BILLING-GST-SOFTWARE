@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, FileSpreadsheet, Printer, Search } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
 import { DateRangePickers } from './CalendarDatePicker';
 import { toLocalYMD } from '../../utils/date';
 
@@ -77,7 +77,7 @@ interface TransactionFilterBarProps {
   onStartDateChange: (val: string) => void;
   onEndDateChange: (val: string) => void;
 
-  onAnalyticsClick: () => void;
+  onAnalyticsClick?: () => void;
   analyticsTitle?: string;
   onExportClick: () => void;
   exportTitle?: string;
@@ -109,26 +109,89 @@ export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
   children,
 }) => {
   return (
-    <div className="bg-card border border-border/80 rounded-2xl p-3.5 shadow-sm space-y-3">
-      <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
-        {/* Left: Compact Horizontal Search Bar + Optional Category/Filter Control */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="relative w-40 xl:w-44">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+    <div className="bg-card border border-border/80 rounded-2xl p-3.5 shadow-sm space-y-2.5">
+      {/* Row 1: Search, Optional Left Controls, Date Range & Action Toolbar */}
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-[210px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               onKeyDown={onSearchKeyDown}
               placeholder={searchPlaceholder}
-              className="w-full bg-secondary/30 border border-border rounded-xl pl-8 pr-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              className="w-full h-9 bg-secondary/35 border border-border rounded-xl pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35 focus:border-primary/40 transition-all"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           {extraLeftControls}
         </div>
 
-        {/* Middle: Time Presets (Default: This Month) */}
-        <div className="inline-flex flex-wrap items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-border text-[11px] font-medium">
+        {/* Right: Dual Calendar From/To Pickers + Export & Print Toolbar */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <DateRangePickers
+            startDate={startDate}
+            endDate={endDate}
+            onStartChange={onStartDateChange}
+            onEndChange={onEndDateChange}
+            variant="compact"
+          />
+
+          <div className="h-5 w-px bg-border/80 mx-0.5 hidden sm:block" />
+
+          <div className="flex items-center gap-1.5">
+            {onAnalyticsClick && (
+              <button
+                type="button"
+                onClick={onAnalyticsClick}
+                className="h-9 px-2.5 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card text-xs font-medium text-muted-foreground hover:text-blue-600 hover:border-blue-500/40 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 transition-colors"
+                title={analyticsTitle}
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
+                <span className="hidden xl:inline">Analytics</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onExportClick}
+              className="h-9 px-2.5 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card text-xs font-medium text-muted-foreground hover:text-emerald-600 hover:border-emerald-500/40 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 transition-colors"
+              title={exportTitle}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Excel</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onPrintClick}
+              className="h-9 px-2.5 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground hover:border-slate-400/50 hover:bg-secondary/70 transition-colors"
+              title={printTitle}
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Print</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Dedicated Single-Line Period Selector */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+        <div
+          className="inline-flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800/80 p-1 rounded-xl border border-border/70 overflow-x-auto max-w-full"
+          role="group"
+          aria-label="Quick date range presets"
+        >
           {PRESET_LABELS.map((preset) => {
             const isActive = activePreset === preset.id;
             return (
@@ -139,58 +202,16 @@ export const TransactionFilterBar: React.FC<TransactionFilterBarProps> = ({
                   const range = getPresetDateRange(preset.id);
                   onPresetChange(preset.id, range.startDate, range.endDate);
                 }}
-                className={`px-2 py-1 rounded-lg transition-all whitespace-nowrap ${
+                className={`px-3 py-1 rounded-lg text-[11.5px] leading-tight transition-all whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs font-bold'
-                    : 'text-muted-foreground hover:text-foreground'
+                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs ring-1 ring-border/60 font-semibold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-white/60 dark:hover:bg-slate-700/40 font-medium'
                 }`}
               >
                 {preset.label}
               </button>
             );
           })}
-        </div>
-
-        {/* Right: Dual Calendar From/To Pickers + Functional Analytics, Excel, Print Icons */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <DateRangePickers
-            startDate={startDate}
-            endDate={endDate}
-            onStartChange={onStartDateChange}
-            onEndChange={onEndDateChange}
-            variant="compact"
-          />
-
-          <div className="h-5 w-px bg-border mx-0.5 hidden sm:block" />
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onAnalyticsClick}
-              className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-blue-600 hover:bg-secondary transition-colors"
-              title={analyticsTitle}
-            >
-              <BarChart3 className="w-4 h-4 text-blue-600" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onExportClick}
-              className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-emerald-600 hover:bg-secondary transition-colors"
-              title={exportTitle}
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onPrintClick}
-              className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-              title={printTitle}
-            >
-              <Printer className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       </div>
 

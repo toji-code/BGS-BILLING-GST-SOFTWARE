@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { useBankingStore } from '../../store/banking.store';
 import { usePartyStore } from '../../store/party.store';
-import { useUIStore } from '../../store/ui.store';
 import {
   CHEQUE_STATUS_BOUNCED,
   CHEQUE_STATUS_CLEARED,
@@ -37,7 +36,6 @@ export const ChequesSettlementsView: React.FC = () => {
   const { accounts, cheques, loadAccounts, loadCheques, createCheque, updateChequeStatus } =
     useBankingStore();
   const { parties, loadParties } = usePartyStore();
-  const { setCurrentRoute, setAnalyticsMode } = useUIStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -382,10 +380,6 @@ export const ChequesSettlementsView: React.FC = () => {
         onEndDateChange={(d) => {
           setEndDate(d);
           setDateFilter('custom');
-        }}
-        onAnalyticsClick={() => {
-          setAnalyticsMode('sales');
-          setCurrentRoute('sales-analytics');
         }}
         onExportClick={handleExportExcel}
         exportTitle="Export Cheques (.xlsx)"
