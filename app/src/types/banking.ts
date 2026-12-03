@@ -214,3 +214,39 @@ export interface FixedAsset {
   notes?: string;
   created_at?: string;
 }
+
+export const UPI_VPA_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/;
+
+export interface BusinessUpiId {
+  id: number;
+  upi_id: string;
+  payee_name: string;
+  label: string;
+  bank_account_id: number | null;
+  bank_account_name?: string | null;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+  notes: string;
+  is_primary: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const CreateBusinessUpiSchema = z.object({
+  upi_id: z
+    .string()
+    .trim()
+    .regex(UPI_VPA_REGEX, 'Enter a valid UPI ID / VPA (e.g. name@okicici or 8197124565@ybl)'),
+  payee_name: z.string().trim().min(1, 'Payee / merchant name is required'),
+  label: z.string().trim().optional().default(''),
+  bank_account_id: z.number().int().positive().nullable().optional().default(null),
+  notes: z.string().trim().optional().default(''),
+  is_primary: z.boolean().optional().default(false),
+  is_active: z.boolean().optional().default(true),
+});
+
+export type CreateBusinessUpiInput = z.input<typeof CreateBusinessUpiSchema>;
+
+export const UpdateBusinessUpiSchema = CreateBusinessUpiSchema.partial();
+export type UpdateBusinessUpiInput = z.input<typeof UpdateBusinessUpiSchema>;

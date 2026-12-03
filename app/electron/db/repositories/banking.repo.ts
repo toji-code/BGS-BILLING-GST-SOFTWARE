@@ -14,6 +14,11 @@ import {
   AdjustCashSchema,
   BankTransferInput,
   BankTransferSchema,
+  BusinessUpiId,
+  CreateBusinessUpiInput,
+  CreateBusinessUpiSchema,
+  UpdateBusinessUpiInput,
+  UpdateBusinessUpiSchema,
   ChequeRecord,
   CreateChequeInput,
   CreateChequeSchema,
@@ -391,6 +396,354 @@ export class BankingRepository {
         is_default: Number(row.is_default || 0),
         is_active: Number(row.is_active || 1),
       };
+    });
+  }
+
+  public deleteBankAccount(
+    accountId: number,
+    reassignBankId?: number | null
+  ): { success: boolean; affectedUpiCount: number } {
+    const conn = this.getConn();
+    if (accountId === 1) {
+      throw new Error('Default Physical Cash Drawer account cannot be deleted.');
+    }
+
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT account_id, account_type, is_active FROM kb_bank_accounts WHERE account_id = ?')
+        .get(accountId) as any;
+      if (!existing || existing.account_type === 2) {
+        throw new Error('Bank account not found or cannot be deleted.');
+      }
+
+      const targetReassignId =
+        reassignBankId && reassignBankId > 1 && reassignBankId !== accountId
+          ? Number(
+              (
+                conn
+                  .prepare('SELECT account_id FROM kb_bank_accounts WHERE account_id = ? AND is_active = 1')
+                  .get(reassignBankId) as any
+              )?.account_id || 0
+            ) || null
+          : null;
+
+      const linkedUpiRow = conn
+        .prepare('SELECT COUNT(*) as c FROM business_upi_ids WHERE bank_account_id = ?')
+        .get(accountId) as any;
+      const affectedUpiCount = Number(linkedUpiRow?.c || 0);
+
+      if (affectedUpiCount > 0) {
+        conn
+          .prepare(
+            `UPDATE business_upi_ids
+             SET bank_account_id = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE bank_account_id = ?`
+          )
+          .run(targetReassignId, accountId);
+      }
+
+      // Soft-archive so historical vouchers referencing accountId preserve referential integrity
+      conn
+        .prepare('UPDATE kb_bank_accounts SET is_active = 0, is_default = 0 WHERE account_id = ?')
+        .run(accountId);
+
+      return { success: true, affectedUpiCount };
+    });
+  }
+
+  private mapUpiRow(r: any): BusinessUpiId {
+    return {
+      id: Number(r.id),
+      upi_id: String(r.upi_id || ''),
+      payee_name: String(r.payee_name || ''),
+      label: String(r.label || ''),
+      bank_account_id: r.bank_account_id !== null && r.bank_account_id !== undefined ? Number(r.bank_account_id) : null,
+      bank_account_name: r.bank_account_name || null,
+      bank_name: r.bank_name || null,
+      bank_account_number: r.bank_account_number || null,
+      notes: String(r.notes || ''),
+      is_primary: Number(r.is_primary) === 1,
+      is_active: Number(r.is_active) !== 0,
+      created_at: String(r.created_at || ''),
+      updated_at: String(r.updated_at || ''),
+    };
+  }
+
+  private syncPrimaryUpiToSettings(conn: SQLiteConnection): void {
+    const primary = conn
+      .prepare(
+        `SELECT upi_id, payee_name FROM business_upi_ids
+         WHERE is_active = 1
+         ORDER BY is_primary DESC, id ASC
+         LIMIT 1`
+      )
+      .get() as any;
+
+    const upsert = conn.prepare(`
+      INSERT INTO kb_settings (setting_key, setting_value)
+      VALUES (?, ?)
+      ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value
+    `);
+    upsert.run('business_upi_id', primary?.upi_id || '');
+    upsert.run('business_upi_payee_name', primary?.payee_name || '');
+  }
+
+  private ensureBusinessUpiTable(conn: SQLiteConnection): void {
+    conn.exec(`
+      CREATE TABLE IF NOT EXISTS business_upi_ids (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        upi_id TEXT NOT NULL,
+        payee_name TEXT NOT NULL,
+        label TEXT DEFAULT '',
+        bank_account_id INTEGER NULL REFERENCES kb_bank_accounts(account_id) ON DELETE SET NULL,
+        notes TEXT DEFAULT '',
+        is_primary INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  }
+
+  public listBusinessUpiIds(): BusinessUpiId[] {
+    const conn = this.getConn();
+    this.ensureBusinessUpiTable(conn);
+
+    // Clear any dangling links referencing archived/inactive banks cleanly
+    conn
+      .prepare(
+        `UPDATE business_upi_ids
+         SET bank_account_id = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE bank_account_id IS NOT NULL
+           AND bank_account_id NOT IN (SELECT account_id FROM kb_bank_accounts WHERE is_active = 1)`
+      )
+      .run();
+
+    const rows = conn
+      .prepare(`
+        SELECT
+          u.*,
+          COALESCE(NULLIF(b.account_name, ''), b.account_display_name) AS bank_account_name,
+          b.bank_name AS bank_name,
+          b.account_number AS bank_account_number
+        FROM business_upi_ids u
+        LEFT JOIN kb_bank_accounts b
+          ON u.bank_account_id = b.account_id AND b.is_active = 1
+        ORDER BY u.is_primary DESC, u.is_active DESC, u.id ASC
+      `)
+      .all() as any[];
+
+    return rows.map((r) => this.mapUpiRow(r));
+  }
+
+  public createBusinessUpiId(rawInput: CreateBusinessUpiInput): BusinessUpiId {
+    const input = CreateBusinessUpiSchema.parse(rawInput);
+    const conn = this.getConn();
+    this.ensureBusinessUpiTable(conn);
+
+    return conn.transaction(() => {
+      let validBankId: number | null = null;
+      if (input.bank_account_id !== null && input.bank_account_id !== undefined) {
+        const bankRow = conn
+          .prepare('SELECT account_id FROM kb_bank_accounts WHERE account_id = ? AND is_active = 1')
+          .get(input.bank_account_id) as any;
+        if (!bankRow) {
+          throw new Error('Selected bank account does not exist or is inactive.');
+        }
+        validBankId = Number(bankRow.account_id);
+      }
+
+      const activeCount = Number(
+        (conn.prepare('SELECT COUNT(*) as c FROM business_upi_ids WHERE is_active = 1').get() as any)?.c || 0
+      );
+      const shouldBePrimary = (input.is_primary || activeCount === 0) && input.is_active !== false;
+      if (shouldBePrimary) {
+        conn.prepare('UPDATE business_upi_ids SET is_primary = 0').run();
+      }
+
+      const label = input.label?.trim() || input.upi_id;
+      const res = conn
+        .prepare(`
+          INSERT INTO business_upi_ids (
+            upi_id, payee_name, label, bank_account_id, notes, is_primary, is_active, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        `)
+        .run(
+          input.upi_id,
+          input.payee_name,
+          label,
+          validBankId,
+          input.notes || '',
+          shouldBePrimary ? 1 : 0,
+          input.is_active === false ? 0 : 1
+        );
+
+      this.syncPrimaryUpiToSettings(conn);
+      const newId = Number(res.lastInsertRowid);
+      const row = conn
+        .prepare(`
+          SELECT
+            u.*,
+            COALESCE(NULLIF(b.account_name, ''), b.account_display_name) AS bank_account_name,
+            b.bank_name AS bank_name,
+            b.account_number AS bank_account_number
+          FROM business_upi_ids u
+          LEFT JOIN kb_bank_accounts b ON u.bank_account_id = b.account_id AND b.is_active = 1
+          WHERE u.id = ?
+        `)
+        .get(newId) as any;
+      return this.mapUpiRow(row);
+    });
+  }
+
+  public updateBusinessUpiId(id: number, rawInput: UpdateBusinessUpiInput): BusinessUpiId {
+    const input = UpdateBusinessUpiSchema.parse(rawInput);
+    const conn = this.getConn();
+    this.ensureBusinessUpiTable(conn);
+
+    return conn.transaction(() => {
+      const existing = conn.prepare('SELECT * FROM business_upi_ids WHERE id = ?').get(id) as any;
+      if (!existing) {
+        throw new Error(`Business UPI ID #${id} not found`);
+      }
+
+      let validBankId: number | null =
+        input.bank_account_id === undefined
+          ? existing.bank_account_id ?? null
+          : input.bank_account_id;
+
+      if (validBankId !== null && validBankId !== undefined) {
+        const bankRow = conn
+          .prepare('SELECT account_id FROM kb_bank_accounts WHERE account_id = ? AND is_active = 1')
+          .get(validBankId) as any;
+        if (!bankRow) {
+          throw new Error('Selected bank account does not exist or is inactive.');
+        }
+        validBankId = Number(bankRow.account_id);
+      }
+
+      const nextActive = input.is_active !== undefined ? (input.is_active ? 1 : 0) : Number(existing.is_active);
+      let nextPrimary =
+        input.is_primary !== undefined ? (input.is_primary ? 1 : 0) : Number(existing.is_primary);
+      if (nextActive === 0) {
+        nextPrimary = 0;
+      }
+
+      if (nextPrimary === 1) {
+        conn.prepare('UPDATE business_upi_ids SET is_primary = 0 WHERE id != ?').run(id);
+      }
+
+      conn
+        .prepare(`
+          UPDATE business_upi_ids SET
+            upi_id = ?,
+            payee_name = ?,
+            label = ?,
+            bank_account_id = ?,
+            notes = ?,
+            is_primary = ?,
+            is_active = ?,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `)
+        .run(
+          input.upi_id ?? existing.upi_id,
+          input.payee_name ?? existing.payee_name,
+          input.label !== undefined ? input.label || (input.upi_id ?? existing.upi_id) : existing.label,
+          validBankId,
+          input.notes ?? existing.notes,
+          nextPrimary,
+          nextActive,
+          id
+        );
+
+      // If this was previously primary and was deactivated/unset, auto-promote another active one if available
+      const primaryCount = Number(
+        (conn.prepare('SELECT COUNT(*) as c FROM business_upi_ids WHERE is_primary = 1 AND is_active = 1').get() as any)?.c || 0
+      );
+      if (primaryCount === 0) {
+        const fallback = conn
+          .prepare('SELECT id FROM business_upi_ids WHERE is_active = 1 ORDER BY id ASC LIMIT 1')
+          .get() as any;
+        if (fallback?.id) {
+          conn.prepare('UPDATE business_upi_ids SET is_primary = 1 WHERE id = ?').run(fallback.id);
+        }
+      }
+
+      this.syncPrimaryUpiToSettings(conn);
+      const row = conn
+        .prepare(`
+          SELECT
+            u.*,
+            COALESCE(NULLIF(b.account_name, ''), b.account_display_name) AS bank_account_name,
+            b.bank_name AS bank_name,
+            b.account_number AS bank_account_number
+          FROM business_upi_ids u
+          LEFT JOIN kb_bank_accounts b ON u.bank_account_id = b.account_id AND b.is_active = 1
+          WHERE u.id = ?
+        `)
+        .get(id) as any;
+      return this.mapUpiRow(row);
+    });
+  }
+
+  public setPrimaryBusinessUpiId(id: number): BusinessUpiId {
+    const conn = this.getConn();
+    this.ensureBusinessUpiTable(conn);
+
+    return conn.transaction(() => {
+      const existing = conn.prepare('SELECT * FROM business_upi_ids WHERE id = ?').get(id) as any;
+      if (!existing) {
+        throw new Error(`Business UPI ID #${id} not found`);
+      }
+
+      conn.prepare('UPDATE business_upi_ids SET is_primary = 0').run();
+      conn
+        .prepare(
+          'UPDATE business_upi_ids SET is_primary = 1, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+        )
+        .run(id);
+
+      this.syncPrimaryUpiToSettings(conn);
+      const row = conn
+        .prepare(`
+          SELECT
+            u.*,
+            COALESCE(NULLIF(b.account_name, ''), b.account_display_name) AS bank_account_name,
+            b.bank_name AS bank_name,
+            b.account_number AS bank_account_number
+          FROM business_upi_ids u
+          LEFT JOIN kb_bank_accounts b ON u.bank_account_id = b.account_id AND b.is_active = 1
+          WHERE u.id = ?
+        `)
+        .get(id) as any;
+      return this.mapUpiRow(row);
+    });
+  }
+
+  public deleteBusinessUpiId(id: number): boolean {
+    const conn = this.getConn();
+    this.ensureBusinessUpiTable(conn);
+
+    return conn.transaction(() => {
+      const existing = conn.prepare('SELECT id, is_primary FROM business_upi_ids WHERE id = ?').get(id) as any;
+      if (!existing) return false;
+
+      conn.prepare('DELETE FROM business_upi_ids WHERE id = ?').run(id);
+
+      if (Number(existing.is_primary) === 1) {
+        const nextActive = conn
+          .prepare('SELECT id FROM business_upi_ids WHERE is_active = 1 ORDER BY id ASC LIMIT 1')
+          .get() as any;
+        if (nextActive?.id) {
+          conn
+            .prepare('UPDATE business_upi_ids SET is_primary = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(nextActive.id);
+        }
+      }
+
+      this.syncPrimaryUpiToSettings(conn);
+      return true;
     });
   }
 

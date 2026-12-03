@@ -14,6 +14,8 @@ import {
   ExternalLink,
   XCircle,
   Building2,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useBankingStore } from '../../store/banking.store';
@@ -44,16 +46,19 @@ function maskAccountNumber(accNo?: string): string {
 export const BankAccountsView: React.FC = () => {
   const {
     accounts,
+    upiIds,
     accountStatement,
     loadAccounts,
+    loadUpiIds,
     loadCashSummary,
     loadAccountStatement,
     createAccount,
     updateAccount,
+    deleteAccount,
     transferBankToBank,
     adjustBankBalance,
   } = useBankingStore();
-  const { openEditableTransaction } = useUIStore();
+  const { openEditableTransaction, navigateToBusinessUpiForBank } = useUIStore();
 
   const bankAccounts = useMemo(
     () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
@@ -108,21 +113,25 @@ export const BankAccountsView: React.FC = () => {
   });
 
   const [upiPreviewBank, setUpiPreviewBank] = useState<BankAccount | null>(null);
+  const [deleteBankTarget, setDeleteBankTarget] = useState<BankAccount | null>(null);
+  const [reassignBankId, setReassignBankId] = useState<string>('');
 
   useEffect(() => {
     loadAccounts();
+    loadUpiIds();
     loadCashSummary();
-  }, [loadAccounts, loadCashSummary]);
+  }, [loadAccounts, loadUpiIds, loadCashSummary]);
 
   useEffect(() => {
     const onChanged = () => {
       loadAccounts();
+      loadUpiIds();
       loadCashSummary();
       if (selectedBankId) loadAccountStatement(selectedBankId, { startDate, endDate });
     };
     window.addEventListener('bgs:data-changed', onChanged);
     return () => window.removeEventListener('bgs:data-changed', onChanged);
-  }, [loadAccounts, loadCashSummary, loadAccountStatement, selectedBankId, startDate, endDate]);
+  }, [loadAccounts, loadUpiIds, loadCashSummary, loadAccountStatement, selectedBankId, startDate, endDate]);
 
   useEffect(() => {
     if (bankAccounts.length > 0 && (!selectedBankId || !bankAccounts.some((b) => b.account_id === selectedBankId))) {
@@ -141,6 +150,32 @@ export const BankAccountsView: React.FC = () => {
     () => bankAccounts.find((b) => b.account_id === selectedBankId) || null,
     [bankAccounts, selectedBankId]
   );
+
+  const activeBankLinkedUpiIds = useMemo(
+    () =>
+      activeBank
+        ? upiIds.filter((u) => u.bank_account_id === activeBank.account_id)
+        : [],
+    [upiIds, activeBank]
+  );
+
+  const targetBankLinkedUpiIds = useMemo(
+    () =>
+      deleteBankTarget
+        ? upiIds.filter((u) => u.bank_account_id === deleteBankTarget.account_id)
+        : [],
+    [upiIds, deleteBankTarget]
+  );
+
+  const handleConfirmDeleteBank = async () => {
+    if (!deleteBankTarget) return;
+    const targetId = reassignBankId ? Number(reassignBankId) : null;
+    const ok = await deleteAccount(deleteBankTarget.account_id, targetId);
+    if (ok) {
+      setDeleteBankTarget(null);
+      setReassignBankId('');
+    }
+  };
 
   const totalBankBalance = useMemo(
     () => bankAccounts.reduce((s, b) => s + Number(b.current_balance || 0), 0),
@@ -488,6 +523,20 @@ export const BankAccountsView: React.FC = () => {
                     {activeBank.upi_id && (
                       <span className="text-indigo-500 font-semibold">UPI: {activeBank.upi_id}</span>
                     )}
+                    {activeBankLinkedUpiIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToBusinessUpiForBank(activeBank.account_id)}
+                        className="font-sans inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-semibold transition-colors"
+                        title="View UPI IDs linked to this bank account"
+                      >
+                        <QrCode className="w-3 h-3" />
+                        <span>
+                          {activeBankLinkedUpiIds.length} Linked UPI{' '}
+                          {activeBankLinkedUpiIds.length === 1 ? 'ID' : 'IDs'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -511,6 +560,20 @@ export const BankAccountsView: React.FC = () => {
                     <Edit2 className="w-3.5 h-3.5" />
                     <span>Edit Bank</span>
                   </button>
+
+                  {activeBank.account_id > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReassignBankId('');
+                        setDeleteBankTarget(activeBank);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/15 text-rose-500 text-xs font-semibold flex items-center gap-1"
+                      title="Delete / Archive Bank Account"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
                   {/* Deposit / Withdraw Split Dropdown */}
                   <div className="relative">
@@ -1065,6 +1128,95 @@ export const BankAccountsView: React.FC = () => {
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* SAFE BANK DELETE / ARCHIVE MODAL (With UPI Reassign or Unlink Choice) */}
+      {deleteBankTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeleteBankTarget(null);
+          }}
+        >
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2 text-rose-500">
+                <AlertTriangle className="w-4 h-4" />
+                <h3 className="font-bold text-sm text-foreground">
+                  Remove Bank Account — {deleteBankTarget.account_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteBankTarget(null)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <XCircle className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-muted-foreground leading-relaxed">
+                This will remove <strong className="text-foreground">{deleteBankTarget.account_name}</strong> from active
+                Bank Accounts while preserving historical ledger vouchers.
+              </p>
+
+              {targetBankLinkedUpiIds.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2.5">
+                  <div className="font-semibold text-amber-700 dark:text-amber-300">
+                    {targetBankLinkedUpiIds.length} Business UPI{' '}
+                    {targetBankLinkedUpiIds.length === 1 ? 'ID is' : 'IDs are'} linked to this bank:
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {targetBankLinkedUpiIds.map((u) => (
+                      <span
+                        key={u.id}
+                        className="px-2 py-0.5 rounded bg-background/80 border border-border font-mono text-[11px]"
+                      >
+                        {u.upi_id}
+                      </span>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-foreground mb-1">
+                      What should happen to these UPI IDs?
+                    </label>
+                    <select
+                      value={reassignBankId}
+                      onChange={(e) => setReassignBankId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-background border border-border"
+                    >
+                      <option value="">Set as Unlinked (Standalone / Manual Settlement)</option>
+                      {bankAccounts
+                        .filter((b) => b.account_id !== deleteBankTarget.account_id)
+                        .map((b) => (
+                          <option key={b.account_id} value={b.account_id}>
+                            Reassign to {b.account_name} ({maskAccountNumber(b.account_number)})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setDeleteBankTarget(null)}
+                  className="px-4 py-2 rounded-lg bg-secondary font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteBank}
+                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                >
+                  {targetBankLinkedUpiIds.length > 0 ? 'Apply & Remove Bank' : 'Remove Bank Account'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -15,6 +15,7 @@ interface UIState {
   sidebarCollapsed: boolean;
   currentRoute: AppRoute;
   analyticsMode: 'sales' | 'purchase';
+  upiBankFilterId: number | null;
   isSearchOpen: boolean;
   isCompanyProfileModalOpen: boolean;
   dbHealth: DatabaseHealth | null;
@@ -27,6 +28,8 @@ interface UIState {
   toggleSidebar: () => void;
   setCurrentRoute: (route: AppRoute) => void;
   setAnalyticsMode: (mode: 'sales' | 'purchase') => void;
+  setUpiBankFilterId: (bankId: number | null) => void;
+  navigateToBusinessUpiForBank: (bankId: number | null) => void;
   setSearchOpen: (open: boolean) => void;
   setCompanyProfileModalOpen: (open: boolean) => void;
   openEditableTransaction: (txnId: number, txnType: number) => void;
@@ -71,6 +74,7 @@ export const useUIStore = create<UIState>((set) => ({
   sidebarCollapsed: false,
   currentRoute: 'dashboard',
   analyticsMode: 'sales',
+  upiBankFilterId: null,
   isSearchOpen: false,
   isCompanyProfileModalOpen: false,
   dbHealth: null,
@@ -128,6 +132,10 @@ export const useUIStore = create<UIState>((set) => ({
     });
   },
   setAnalyticsMode: (mode: 'sales' | 'purchase') => set({ analyticsMode: mode }),
+  setUpiBankFilterId: (bankId: number | null) => set({ upiBankFilterId: bankId }),
+  navigateToBusinessUpiForBank: (bankId: number | null) => {
+    set({ upiBankFilterId: bankId, currentRoute: 'banking-upi' });
+  },
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
   setCompanyProfileModalOpen: (open: boolean) => set({ isCompanyProfileModalOpen: open }),
   openEditableTransaction: (txnId: number, txnType: number) =>

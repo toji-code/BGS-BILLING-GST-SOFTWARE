@@ -128,6 +128,13 @@ contextBridge.exposeInMainWorld('api', {
   listBankAccounts: () => ipcRenderer.invoke('banking:list-accounts'),
   createBankAccount: (data: any) => ipcRenderer.invoke('banking:create-account', data),
   updateBankAccount: (id: number, data: any) => ipcRenderer.invoke('banking:update-account', id, data),
+  deleteBankAccount: (accountId: number, reassignBankId?: number | null) =>
+    ipcRenderer.invoke('banking:delete-account', accountId, reassignBankId),
+  listBusinessUpiIds: () => ipcRenderer.invoke('banking:list-upi-ids'),
+  createBusinessUpiId: (data: any) => ipcRenderer.invoke('banking:create-upi-id', data),
+  updateBusinessUpiId: (id: number, data: any) => ipcRenderer.invoke('banking:update-upi-id', id, data),
+  setPrimaryBusinessUpiId: (id: number) => ipcRenderer.invoke('banking:set-primary-upi-id', id),
+  deleteBusinessUpiId: (id: number) => ipcRenderer.invoke('banking:delete-upi-id', id),
   getCashRegisterSummary: () => ipcRenderer.invoke('banking:get-cash-summary'),
   adjustCash: (data: any) => ipcRenderer.invoke('banking:adjust-cash', data),
   adjustBankBalance: (data: any) => ipcRenderer.invoke('banking:adjust-bank-balance', data),

@@ -72,6 +72,9 @@ import {
   UpdateChequeStatusInput,
   LoanAccount,
   FixedAsset,
+  BusinessUpiId,
+  CreateBusinessUpiInput,
+  UpdateBusinessUpiInput,
 } from './banking';
 import {
   UnpaidInvoice,
@@ -259,6 +262,12 @@ export interface ElectronAPI {
   listBankAccounts: () => Promise<{ success: boolean; accounts?: BankAccount[]; error?: string }>;
   createBankAccount: (data: CreateBankAccountInput) => Promise<{ success: boolean; account?: BankAccount; error?: string }>;
   updateBankAccount: (id: number, data: UpdateBankAccountInput) => Promise<{ success: boolean; account?: BankAccount; error?: string }>;
+  deleteBankAccount: (accountId: number, reassignBankId?: number | null) => Promise<{ success: boolean; affectedUpiCount?: number; error?: string }>;
+  listBusinessUpiIds: () => Promise<{ success: boolean; upiIds?: BusinessUpiId[]; error?: string }>;
+  createBusinessUpiId: (data: CreateBusinessUpiInput) => Promise<{ success: boolean; upi?: BusinessUpiId; error?: string }>;
+  updateBusinessUpiId: (id: number, data: UpdateBusinessUpiInput) => Promise<{ success: boolean; upi?: BusinessUpiId; error?: string }>;
+  setPrimaryBusinessUpiId: (id: number) => Promise<{ success: boolean; upi?: BusinessUpiId; error?: string }>;
+  deleteBusinessUpiId: (id: number) => Promise<{ success: boolean; error?: string }>;
   getCashRegisterSummary: () => Promise<{ success: boolean; summary?: CashRegisterSummary; error?: string }>;
   adjustCash: (data: AdjustCashInput) => Promise<{ success: boolean; adjustment?: CashAdjustment; error?: string }>;
   adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<{ success: boolean; result?: any; error?: string }>;

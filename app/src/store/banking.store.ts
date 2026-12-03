@@ -13,6 +13,9 @@ import {
   CashRegisterSummary,
   LoanAccount,
   FixedAsset,
+  BusinessUpiId,
+  CreateBusinessUpiInput,
+  UpdateBusinessUpiInput,
 } from '../types/banking';
 
 function emitDataChanged() {
@@ -27,6 +30,7 @@ interface BankingState {
   cheques: ChequeRecord[];
   loans: LoanAccount[];
   fixedAssets: FixedAsset[];
+  upiIds: BusinessUpiId[];
   accountStatement: AccountStatementResult | null;
   loading: boolean;
   error: string | null;
@@ -48,6 +52,7 @@ interface BankingState {
   loadCheques: (filter?: any) => Promise<void>;
   loadLoans: () => Promise<void>;
   loadFixedAssets: () => Promise<void>;
+  loadUpiIds: () => Promise<void>;
   loadAccountStatement: (
     accountId: number,
     filter?: { startDate?: string; endDate?: string }
@@ -55,6 +60,11 @@ interface BankingState {
 
   createAccount: (data: CreateBankAccountInput) => Promise<boolean>;
   updateAccount: (id: number, data: UpdateBankAccountInput) => Promise<boolean>;
+  deleteAccount: (accountId: number, reassignBankId?: number | null) => Promise<boolean>;
+  createUpiId: (data: CreateBusinessUpiInput) => Promise<BusinessUpiId | null>;
+  updateUpiId: (id: number, data: UpdateBusinessUpiInput) => Promise<BusinessUpiId | null>;
+  setPrimaryUpiId: (id: number) => Promise<boolean>;
+  deleteUpiId: (id: number) => Promise<boolean>;
   adjustCash: (data: AdjustCashInput) => Promise<boolean>;
   adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<boolean>;
   transferBankToBank: (data: BankTransferInput) => Promise<boolean>;
@@ -81,6 +91,7 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   cheques: [],
   loans: [],
   fixedAssets: [],
+  upiIds: [],
   accountStatement: null,
   loading: false,
   error: null,
@@ -466,6 +477,102 @@ export const useBankingStore = create<BankingState>((set, get) => ({
       return false;
     } catch (err: any) {
       console.error('[BankingStore] deleteFixedAsset error:', err);
+      return false;
+    }
+  },
+
+  loadUpiIds: async () => {
+    try {
+      const res = await window.api.listBusinessUpiIds();
+      if (res.success && res.upiIds) {
+        set({ upiIds: res.upiIds });
+      }
+    } catch (err: any) {
+      console.error('[BankingStore] loadUpiIds error:', err);
+    }
+  },
+
+  deleteAccount: async (accountId: number, reassignBankId?: number | null) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.deleteBankAccount(accountId, reassignBankId);
+      if (res.success) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+          get().loadUpiIds(),
+        ]);
+        set({ loading: false });
+        emitDataChanged();
+        return true;
+      }
+      set({ error: res.error || 'Failed to delete bank account', loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  createUpiId: async (data: CreateBusinessUpiInput) => {
+    try {
+      const res = await window.api.createBusinessUpiId(data);
+      if (res.success && res.upi) {
+        await get().loadUpiIds();
+        emitDataChanged();
+        return res.upi;
+      }
+      set({ error: res.error || 'Failed to create UPI ID' });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message });
+      return null;
+    }
+  },
+
+  updateUpiId: async (id: number, data: UpdateBusinessUpiInput) => {
+    try {
+      const res = await window.api.updateBusinessUpiId(id, data);
+      if (res.success && res.upi) {
+        await get().loadUpiIds();
+        emitDataChanged();
+        return res.upi;
+      }
+      set({ error: res.error || 'Failed to update UPI ID' });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message });
+      return null;
+    }
+  },
+
+  setPrimaryUpiId: async (id: number) => {
+    try {
+      const res = await window.api.setPrimaryBusinessUpiId(id);
+      if (res.success) {
+        await get().loadUpiIds();
+        emitDataChanged();
+        return true;
+      }
+      set({ error: res.error || 'Failed to set primary UPI ID' });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message });
+      return false;
+    }
+  },
+
+  deleteUpiId: async (id: number) => {
+    try {
+      const res = await window.api.deleteBusinessUpiId(id);
+      if (res.success) {
+        await get().loadUpiIds();
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteUpiId error:', err);
       return false;
     }
   },

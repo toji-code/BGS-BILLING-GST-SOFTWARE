@@ -347,6 +347,102 @@ export class MigrationRunner {
         .run('019_company_social_hub');
       console.log('[Migration] 019_company_social_hub applied successfully.');
     }
+
+    // 20. Check if 020_business_upi_ids is applied
+    const applied020 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('020_business_upi_ids');
+
+    if (!applied020) {
+      console.log('[Migration] Applying 020_business_upi_ids.sql...');
+      this.db.transaction(() => {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS business_upi_ids (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            upi_id TEXT NOT NULL,
+            payee_name TEXT NOT NULL,
+            label TEXT DEFAULT '',
+            bank_account_id INTEGER NULL REFERENCES kb_bank_accounts(account_id) ON DELETE SET NULL,
+            notes TEXT DEFAULT '',
+            is_primary INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_business_upi_bank ON business_upi_ids(bank_account_id);
+          CREATE INDEX IF NOT EXISTS idx_business_upi_primary ON business_upi_ids(is_primary);
+          CREATE INDEX IF NOT EXISTS idx_business_upi_active ON business_upi_ids(is_active);
+        `);
+
+        // Migrate legacy JSON business_upi_profiles or single business_upi_id from kb_settings
+        const existingCount = Number(
+          (this.db.prepare('SELECT COUNT(*) as c FROM business_upi_ids').get() as any)?.c || 0
+        );
+        if (existingCount === 0) {
+          const profilesRow = this.db
+            .prepare("SELECT setting_value FROM kb_settings WHERE setting_key = 'business_upi_profiles'")
+            .get() as any;
+          let inserted = 0;
+          if (profilesRow?.setting_value) {
+            try {
+              const parsed = JSON.parse(profilesRow.setting_value);
+              if (Array.isArray(parsed)) {
+                const insStmt = this.db.prepare(`
+                  INSERT INTO business_upi_ids (
+                    upi_id, payee_name, label, bank_account_id, notes, is_primary, is_active
+                  ) VALUES (?, ?, ?, ?, ?, ?, 1)
+                `);
+                for (const p of parsed) {
+                  if (!p?.upi_id || !String(p.upi_id).includes('@')) continue;
+                  const bankId =
+                    p.bank_account_id &&
+                    this.db
+                      .prepare('SELECT account_id FROM kb_bank_accounts WHERE account_id = ? AND is_active = 1')
+                      .get(Number(p.bank_account_id))
+                      ? Number(p.bank_account_id)
+                      : null;
+                  insStmt.run(
+                    String(p.upi_id).trim(),
+                    String(p.payee_name || 'Business Merchant').trim(),
+                    String(p.label || p.upi_id).trim(),
+                    bankId,
+                    String(p.notes || '').trim(),
+                    p.is_primary ? 1 : 0
+                  );
+                  inserted++;
+                }
+              }
+            } catch {
+              // Ignore malformed legacy setting JSON
+            }
+          }
+
+          if (inserted === 0) {
+            const legacyUpiRow = this.db
+              .prepare("SELECT setting_value FROM kb_settings WHERE setting_key = 'business_upi_id'")
+              .get() as any;
+            const legacyPayeeRow = this.db
+              .prepare("SELECT setting_value FROM kb_settings WHERE setting_key = 'business_upi_payee_name'")
+              .get() as any;
+            const legacyUpi = String(legacyUpiRow?.setting_value || '').trim();
+            if (legacyUpi && legacyUpi.includes('@')) {
+              this.db
+                .prepare(`
+                  INSERT INTO business_upi_ids (
+                    upi_id, payee_name, label, bank_account_id, notes, is_primary, is_active
+                  ) VALUES (?, ?, 'Primary Business UPI', NULL, 'Migrated from Print Settings', 1, 1)
+                `)
+                .run(legacyUpi, String(legacyPayeeRow?.setting_value || 'Business Merchant').trim());
+            }
+          }
+        }
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('020_business_upi_ids');
+      console.log('[Migration] 020_business_upi_ids applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

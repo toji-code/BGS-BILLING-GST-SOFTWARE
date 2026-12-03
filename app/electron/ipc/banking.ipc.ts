@@ -11,6 +11,8 @@ import {
   BankTransferInput,
   CreateChequeInput,
   UpdateChequeStatusInput,
+  CreateBusinessUpiInput,
+  UpdateBusinessUpiInput,
 } from '../../src/types/banking';
 
 export function registerBankingIPC(): void {
@@ -323,6 +325,112 @@ export function registerBankingIPC(): void {
     } catch (err: any) {
       console.error('[IPC] banking:delete-fixed-asset error:', err);
       return { success: false, error: err.message || 'Failed to delete fixed asset' };
+    }
+  });
+
+  ipcMain.handle(
+    'banking:delete-account',
+    async (_event, accountId: number, reassignBankId?: number | null) => {
+      try {
+        const res = bankingRepo.deleteBankAccount(accountId, reassignBankId);
+        SyncEngineService.recordSyncMutation({
+          tableName: 'kb_bank_accounts',
+          pkValue: accountId,
+          operation: 'UPSERT',
+        });
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Archived bank account #${accountId} (${res.affectedUpiCount} UPI link(s) updated)`,
+          entityType: 'bank_account',
+          entityId: accountId,
+        });
+        return res;
+      } catch (err: any) {
+        console.error('[IPC] banking:delete-account error:', err);
+        return { success: false, error: err.message || 'Failed to delete bank account' };
+      }
+    }
+  );
+
+  // Business UPI IDs
+  ipcMain.handle('banking:list-upi-ids', async () => {
+    try {
+      const upiIds = bankingRepo.listBusinessUpiIds();
+      return { success: true, upiIds };
+    } catch (err: any) {
+      console.error('[IPC] banking:list-upi-ids error:', err);
+      return { success: false, error: err.message || 'Failed to load UPI IDs' };
+    }
+  });
+
+  ipcMain.handle('banking:create-upi-id', async (_event, input: CreateBusinessUpiInput) => {
+    try {
+      const upi = bankingRepo.createBusinessUpiId(input);
+      ActivityLoggerService.log({
+        actionType: 'CREATE',
+        moduleName: 'Cash & Bank',
+        description: `Created Business UPI ID "${upi.upi_id}" (${upi.label})`,
+        entityType: 'business_upi_id',
+        entityId: upi.id,
+      });
+      return { success: true, upi };
+    } catch (err: any) {
+      console.error('[IPC] banking:create-upi-id error:', err);
+      return { success: false, error: err.message || 'Failed to create Business UPI ID' };
+    }
+  });
+
+  ipcMain.handle('banking:update-upi-id', async (_event, id: number, input: UpdateBusinessUpiInput) => {
+    try {
+      const upi = bankingRepo.updateBusinessUpiId(id, input);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Cash & Bank',
+        description: `Updated Business UPI ID "${upi.upi_id}" (${upi.label})`,
+        entityType: 'business_upi_id',
+        entityId: upi.id,
+      });
+      return { success: true, upi };
+    } catch (err: any) {
+      console.error('[IPC] banking:update-upi-id error:', err);
+      return { success: false, error: err.message || 'Failed to update Business UPI ID' };
+    }
+  });
+
+  ipcMain.handle('banking:set-primary-upi-id', async (_event, id: number) => {
+    try {
+      const upi = bankingRepo.setPrimaryBusinessUpiId(id);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Cash & Bank',
+        description: `Set Primary Business UPI ID to "${upi.upi_id}"`,
+        entityType: 'business_upi_id',
+        entityId: upi.id,
+      });
+      return { success: true, upi };
+    } catch (err: any) {
+      console.error('[IPC] banking:set-primary-upi-id error:', err);
+      return { success: false, error: err.message || 'Failed to set primary Business UPI ID' };
+    }
+  });
+
+  ipcMain.handle('banking:delete-upi-id', async (_event, id: number) => {
+    try {
+      const ok = bankingRepo.deleteBusinessUpiId(id);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Deleted Business UPI ID #${id}`,
+          entityType: 'business_upi_id',
+          entityId: id,
+        });
+      }
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] banking:delete-upi-id error:', err);
+      return { success: false, error: err.message || 'Failed to delete Business UPI ID' };
     }
   });
 }

@@ -676,6 +676,15 @@ export const LeftSidebar: React.FC = () => {
                 Bank Accounts
               </button>
               <button
+                onClick={() => navigate('banking-upi')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'banking-upi' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                Business UPI ID
+              </button>
+              <button
                 onClick={() => navigate('banking-cash')}
                 className={cn(
                   'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
@@ -710,15 +719,6 @@ export const LeftSidebar: React.FC = () => {
                 )}
               >
                 Fixed Assets
-              </button>
-              <button
-                onClick={() => navigate('banking-upi')}
-                className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
-                  currentRoute === 'banking-upi' ? 'text-purple-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                Business UPI ID
               </button>
             </div>
           )}
