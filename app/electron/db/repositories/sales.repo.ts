@@ -66,7 +66,7 @@ export class SalesRepository {
       prefixRow = { prefix_val: defaultPrefix, sequence_num: 1 };
     }
 
-    // Vyapar 5-digit zero-padded sequential auto-increment: 00001, 00002, 00003...
+    // Standard 5-digit zero-padded sequential auto-increment: 00001, 00002, 00003...
     const seq = prefixRow.sequence_num || 1;
     const padded = String(seq).padStart(5, '0');
     const baseRef = prefixRow.prefix_val ? `${prefixRow.prefix_val}${padded}` : padded;

@@ -30,9 +30,14 @@ const STORAGE_KEY = 'billing_print_config_v2';
 
 function mergeWithDefaults(raw: Partial<PrintConfig> | null | undefined): PrintConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_PRINT_CONFIG };
+  const normalizedTheme =
+    (raw.regularTheme as string) === 'vyapar'
+      ? 'bgs-standard'
+      : raw.regularTheme || DEFAULT_PRINT_CONFIG.regularTheme;
   return {
     ...DEFAULT_PRINT_CONFIG,
     ...raw,
+    regularTheme: normalizedTheme,
     copyLabels: Array.isArray(raw.copyLabels) && raw.copyLabels.length === 3
       ? (raw.copyLabels as [string, string, string])
       : [...DEFAULT_PRINT_CONFIG.copyLabels],

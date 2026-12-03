@@ -80,11 +80,20 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
   copyLabel,
   previewOverrideTheme,
 }) => {
-  const theme = previewOverrideTheme || config.regularTheme;
+  const rawTheme = previewOverrideTheme || config.regularTheme;
+  const theme = (rawTheme as string) === 'vyapar' ? 'bgs-standard' : rawTheme;
   const isMono = config.blackAndWhiteMode || theme === 'mono-contrast';
   const accent = isMono ? '#000000' : config.accentColor || '#1d4ed8';
   const tintBg = isMono ? '#ffffff' : `${accent}10`;
-  const borderCol = isMono || theme === 'tally' || theme === 'double-border' ? '#1e293b' : '#cbd5e1';
+  const borderCol =
+    isMono ||
+    theme === 'tally' ||
+    theme === 'double-border' ||
+    theme === 'superstore-gst' ||
+    theme === 'distributor-grid' ||
+    theme === 'einvoice-logistics'
+      ? '#1e293b'
+      : '#cbd5e1';
 
   const isSale = kind === 'sale';
   const saleTxn = isSale ? (transaction as SalesTransaction) : null;
@@ -181,15 +190,25 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
 
   const isDoubleBorder = theme === 'double-border';
   const isBoldStrip = theme === 'bold-strip';
-  const isMinimal = theme === 'minimal';
+  const isMinimal = theme === 'minimal' || theme === 'service-consultancy';
   const isModern = theme === 'modern';
   const isTally = theme === 'tally' || theme === 'mono-contrast';
+  const isBgsStandard = theme === 'bgs-standard';
+  const isCorporateBanner = theme === 'corporate-banner';
+  const isEcommerceRetail = theme === 'ecommerce-retail';
+  const isEditorialStripe = theme === 'editorial-stripe';
+  const isSuperstoreGst = theme === 'superstore-gst';
+  const isDistributorGrid = theme === 'distributor-grid';
+  const isServiceConsultancy = theme === 'service-consultancy';
+  const isEinvoiceLogistics = theme === 'einvoice-logistics';
+  const isSolidTableHeader = isBoldStrip || isModern || isCorporateBanner || isEditorialStripe;
+  const isHairlineRows = isMinimal || isEcommerceRetail || isEditorialStripe || isServiceConsultancy;
 
   const outerFrameClass = isDoubleBorder
     ? 'border-4 border-double border-slate-900 p-4'
-    : isMinimal
+    : isMinimal || isEditorialStripe || isEcommerceRetail
       ? 'p-5'
-      : isModern
+      : isModern || isCorporateBanner
         ? 'border border-slate-200 rounded-lg p-5 shadow-none'
         : 'border border-slate-800 p-4';
 
@@ -226,7 +245,210 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
       </div>
 
       {/* HEADER */}
-      {isBoldStrip ? (
+      {isCorporateBanner ? (
+        <div className="mb-3 space-y-2.5">
+          <div
+            className="rounded-t-md px-4 py-3 text-white flex items-center justify-between"
+            style={{ backgroundColor: accent }}
+          >
+            <div className="flex items-center gap-3">
+              {logoElement && <div className="bg-white p-1 rounded">{logoElement}</div>}
+              <div>
+                <div className="text-base font-black uppercase tracking-wider leading-tight">
+                  {config.showCompanyName ? company?.name || 'My Business Enterprise' : docTitle}
+                </div>
+                <div className="text-[10px] tracking-widest uppercase opacity-90 font-semibold">
+                  {docTitle}
+                </div>
+              </div>
+            </div>
+            <div className="text-right text-[10px] font-mono opacity-95">
+              {config.showCompanyGstin && company?.gstin && <div>GSTIN: {company.gstin}</div>}
+              {config.showCompanyPhone && company?.phone && <div>Mobile: {company.phone}</div>}
+              {config.showCompanyAddress && company?.state && <div>{company.state}</div>}
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded px-2.5 py-1.5 bg-slate-100 text-[10px]">
+              <span className="text-slate-500 font-semibold">Invoice #: </span>
+              <span className="font-mono font-bold text-slate-900">{transaction.txn_ref_number_char}</span>
+            </div>
+            <div className="rounded px-2.5 py-1.5 bg-slate-100 text-[10px] text-center">
+              <span className="text-slate-500 font-semibold">Invoice Date: </span>
+              <span className="font-bold text-slate-900">{transaction.txn_date}</span>
+            </div>
+            <div className="rounded px-2.5 py-1.5 bg-slate-100 text-[10px] text-right">
+              <span className="text-slate-500 font-semibold">Due Date: </span>
+              <span className="font-bold text-slate-900">{transaction.txn_due_date || transaction.txn_date}</span>
+            </div>
+          </div>
+        </div>
+      ) : isEditorialStripe ? (
+        <div className="pb-3 mb-3 border-b-[3px]" style={{ borderColor: accent }}>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              {logoElement}
+              <div className="text-sm font-black uppercase tracking-widest mt-1" style={{ color: accent }}>
+                {docTitle}
+              </div>
+            </div>
+            <div className="text-right">
+              {config.showCompanyName && (
+                <h1 className="text-base font-black text-slate-950 uppercase tracking-tight">
+                  {company?.name || 'My Business Enterprise'}
+                </h1>
+              )}
+              {config.showCompanyGstin && company?.gstin && (
+                <div className="text-[10px] font-mono font-semibold text-slate-800">GSTIN {company.gstin}</div>
+              )}
+              {config.showCompanyAddress && company?.state && (
+                <div className="text-[10px] text-slate-600">{company.state}</div>
+              )}
+              {config.showCompanyPhone && company?.phone && (
+                <div className="text-[10px] font-mono text-slate-600">Mobile: {company.phone}</div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : isEcommerceRetail ? (
+        <div className="pb-3 mb-3 border-b border-slate-300">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-sm font-black uppercase tracking-wider" style={{ color: accent }}>
+              {docTitle}
+            </span>
+            <span className="text-[9.5px] font-bold uppercase tracking-widest text-slate-500">
+              {copyLabel || 'ORIGINAL FOR RECIPIENT'}
+            </span>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              {config.showCompanyName && (
+                <h1 className="text-base font-black text-slate-950 uppercase">
+                  {company?.name || 'My Business Enterprise'}
+                </h1>
+              )}
+              {config.showCompanyGstin && company?.gstin && (
+                <div className="text-[10px] font-mono font-bold text-slate-800">GSTIN: {company.gstin}</div>
+              )}
+              {config.showCompanyAddress && company?.state && (
+                <div className="text-[10px] text-slate-600">{company.state}</div>
+              )}
+              {config.showCompanyPhone && company?.phone && (
+                <div className="text-[10px] font-mono text-slate-600">Mobile: {company.phone}</div>
+              )}
+            </div>
+            {logoElement && <div className="shrink-0">{logoElement}</div>}
+          </div>
+        </div>
+      ) : isSuperstoreGst ? (
+        <div className="mb-2 border-b pb-2.5" style={{ borderColor: borderCol }}>
+          <div className="text-center font-black uppercase tracking-wider text-sm mb-2" style={{ color: accent }}>
+            {docTitle}
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="w-24 shrink-0">{logoElement}</div>
+            <div className="flex-1 text-center">
+              {config.showCompanyName && (
+                <h1 className="text-base font-black uppercase text-slate-950">
+                  {company?.name || 'My Business Enterprise'}
+                </h1>
+              )}
+              {config.showCompanyGstin && company?.gstin && (
+                <div className="text-[10px] font-mono font-semibold">GSTIN: {company.gstin}</div>
+              )}
+              {config.showCompanyAddress && company?.state && (
+                <div className="text-[10px] text-slate-600">{company.state}</div>
+              )}
+              {config.showCompanyPhone && company?.phone && (
+                <div className="text-[10px] font-mono text-slate-700">Mobile: {company.phone}</div>
+              )}
+            </div>
+            <div className="w-24 shrink-0 text-right text-[9.5px] font-semibold text-slate-600">
+              {copyLabel || 'ORIGINAL'}
+            </div>
+          </div>
+        </div>
+      ) : isDistributorGrid ? (
+        <div className="mb-0 border" style={{ borderColor: borderCol }}>
+          <div className="text-center font-bold uppercase text-xs py-1 border-b" style={{ borderColor: borderCol, color: accent }}>
+            {docTitle}
+          </div>
+          <div className="grid grid-cols-12">
+            <div className="col-span-6 p-2.5 border-r flex items-start gap-2.5" style={{ borderColor: borderCol }}>
+              {logoElement}
+              <div>
+                {config.showCompanyName && (
+                  <h1 className="text-sm font-black uppercase text-slate-950">{company?.name || 'My Business Enterprise'}</h1>
+                )}
+                {config.showCompanyGstin && company?.gstin && (
+                  <div className="text-[9.5px] font-mono font-bold">GSTIN {company.gstin}</div>
+                )}
+                {config.showCompanyAddress && company?.state && (
+                  <div className="text-[9.5px] text-slate-600">{company.state}</div>
+                )}
+                {config.showCompanyPhone && company?.phone && (
+                  <div className="text-[9.5px] font-mono text-slate-600">Mobile: {company.phone}</div>
+                )}
+              </div>
+            </div>
+            <div className="col-span-6 grid grid-cols-2 text-[10px]">
+              <div className="p-2 border-r border-b" style={{ borderColor: borderCol }}>
+                <div className="text-slate-500">Invoice #:</div>
+                <div className="font-mono font-bold">{transaction.txn_ref_number_char}</div>
+              </div>
+              <div className="p-2 border-b" style={{ borderColor: borderCol }}>
+                <div className="text-slate-500">Invoice Date:</div>
+                <div className="font-bold">{transaction.txn_date}</div>
+              </div>
+              <div className="p-2 border-r" style={{ borderColor: borderCol }}>
+                <div className="text-slate-500">Place of Supply:</div>
+                <div className="font-bold">{transaction.txn_place_of_supply || company?.state || 'Local'}</div>
+              </div>
+              <div className="p-2">
+                <div className="text-slate-500">Due Date:</div>
+                <div className="font-bold">{transaction.txn_due_date || transaction.txn_date}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : isEinvoiceLogistics ? (
+        <div className="pb-2.5 mb-2.5 border-b" style={{ borderColor: borderCol }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 flex-1">
+              {logoElement}
+              <div>
+                {config.showCompanyName && (
+                  <h1 className="text-base font-black uppercase text-slate-950">{company?.name || 'My Business Enterprise'}</h1>
+                )}
+                {config.showCompanyAddress && company?.state && (
+                  <div className="text-[10px] text-slate-600">{company.state}</div>
+                )}
+                <div className="flex flex-wrap gap-3 text-[10px] font-mono mt-0.5">
+                  {config.showCompanyGstin && company?.gstin && <span className="font-bold">GSTIN: {company.gstin}</span>}
+                  {config.showCompanyPhone && company?.phone && <span>Mobile: {company.phone}</span>}
+                </div>
+                {(saleTxn as { txn_irn_number?: string } | null)?.txn_irn_number && (
+                  <div className="text-[9px] font-mono text-slate-600 mt-1">
+                    IRN: {(saleTxn as { txn_irn_number?: string } | null)?.txn_irn_number}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="text-right shrink-0 flex flex-col items-end gap-1">
+              <div className="text-sm font-black uppercase tracking-wider" style={{ color: accent }}>
+                {docTitle}
+              </div>
+              {qrDataUrl && (
+                <img
+                  src={qrDataUrl}
+                  alt="IRN / UPI QR"
+                  className="w-16 h-16 border border-slate-300 p-0.5 bg-white object-contain"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      ) : isBoldStrip ? (
         <div
           className="rounded-md px-4 py-3 mb-3 flex items-center justify-between text-white"
           style={{ backgroundColor: accent }}
@@ -344,17 +566,19 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
       {/* PARTY & METADATA GRID */}
       <div
         className={`grid grid-cols-12 gap-3 mb-3 ${
-          isMinimal
+          isMinimal || isServiceConsultancy
             ? 'pb-2.5 border-b border-slate-200'
-            : isModern
+            : isModern || isCorporateBanner
               ? 'rounded-md border border-slate-200 p-2.5'
-              : 'border p-2.5'
+              : isDistributorGrid
+                ? 'border-x border-b p-2.5 mb-3'
+                : 'border p-2.5'
         }`}
         style={
-          !isMinimal
+          !isMinimal && !isServiceConsultancy
             ? {
                 borderColor: borderCol,
-                backgroundColor: isModern || theme === 'vyapar' ? tintBg : '#ffffff',
+                backgroundColor: isModern || isBgsStandard ? tintBg : '#ffffff',
               }
             : undefined
         }
@@ -428,12 +652,14 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
             style={{
               backgroundColor: isMono
                 ? '#f8fafc'
-                : isBoldStrip || isModern
+                : isSolidTableHeader
                   ? accent
-                  : tintBg,
-              color: isBoldStrip || isModern ? (isMono ? '#000000' : '#ffffff') : '#0f172a',
-              borderTop: `1px solid ${borderCol}`,
-              borderBottom: `1px solid ${borderCol}`,
+                  : isServiceConsultancy
+                    ? '#ffffff'
+                    : tintBg,
+              color: isSolidTableHeader ? (isMono ? '#000000' : '#ffffff') : '#0f172a',
+              borderTop: isHairlineRows ? '1px solid #cbd5e1' : `1px solid ${borderCol}`,
+              borderBottom: isHairlineRows ? `2px solid ${accent}` : `1px solid ${borderCol}`,
             }}
           >
             <th className="py-1.5 px-1.5 text-center border-x" style={{ borderColor: borderCol, width: 26 }}>
@@ -503,8 +729,9 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
                 key={idx}
                 className="border-b"
                 style={{
-                  borderColor: isMinimal ? '#e2e8f0' : borderCol,
-                  backgroundColor: theme === 'vyapar' && idx % 2 === 1 && !isMono ? '#f8fafc' : '#ffffff',
+                  borderColor: isHairlineRows ? '#e2e8f0' : borderCol,
+                  backgroundColor:
+                    (isBgsStandard || isSuperstoreGst) && idx % 2 === 1 && !isMono ? '#f8fafc' : '#ffffff',
                 }}
               >
                 <td className="py-1.5 px-1.5 text-center font-mono border-x" style={{ borderColor: borderCol }}>
@@ -757,8 +984,8 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
             className="px-2.5 py-2 flex justify-between items-center font-black text-[12.5px] border-t"
             style={{
               borderColor: borderCol,
-              backgroundColor: isBoldStrip || isModern ? accent : tintBg,
-              color: isBoldStrip || isModern ? (isMono ? '#000' : '#fff') : '#0f172a',
+              backgroundColor: isSolidTableHeader ? accent : isServiceConsultancy ? tintBg : tintBg,
+              color: isSolidTableHeader ? (isMono ? '#000' : '#fff') : '#0f172a',
             }}
           >
             <span>GRAND TOTAL</span>

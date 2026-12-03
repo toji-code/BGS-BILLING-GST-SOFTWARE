@@ -6,11 +6,18 @@ export type RegularThemeId =
   | 'tally'
   | 'modern'
   | 'minimal'
-  | 'vyapar'
+  | 'bgs-standard'
   | 'bold-strip'
   | 'compact-half'
   | 'double-border'
-  | 'mono-contrast';
+  | 'mono-contrast'
+  | 'corporate-banner'
+  | 'ecommerce-retail'
+  | 'editorial-stripe'
+  | 'superstore-gst'
+  | 'distributor-grid'
+  | 'service-consultancy'
+  | 'einvoice-logistics';
 
 export type ThermalThemeId = 'theme1' | 'theme2' | 'theme3' | 'theme4';
 
@@ -32,14 +39,21 @@ export interface ThermalThemeMeta {
 }
 
 export const REGULAR_THEMES: RegularThemeMeta[] = [
+  { id: 'bgs-standard', name: 'BGS Standard', subtitle: 'Balanced GST layout' },
   { id: 'tally', name: 'Classic GST Tally', subtitle: 'Crisp boxed grid' },
   { id: 'modern', name: 'Modern Executive', subtitle: 'Navy banner & cards' },
   { id: 'minimal', name: 'Minimalist Clean', subtitle: 'Airy borderless' },
-  { id: 'vyapar', name: 'Vyapar Standard', subtitle: 'Balanced GST layout' },
   { id: 'bold-strip', name: 'Bold Header Strip', subtitle: 'Full-width accent' },
   { id: 'compact-half', name: 'Compact A5 Half', subtitle: 'Dense half-page' },
   { id: 'double-border', name: 'Double-Border Classic', subtitle: 'Framed traditional' },
   { id: 'mono-contrast', name: 'Monochrome Laser', subtitle: 'Zero-fill B&W' },
+  { id: 'corporate-banner', name: 'Corporate Blue Banner', subtitle: 'Full-bleed top banner & pills' },
+  { id: 'ecommerce-retail', name: 'E-Commerce Retail Sheet', subtitle: 'Right logo & 3-col delivery' },
+  { id: 'editorial-stripe', name: 'Vibrant Accent Editorial', subtitle: 'Stripe rule & payment ledger' },
+  { id: 'superstore-gst', name: 'Boxed Superstore GST', subtitle: 'Framed retail + HSN matrix' },
+  { id: 'distributor-grid', name: 'FMCG Distributor Grid', subtitle: 'Split meta & Rate/Per ledger' },
+  { id: 'service-consultancy', name: 'Enterprise Consultancy', subtitle: 'Airy rules & bold Total box' },
+  { id: 'einvoice-logistics', name: 'E-Invoice & E-Way Pro', subtitle: 'IRN QR header & dispatch box' },
 ];
 
 export const THERMAL_THEMES: ThermalThemeMeta[] = [
@@ -189,7 +203,7 @@ export interface PrintConfig {
 
 export const DEFAULT_PRINT_CONFIG: PrintConfig = {
   defaultMode: 'regular',
-  regularTheme: 'vyapar',
+  regularTheme: 'bgs-standard',
   paperSize: 'A4',
   orientation: 'portrait',
   marginTopMm: 8,

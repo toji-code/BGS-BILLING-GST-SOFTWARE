@@ -16,15 +16,37 @@ export interface VypPreviewSummary {
   totalTransactions: number;
   totalInvoices: number;
   totalBankAccounts: number;
+  totalLoanAccounts?: number;
+  totalCheques?: number;
+  totalWarehouses?: number;
+  totalCategories?: number;
+  netReceivableBalance?: number;
+  netPayableBalance?: number;
+  totalStockQuantity?: number;
+  totalStockValue?: number;
   totalSettings: number;
   isValidVyp: boolean;
   error?: string;
+}
+
+export type VypConflictMode = 'clean_company' | 'skip' | 'update';
+export type VypHistoricalMode = 'carry_forward' | 'full_history';
+
+export interface VypMigrationSelections {
+  companyProfile: boolean;
+  parties: boolean;
+  items: boolean;
+  accounts: boolean;
+  historicalTransactions: boolean;
 }
 
 export interface VypImportOptions {
   vypFilePath: string;
   targetCompanyName: string;
   setAsActive?: boolean;
+  conflictMode?: VypConflictMode;
+  historicalMode?: VypHistoricalMode;
+  selections?: VypMigrationSelections;
 }
 
 export interface VypReconciliationAuditItem {
@@ -60,6 +82,12 @@ export interface VypImportResult {
     payments: number;
     bankAccounts: number;
     settings: number;
+    loans?: number;
+    cheques?: number;
+    categories?: number;
+    warehouses?: number;
+    skippedCount?: number;
+    updatedCount?: number;
   };
   reconciliation: VypReconciliationReport;
   error?: string;

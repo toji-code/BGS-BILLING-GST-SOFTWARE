@@ -1,7 +1,7 @@
 /**
  * Deterministic GST & Invoice Calculation Engine
  * Shared across frontend live previews and backend transactional persistence.
- * Implements 100% calculation parity with Indian GST laws and Vyapar specifications.
+ * Implements 100% calculation parity with Indian GST laws and BGS Billing specifications.
  */
 
 export const TAX_EXCLUSIVE = 1;

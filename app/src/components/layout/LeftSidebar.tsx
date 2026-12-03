@@ -869,6 +869,7 @@ export const LeftSidebar: React.FC = () => {
               {(
                 [
                   { route: 'utilities-import-items', label: 'Import Items' },
+                  { route: 'utilities-import-vyapar', label: 'Import From Vyapar' },
                   { route: 'utilities-setup-business', label: 'Set Up My Business' },
                   { route: 'utilities-ca-access', label: 'Accountant / CA Access' },
                   { route: 'utilities-barcode', label: 'Barcode Generator' },

@@ -161,6 +161,7 @@ export const App: React.FC = () => {
         return <ActivityLogsView />;
       case 'utilities':
       case 'utilities-import-items':
+      case 'utilities-import-vyapar':
       case 'utilities-setup-business':
       case 'utilities-ca-access':
       case 'utilities-barcode':

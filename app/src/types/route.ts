@@ -37,6 +37,7 @@ export type AppRoute =
   | 'data-portability'
   | 'utilities'
   | 'utilities-import-items'
+  | 'utilities-import-vyapar'
   | 'utilities-setup-business'
   | 'utilities-ca-access'
   | 'utilities-barcode'

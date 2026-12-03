@@ -43,6 +43,7 @@ import {
   RecycleBinWorkspace,
   VerifyHealDataWorkspace,
 } from './UtilitiesDiagnosticsWorkspace';
+import { VyaparMigrationWorkspace } from './VyaparMigrationWorkspace';
 
 interface UtilityToolMeta {
   route: AppRoute;
@@ -63,8 +64,16 @@ const UTILITY_TOOLS: UtilityToolMeta[] = [
     tone: 'bg-emerald-500/10 text-emerald-600',
   },
   {
+    route: 'utilities-import-vyapar',
+    title: '2. Import From Vyapar (.vyp)',
+    subtitle: '4-step read-only company, party, stock, account & balance migration wizard.',
+    badge: '4-Step Wizard',
+    icon: Database,
+    tone: 'bg-teal-500/10 text-teal-600',
+  },
+  {
     route: 'utilities-setup-business',
-    title: '2. Set Up My Business',
+    title: '3. Set Up My Business',
     subtitle: 'Interactive 7-step company profile, GSTIN, UPI & master checklist.',
     badge: 'Checklist',
     icon: Sparkles,
@@ -194,6 +203,8 @@ export const UtilitiesView: React.FC = () => {
     switch (currentRoute) {
       case 'utilities-import-items':
         return <ImportItemsWorkspace onFeedback={showToast} />;
+      case 'utilities-import-vyapar':
+        return <VyaparMigrationWorkspace onFeedback={showToast} />;
       case 'utilities-setup-business':
         return <SetupBusinessWorkspace />;
       case 'utilities-ca-access':

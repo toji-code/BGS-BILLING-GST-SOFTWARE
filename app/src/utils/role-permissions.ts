@@ -210,6 +210,7 @@ export const ROUTE_TITLES: Record<string, { moduleName: string; pageTitle: strin
   marketing: { moduleName: 'Marketing', pageTitle: 'Marketing & WhatsApp Studio' },
   utilities: { moduleName: 'Utilities', pageTitle: 'Business Utilities' },
   'utilities-import-items': { moduleName: 'Utilities', pageTitle: 'Import Items Wizard' },
+  'utilities-import-vyapar': { moduleName: 'Utilities', pageTitle: 'Import From Vyapar (.vyp)' },
   'utilities-setup-business': { moduleName: 'Utilities', pageTitle: 'Set Up My Business' },
   'utilities-ca-access': { moduleName: 'Utilities', pageTitle: 'Accountant / CA Access' },
   'utilities-barcode': { moduleName: 'Utilities', pageTitle: 'Barcode Generator' },

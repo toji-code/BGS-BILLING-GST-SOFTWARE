@@ -3,7 +3,7 @@
 ## 1. Executive Summary
 This document defines the unified, ground-up **Print Architecture, Print Settings Suite, Native Electron Print & PDF Engine, Dynamic UPI Payment QR System, MRP "You Saved" Engine, and Multi-Format Templates** across the entire billing application (`app/`).
 
-It combines Indian GST statutory compliance and industry benchmarks (**Vyapar, TallyPrime, Zoho Books, myBillBook, Marg ERP, QuickBooks**) with every feature visible in the reference screenshots:
+It combines Indian GST statutory compliance and industry benchmarks (**BGS Billing, TallyPrime, Enterprise ERP, Retail & Logistics**) with every feature visible in the reference screenshots:
 - **Split-Pane Live Interactive Designer** inside Settings → Print (`CHANGE LAYOUT`, `CHANGE COLORS`, `Printer Setup & Margins`, `Custom Transaction Names`, `Item Table Columns`, `Totals & HSN Summary`, `You Saved (MRP Savings)`, `Previous Balance Reminder`, `Business UPI QR & Bank`, `Signatures & Footer`) updating the right-hand preview in real time.
 - **Native Electron Print & PDF Engine** supporting Windows system printers (`getPrintersAsync()`), silent/direct printing, multi-copy labels (`ORIGINAL FOR RECIPIENT`, `DUPLICATE FOR TRANSPORTER`, `TRIPLICATE FOR SUPPLIER`), exact `A4`, `A5`, `Letter`, `58mm (2 Inch)`, `80mm (3 Inch)`, `104mm (4 Inch)` thermal paper widths, and native Chromium `printToPDF()`.
 - **Unified App-Wide Print Modal & Templates** covering Invoices, POS Thermal Slips, Purchase Bills, Payment-In/Out Vouchers, Expenses, Party Statements, Item Stock Valuation Lists, Bank/Cash Registers, Accounting Statements, and Financial Reports.
@@ -12,17 +12,24 @@ It combines Indian GST statutory compliance and industry benchmarks (**Vyapar, T
 
 ## 2. Print Feature Matrix (Industry Benchmark + Screenshot Parity)
 
-### A. Regular Printer (`A4`, `A5`, `Letter`) — 8 Distinct Themes
+### A. Regular Printer (`A4`, `A5`, `Letter`) — 15 Distinct Themes
 | Theme ID | Display Name | Visual Style & Target Industry |
 |---|---|---|
+| `bgs-standard` | **BGS Standard** | Classic dual-header Bill To / Invoice Details card, striped table, bottom-left Bank/QR + bottom-right Amount Summary |
 | `tally` | **Classic GST Tally** | Crisp monochrome boxed grid, bold black rules, dense CA/auditor structure, right-aligned GST & HSN breakdown |
-| `modern` | **Modern Executive Navy** | Rounded cards, Navy/accent top banner, subtle tinted totals box, clean sans-serif hierarchy |
+| `modern` | **Modern Executive** | Rounded cards, Navy/accent top banner, subtle tinted totals box, clean sans-serif hierarchy |
 | `minimal` | **Minimalist Clean** | Borderless airy spacing, thin hairline dividers, generous whitespace for retail & services |
-| `vyapar` | **Vyapar Standard** | Classic dual-header Bill To / Invoice Details card, striped table, bottom-left Bank/QR + bottom-right Amount Summary |
 | `bold-strip` | **Bold Header Strip** | Full-bleed accent header strip with inverted white business title, bold badge document type, strong subtotal card |
-| `compact-half` | **Compact GST (A5/Half)** | Tight padding & condensed typography tuned for A5 landscape/portrait half-page stationery |
-| `double-border` | **Double-Border Traditional** | Ornate traditional outer double-frame border, centered company masthead, classic Indian Vyapari/Kirana layout |
-| `mono-contrast` | **Monochrome High-Contrast** | Pure 1-bit `#000000` ink-saver laser layout (`0` background fills) for fast dot-matrix & monochrome laser printers |
+| `compact-half` | **Compact A5 Half** | Tight padding & condensed typography tuned for A5 landscape/portrait half-page stationery |
+| `double-border` | **Double-Border Classic** | Ornate traditional outer double-frame border, centered company masthead, classic Indian traditional layout |
+| `mono-contrast` | **Monochrome Laser** | Pure 1-bit `#000000` ink-saver laser layout (`0` background fills) for fast dot-matrix & monochrome laser printers |
+| `corporate-banner` | **Corporate Blue Banner** | Full-width banner header, 3 metadata pills (`Invoice #`, `Date`, `Due Date`), shaded Total badge |
+| `ecommerce-retail` | **E-Commerce Retail Sheet** | Right-aligned brand logo, 3-column Customer/Billing/Supply grid, bottom stamp + UPI QR |
+| `editorial-stripe` | **Vibrant Accent Editorial** | Bold accent divider stripe, right-aligned company GSTIN, saturated accent table header, inline payment log |
+| `superstore-gst` | **Boxed Superstore GST** | Strict framed box layout with Dispatch From, full vertical grid, paid badge & embedded HSN matrix |
+| `distributor-grid` | **FMCG Distributor Grid** | Framed top header with split meta, Rate/Per grid columns, full HSN/SAC summary & split Notes/Terms |
+| `service-consultancy` | **Enterprise Consultancy** | Clean whitespace, hairline table rules, boxed Total highlight & left-aligned Receiver's Signature |
+| `einvoice-logistics` | **E-Invoice & E-Way Pro** | IRN/Acknowledgement header with top-right IRN QR, E-Way Bill & Vehicle No. cells + full HSN table |
 
 ### B. Thermal Printer (`ESC/POS` 2" `58mm`, 3" `68/80mm`, 4" `88/104mm`) — 4 Themes
 | Theme ID | Display Name | Layout Signature |

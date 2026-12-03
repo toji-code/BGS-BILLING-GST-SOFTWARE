@@ -330,12 +330,14 @@ export const PrintSettingsDesigner: React.FC = () => {
             <div className="p-4 space-y-5 max-h-[68vh] overflow-y-auto">
               {regularSubTab === 'layout' && (
                 <>
-                  {/* 8 Theme Grid */}
+                  {/* 15 Theme Grid */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-foreground">Invoice Layout Themes (8)</span>
+                      <span className="font-bold text-foreground">
+                        Invoice Layout Themes ({REGULAR_THEMES.length})
+                      </span>
                       <span className="text-[10px] text-primary font-semibold uppercase">
-                        {config.regularTheme}
+                        {REGULAR_THEMES.find((t) => t.id === config.regularTheme)?.name || config.regularTheme}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -945,7 +947,7 @@ export const PrintSettingsDesigner: React.FC = () => {
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary" />
             <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Live Interactive Preview ({printerTab === 'regular' ? config.regularTheme : config.thermalTheme})
+              Live Interactive Preview ({printerTab === 'regular' ? (REGULAR_THEMES.find((t) => t.id === config.regularTheme)?.name || config.regularTheme) : (THERMAL_THEMES.find((t) => t.id === config.thermalTheme)?.name || config.thermalTheme)})
             </span>
           </div>
 
