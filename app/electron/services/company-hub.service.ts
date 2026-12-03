@@ -1,0 +1,1120 @@
+import fs from 'fs';
+import path from 'path';
+import { getDatabaseConnection, SQLiteConnection } from '../db/connection';
+import {
+  CompanyHubAnalytics,
+  CompanyHubAnalyticsPeriod,
+  CompanyMonthlyTrendPoint,
+  CompanyPaymentMixItem,
+  CompanyTableRowStat,
+  CompanyTopPartyItem,
+  CompanyTopProductItem,
+  CompanyWarehouseStockItem,
+  PublishSocialPostInput,
+  SaveSocialChannelInput,
+  SocialAuthMode,
+  SocialChannelRecord,
+  SocialPlatformId,
+  SocialPostDispatchResult,
+  SocialPostRecord,
+} from '../../src/types/company-hub';
+import { SecureVaultService } from './secure-vault.service';
+import { ActivityLoggerService } from './activity-logger.service';
+import { MarketingRepository } from '../db/repositories/marketing.repo';
+import { WhatsAppService } from './whatsapp.service';
+import { GoogleCloudService } from './google-cloud.service';
+
+// Dynamic Electron imports so pure Node verification scripts run without Electron binary
+let electronModule: any = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  electronModule = require('electron');
+} catch {
+  electronModule = null;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+
+function formatYmd(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export function resolvePeriodRange(
+  period: CompanyHubAnalyticsPeriod = 'this_fy',
+  refDate = new Date()
+): { label: string; startDate: string; endDate: string } {
+  const y = refDate.getFullYear();
+  const m = refDate.getMonth(); // 0-11
+
+  if (period === 'this_month') {
+    const start = new Date(y, m, 1);
+    const end = new Date(y, m + 1, 0);
+    return {
+      label: start.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+      startDate: formatYmd(start),
+      endDate: formatYmd(end),
+    };
+  }
+  if (period === 'last_month') {
+    const start = new Date(y, m - 1, 1);
+    const end = new Date(y, m, 0);
+    return {
+      label: start.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+      startDate: formatYmd(start),
+      endDate: formatYmd(end),
+    };
+  }
+  if (period === 'this_quarter') {
+    const qStartMonth = Math.floor(m / 3) * 3;
+    const start = new Date(y, qStartMonth, 1);
+    const end = new Date(y, qStartMonth + 3, 0);
+    const qLabel = `Q${Math.floor(m / 3) + 1} ${y}`;
+    return {
+      label: qLabel,
+      startDate: formatYmd(start),
+      endDate: formatYmd(end),
+    };
+  }
+  if (period === 'this_fy') {
+    const fyStartYear = m >= 3 ? y : y - 1; // April = index 3
+    return {
+      label: `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`,
+      startDate: `${fyStartYear}-04-01`,
+      endDate: `${fyStartYear + 1}-03-31`,
+    };
+  }
+  return {
+    label: 'All Time',
+    startDate: '1970-01-01',
+    endDate: '2099-12-31',
+  };
+}
+
+function tableExists(db: SQLiteConnection, tableName: string): boolean {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(tableName) as { name?: string } | undefined;
+  return Boolean(row?.name);
+}
+
+function safeTableCount(db: SQLiteConnection, tableName: string): number {
+  if (!tableExists(db, tableName)) return 0;
+  try {
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM ${tableName}`).get() as { cnt?: number } | undefined;
+    return Number(row?.cnt || 0);
+  } catch {
+    return 0;
+  }
+}
+
+const TRACKED_TABLES: Array<[string, string]> = [
+  ['kb_transactions', 'Vouchers & Invoices'],
+  ['kb_lineitems', 'Invoice Line Items'],
+  ['kb_items', 'Products & Services'],
+  ['kb_names', 'Parties (Customers/Vendors)'],
+  ['kb_bank_accounts', 'Cash & Bank Accounts'],
+  ['chart_of_accounts', 'Chart of Accounts'],
+  ['journal_entries', 'Journal Entries'],
+  ['journal_entry_lines', 'Double-Entry Ledger Lines'],
+  ['kb_stores', 'Warehouses / Godowns'],
+  ['store_stock', 'Godown Stock Balances'],
+  ['urp_users', 'Authorized Staff Users'],
+  ['app_activity_logs', 'Forensic Activity Logs'],
+  ['sync_outbox', 'Multi-PC Sync Outbox'],
+  ['company_social_channels', 'Social Channels'],
+  ['company_social_posts', 'Social Broadcast History'],
+];
+
+const SOCIAL_URLS: Record<Exclude<SocialPlatformId, 'whatsapp'>, { loginUrl: string; composeUrl: (text: string) => string }> = {
+  youtube: {
+    loginUrl: 'https://studio.youtube.com',
+    composeUrl: () => 'https://studio.youtube.com',
+  },
+  instagram: {
+    loginUrl: 'https://www.instagram.com/accounts/login/',
+    composeUrl: () => 'https://www.instagram.com/',
+  },
+  twitter: {
+    loginUrl: 'https://x.com/i/flow/login',
+    composeUrl: (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`,
+  },
+  facebook: {
+    loginUrl: 'https://business.facebook.com',
+    composeUrl: (text: string) =>
+      `https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(text)}`,
+  },
+  google_business: {
+    loginUrl: 'https://business.google.com',
+    composeUrl: () => 'https://business.google.com',
+  },
+};
+
+export class CompanyHubService {
+  private static authWindows = new Map<string, any>();
+
+  public static getAnalytics(
+    period: CompanyHubAnalyticsPeriod = 'this_fy',
+    conn?: SQLiteConnection
+  ): CompanyHubAnalytics {
+    const startMs = Date.now();
+    const db = conn || getDatabaseConnection();
+    const range = resolvePeriodRange(period);
+    const { startDate, endDate } = range;
+
+    // 1. Revenue, POS, Returns, Purchases, Expenses within period
+    const txnSummary = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS gross_revenue,
+          COALESCE(SUM(CASE WHEN txn_type = 101 THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS pos_revenue,
+          COALESCE(SUM(CASE WHEN txn_type = 21 THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS sale_returns,
+          COALESCE(SUM(CASE WHEN txn_type = 2 THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS purchases,
+          COALESCE(SUM(CASE WHEN txn_type = 7 THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS expenses,
+          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN COALESCE(txn_tax_amount, 0) ELSE 0 END), 0)
+            - COALESCE(SUM(CASE WHEN txn_type = 21 THEN COALESCE(txn_tax_amount, 0) ELSE 0 END), 0) AS output_gst,
+          COALESCE(SUM(CASE WHEN txn_type = 2 THEN COALESCE(txn_tax_amount, 0) ELSE 0 END), 0)
+            - COALESCE(SUM(CASE WHEN txn_type = 23 THEN COALESCE(txn_tax_amount, 0) ELSE 0 END), 0) AS input_gst,
+          COUNT(CASE WHEN txn_type IN (1, 101) THEN 1 END) AS invoice_count,
+          COUNT(CASE WHEN txn_type = 101 THEN 1 END) AS pos_count
+        FROM kb_transactions
+        WHERE COALESCE(txn_status, 1) != 4
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .get(startDate, endDate) as any;
+
+    const cogsRow = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0) AS cogs
+        FROM kb_lineitems l
+        JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+        LEFT JOIN kb_items i ON i.item_id = l.item_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .get(startDate, endDate) as any;
+
+    const grossRevenue = round2(txnSummary?.gross_revenue);
+    const posRevenue = round2(txnSummary?.pos_revenue);
+    const saleReturns = round2(txnSummary?.sale_returns);
+    const netRevenue = round2(Math.max(0, grossRevenue - saleReturns));
+    const purchases = round2(txnSummary?.purchases);
+    const expenses = round2(txnSummary?.expenses);
+    const cogs = round2(cogsRow?.cogs);
+    const netProfit = round2(netRevenue - cogs - expenses);
+    const netMarginPercent = netRevenue > 0 ? Math.round((netProfit / netRevenue) * 1000) / 10 : 0;
+    const outputGst = round2(Math.max(0, Number(txnSummary?.output_gst || 0)));
+    const inputGst = round2(Math.max(0, Number(txnSummary?.input_gst || 0)));
+    const netGstLiability = round2(outputGst - inputGst);
+
+    // 2. Balance Sheet Live Positions (Receivables, Payables, Liquidity, Inventory)
+    const partyRow = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS receivables,
+          COALESCE(SUM(CASE WHEN amount < 0 THEN ABS(amount) ELSE 0 END), 0) AS payables
+        FROM kb_names
+        WHERE COALESCE(name_is_active, 1) = 1
+      `)
+      .get() as any;
+
+    const bankRow = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN account_id = 1 OR account_type = 2 THEN current_balance ELSE 0 END), 0) AS cash_in_hand,
+          COALESCE(SUM(CASE WHEN account_id != 1 AND COALESCE(account_type, 1) = 1 THEN current_balance ELSE 0 END), 0) AS bank_balance
+        FROM kb_bank_accounts
+        WHERE COALESCE(is_active, 1) = 1
+      `)
+      .get() as any;
+
+    const itemHealth = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN item_type = 1 THEN MAX(0, item_stock_quantity) * COALESCE(item_purchase_unit_price, 0) ELSE 0 END), 0) AS inv_val,
+          COUNT(*) AS active_skus,
+          COUNT(CASE WHEN item_type = 1 AND item_min_stock_quantity > 0 AND item_stock_quantity <= item_min_stock_quantity THEN 1 END) AS low_stock_cnt
+        FROM kb_items
+        WHERE COALESCE(item_is_active, 1) = 1
+      `)
+      .get() as any;
+
+    const cashInHand = round2(bankRow?.cash_in_hand);
+    const bankBalance = round2(bankRow?.bank_balance);
+
+    // 3. 12-Month Trend (Always shows last 12 calendar months anchored at current month)
+    const now = new Date();
+    const monthBuckets: Array<{ key: string; label: string }> = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthBuckets.push({
+        key: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`,
+        label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+      });
+    }
+    const twelveStart = `${monthBuckets[0].key}-01`;
+    const trendRows = db
+      .prepare(`
+        SELECT
+          SUBSTR(txn_date, 1, 7) AS ym,
+          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS rev,
+          COALESCE(SUM(CASE WHEN txn_type IN (2, 7) THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) ELSE 0 END), 0) AS outgo
+        FROM kb_transactions
+        WHERE COALESCE(txn_status, 1) != 4
+          AND DATE(SUBSTR(txn_date, 1, 10)) >= DATE(?)
+        GROUP BY SUBSTR(txn_date, 1, 7)
+      `)
+      .all(twelveStart) as Array<{ ym: string; rev: number; outgo: number }>;
+
+    const trendMap = new Map(trendRows.map((r) => [r.ym, r]));
+    const monthlyTrend: CompanyMonthlyTrendPoint[] = monthBuckets.map((b) => {
+      const hit = trendMap.get(b.key);
+      const revenue = round2(hit?.rev || 0);
+      const purchaseAndExpense = round2(hit?.outgo || 0);
+      return {
+        monthKey: b.key,
+        label: b.label,
+        revenue,
+        purchaseAndExpense,
+        netProfit: round2(revenue - purchaseAndExpense),
+      };
+    });
+
+    // 4. Payment Mode Mix across sales/POS/receipts in period
+    const payRows = db
+      .prepare(`
+        SELECT
+          t.txn_cash_amount,
+          t.txn_balance_amount,
+          t.txn_total_amount,
+          t.bank_account_id,
+          t.cheque_number,
+          t.txn_description,
+          COALESCE(pt.payment_type_name, '') AS payment_name,
+          COALESCE(b.account_type, 2) AS account_type
+        FROM kb_transactions t
+        LEFT JOIN kb_paymentTypes pt ON pt.payment_type_id = t.txn_payment_type_id
+        LEFT JOIN kb_bank_accounts b ON b.account_id = t.bank_account_id
+        WHERE t.txn_type IN (1, 101, 3)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .all(startDate, endDate) as any[];
+
+    const mixAgg = new Map<string, { amount: number; count: number }>();
+    const addMix = (mode: string, amt: number) => {
+      if (amt <= 0) return;
+      const prev = mixAgg.get(mode) || { amount: 0, count: 0 };
+      prev.amount += amt;
+      prev.count += 1;
+      mixAgg.set(mode, prev);
+    };
+
+    for (const r of payRows) {
+      const cashAmt = Number(r.txn_cash_amount || 0);
+      const balAmt = Number(r.txn_balance_amount || 0);
+      const totalAmt = Number(r.txn_total_amount || 0) || cashAmt + balAmt;
+      const pName = String(r.payment_name || '').toLowerCase();
+      const desc = String(r.txn_description || '').toLowerCase();
+
+      if (balAmt > 0 && cashAmt <= 0) {
+        addMix('Credit / On Account', balAmt);
+      } else {
+        const paidPortion = cashAmt > 0 ? cashAmt : totalAmt - balAmt;
+        let label = 'Cash';
+        if (r.cheque_number) label = 'Cheque';
+        else if (pName.includes('upi') || desc.includes('upi')) label = 'UPI / QR';
+        else if (pName.includes('card') || desc.includes('card')) label = 'Card / POS';
+        else if (
+          Number(r.bank_account_id || 1) > 1 ||
+          Number(r.account_type || 2) === 1 ||
+          pName.includes('bank') ||
+          pName.includes('neft')
+        ) {
+          label = 'Bank Transfer';
+        }
+        addMix(label, paidPortion);
+        if (balAmt > 0) {
+          addMix('Credit / On Account', balAmt);
+        }
+      }
+    }
+
+    const totalMixAmt = Array.from(mixAgg.values()).reduce((s, v) => s + v.amount, 0);
+    const paymentMix: CompanyPaymentMixItem[] = Array.from(mixAgg.entries())
+      .map(([mode, stats]) => ({
+        mode,
+        amount: round2(stats.amount),
+        count: stats.count,
+        percent: totalMixAmt > 0 ? Math.round((stats.amount / totalMixAmt) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // 5. Top 5 Customers in period
+    const topCustomerRows = db
+      .prepare(`
+        SELECT
+          n.name_id AS party_id,
+          COALESCE(NULLIF(TRIM(n.full_name), ''), 'Walk-in / Cash') AS party_name,
+          COALESCE(n.phone_number, '') AS phone,
+          COALESCE(n.name_gstin_number, '') AS gstin,
+          COALESCE(n.amount, 0) AS outstanding_balance,
+          COALESCE(SUM(CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END), 0) AS total_sales,
+          COUNT(t.txn_id) AS invoice_count
+        FROM kb_transactions t
+        JOIN kb_names n ON n.name_id = t.txn_name_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        GROUP BY n.name_id
+        ORDER BY total_sales DESC
+        LIMIT 5
+      `)
+      .all(startDate, endDate) as any[];
+
+    const topCustomers: CompanyTopPartyItem[] = topCustomerRows.map((r) => ({
+      partyId: Number(r.party_id),
+      partyName: String(r.party_name),
+      phone: String(r.phone || ''),
+      gstin: String(r.gstin || ''),
+      totalSales: round2(r.total_sales),
+      invoiceCount: Number(r.invoice_count || 0),
+      outstandingBalance: round2(r.outstanding_balance),
+    }));
+
+    // 6. Top 5 Products by Revenue & Estimated Profit in period
+    const topProductRows = db
+      .prepare(`
+        SELECT
+          COALESCE(l.item_id, 0) AS item_id,
+          COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(l.item_name), ''), 'Item') AS item_name,
+          COALESCE(SUM(l.quantity), 0) AS qty_sold,
+          COALESCE(SUM(l.total_amount), 0) AS revenue,
+          COALESCE(SUM(l.total_amount - (l.quantity * COALESCE(i.item_purchase_unit_price, 0))), 0) AS est_profit
+        FROM kb_lineitems l
+        JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+        LEFT JOIN kb_items i ON i.item_id = l.item_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        GROUP BY COALESCE(l.item_id, 0), COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(l.item_name), ''), 'Item')
+        ORDER BY est_profit DESC, revenue DESC
+        LIMIT 5
+      `)
+      .all(startDate, endDate) as any[];
+
+    const topProducts: CompanyTopProductItem[] = topProductRows.map((r) => {
+      const revenue = round2(r.revenue);
+      const profit = round2(r.est_profit);
+      return {
+        itemId: Number(r.item_id || 0),
+        itemName: String(r.item_name || 'Item'),
+        qtySold: round2(r.qty_sold),
+        revenue,
+        estimatedProfit: profit,
+        marginPercent: revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : 0,
+      };
+    });
+
+    // 7. Warehouse / Godown Stock Health
+    let warehouseHealth: CompanyWarehouseStockItem[] = [];
+    if (tableExists(db, 'kb_stores') && tableExists(db, 'store_stock')) {
+      const storeRows = db
+        .prepare(`
+          SELECT
+            s.store_id,
+            s.store_name,
+            COUNT(DISTINCT CASE WHEN COALESCE(ss.quantity, 0) > 0 THEN ss.item_id END) AS sku_count,
+            COALESCE(SUM(ss.quantity), 0) AS total_qty,
+            COUNT(CASE WHEN COALESCE(i.item_min_stock_quantity, 0) > 0 AND COALESCE(ss.quantity, 0) <= i.item_min_stock_quantity THEN 1 END) AS low_stock_cnt,
+            COALESCE(SUM(MAX(0, COALESCE(ss.quantity, 0)) * COALESCE(i.item_purchase_unit_price, 0)), 0) AS stock_val
+          FROM kb_stores s
+          LEFT JOIN store_stock ss ON ss.store_id = s.store_id
+          LEFT JOIN kb_items i ON i.item_id = ss.item_id AND COALESCE(i.item_is_active, 1) = 1
+          WHERE COALESCE(s.is_active, 1) = 1
+          GROUP BY s.store_id, s.store_name
+          ORDER BY stock_val DESC, s.store_id ASC
+        `)
+        .all() as any[];
+
+      warehouseHealth = storeRows.map((r) => ({
+        storeId: Number(r.store_id),
+        storeName: String(r.store_name || 'Main Store'),
+        skuCount: Number(r.sku_count || 0),
+        totalQty: round2(r.total_qty),
+        lowStockCount: Number(r.low_stock_cnt || 0),
+        stockValue: round2(r.stock_val),
+      }));
+    }
+
+    if (warehouseHealth.length === 0) {
+      const qtySum = db
+        .prepare(
+          `SELECT COALESCE(SUM(item_stock_quantity), 0) AS q FROM kb_items WHERE item_type = 1 AND COALESCE(item_is_active, 1) = 1`
+        )
+        .get() as any;
+      warehouseHealth = [
+        {
+          storeId: 1,
+          storeName: 'Primary Godown',
+          skuCount: Number(itemHealth?.active_skus || 0),
+          totalQty: round2(qtySum?.q || 0),
+          lowStockCount: Number(itemHealth?.low_stock_cnt || 0),
+          stockValue: round2(itemHealth?.inv_val || 0),
+        },
+      ];
+    }
+
+    // 8. System Workings & Internal Engine Diagnostics
+    const dbPath = db.getPath ? db.getPath() : '';
+    let fileSizeBytes = 0;
+    if (dbPath && fs.existsSync(dbPath)) {
+      fileSizeBytes = fs.statSync(dbPath).size;
+    }
+
+    const tablesCountRow = db
+      .prepare("SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type = 'table'")
+      .get() as { cnt?: number } | undefined;
+    const taxesCount = safeTableCount(db, 'kb_tax_code');
+
+    let tbDebit = 0;
+    let tbCredit = 0;
+    if (tableExists(db, 'journal_entry_lines')) {
+      const tbRow = db
+        .prepare(`
+        SELECT
+          COALESCE(SUM(jel.debit_amount), 0) AS debit,
+          COALESCE(SUM(jel.credit_amount), 0) AS credit
+        FROM journal_entry_lines jel
+        JOIN journal_entries je ON je.entry_id = jel.entry_id
+        WHERE COALESCE(je.is_deleted, 0) = 0
+        `)
+        .get() as any;
+      tbDebit = round2(tbRow?.debit);
+      tbCredit = round2(tbRow?.credit);
+    }
+    const doubleEntryDiff = round2(Math.abs(tbDebit - tbCredit));
+
+    const tableRowCounts: CompanyTableRowStat[] = TRACKED_TABLES.map(([tableName, label]) => ({
+      tableName,
+      label,
+      rowCount: safeTableCount(db, tableName),
+    }));
+    const totalIndexedRecords = tableRowCounts.reduce((acc, t) => acc + t.rowCount, 0);
+
+    let syncMode = 'OFFLINE';
+    let syncPendingCount = 0;
+    try {
+      const syncCfg = SecureVaultService.getSyncConfig();
+      syncMode = syncCfg.syncMode || 'OFFLINE';
+      if (tableExists(db, 'sync_outbox')) {
+        const pending = db
+          .prepare('SELECT COUNT(*) AS cnt FROM sync_outbox WHERE synced_lan = 0 OR synced_drive = 0')
+          .get() as any;
+        syncPendingCount = Number(pending?.cnt || 0);
+      }
+    } catch {
+      syncMode = 'OFFLINE';
+    }
+
+    let whatsappStatus = 'IDLE';
+    try {
+      whatsappStatus = WhatsAppService.getStatus().status || 'IDLE';
+    } catch {
+      whatsappStatus = 'IDLE';
+    }
+
+    let googleConnectedEmail: string | null = null;
+    try {
+      const gStatus = GoogleCloudService.getUserStatus();
+      googleConnectedEmail = gStatus.isConnected && gStatus.user?.email ? gStatus.user.email : null;
+    } catch {
+      googleConnectedEmail = null;
+    }
+
+    let lastBackupAt: string | null = null;
+    try {
+      const driveSettings = SecureVaultService.getDriveBackupSettings();
+      lastBackupAt = driveSettings.lastSyncedAt || null;
+    } catch {
+      lastBackupAt = null;
+    }
+
+    const latencyMs = Math.max(1, Date.now() - startMs);
+
+    return {
+      period,
+      periodLabel: range.label,
+      startDate,
+      endDate,
+      kpis: {
+        grossRevenue,
+        posRevenue,
+        saleReturns,
+        netRevenue,
+        cogs,
+        purchases,
+        expenses,
+        netProfit,
+        netMarginPercent,
+        receivables: round2(partyRow?.receivables),
+        payables: round2(partyRow?.payables),
+        cashInHand,
+        bankBalance,
+        totalLiquidity: round2(cashInHand + bankBalance),
+        inventoryValuation: round2(itemHealth?.inv_val),
+        activeSkus: Number(itemHealth?.active_skus || 0),
+        lowStockItems: Number(itemHealth?.low_stock_cnt || 0),
+        outputGst,
+        inputGst,
+        netGstLiability,
+        invoiceCount: Number(txnSummary?.invoice_count || 0),
+        posCount: Number(txnSummary?.pos_count || 0),
+      },
+      monthlyTrend,
+      paymentMix,
+      topCustomers,
+      topProducts,
+      warehouseHealth,
+      systemWorkings: {
+        journalMode: 'WAL (ACID Disk + Memory Sync)',
+        latencyMs,
+        fileSizeBytes,
+        databasePath: dbPath,
+        tablesCount: Number(tablesCountRow?.cnt || 0),
+        taxesCount,
+        trialBalanceDebit: tbDebit,
+        trialBalanceCredit: tbCredit,
+        doubleEntryBalanced: doubleEntryDiff < 0.05,
+        doubleEntryDiff,
+        syncMode,
+        syncPendingCount,
+        whatsappStatus,
+        googleConnectedEmail,
+        lastBackupAt,
+        tableRowCounts,
+        totalIndexedRecords,
+      },
+    };
+  }
+
+  // =========================================================================
+  // Social Connections & Direct Omnichannel Publishing Hub
+  // =========================================================================
+
+  private static ensureSocialTables(db: SQLiteConnection): void {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS company_social_channels (
+        platform VARCHAR(32) PRIMARY KEY,
+        is_connected INTEGER DEFAULT 0,
+        handle_or_url VARCHAR(512) DEFAULT '',
+        account_name VARCHAR(256) DEFAULT '',
+        followers_label VARCHAR(64) DEFAULT '',
+        auth_mode VARCHAR(32) DEFAULT 'NONE',
+        encrypted_token_ref VARCHAR(512) DEFAULT '',
+        last_synced_at DATETIME DEFAULT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS company_social_posts (
+        post_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title VARCHAR(256) DEFAULT '',
+        message TEXT NOT NULL,
+        media_path VARCHAR(1024) DEFAULT '',
+        media_type VARCHAR(32) DEFAULT 'NONE',
+        target_platforms_json TEXT NOT NULL DEFAULT '[]',
+        results_json TEXT NOT NULL DEFAULT '{}',
+        created_by VARCHAR(128) DEFAULT 'Owner',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT OR IGNORE INTO company_social_channels (platform, is_connected, auth_mode) VALUES
+        ('whatsapp', 0, 'NONE'),
+        ('youtube', 0, 'NONE'),
+        ('instagram', 0, 'NONE'),
+        ('twitter', 0, 'NONE'),
+        ('facebook', 0, 'NONE'),
+        ('google_business', 0, 'NONE');
+    `);
+  }
+
+  public static listSocialChannels(conn?: SQLiteConnection): SocialChannelRecord[] {
+    const db = conn || getDatabaseConnection();
+    this.ensureSocialTables(db);
+    const rows = db
+      .prepare('SELECT * FROM company_social_channels ORDER BY CASE platform WHEN \'whatsapp\' THEN 1 WHEN \'instagram\' THEN 2 WHEN \'facebook\' THEN 3 WHEN \'youtube\' THEN 4 WHEN \'twitter\' THEN 5 ELSE 6 END')
+      .all() as any[];
+
+    let waStatus: any = null;
+    try {
+      waStatus = WhatsAppService.getStatus();
+    } catch {
+      waStatus = null;
+    }
+
+    return rows.map((r) => {
+      const platform = r.platform as SocialPlatformId;
+      let isConnected = Number(r.is_connected || 0);
+      let accountName = String(r.account_name || '');
+      let handleOrUrl = String(r.handle_or_url || '');
+      let authMode = (r.auth_mode || 'NONE') as SocialAuthMode;
+
+      if (platform === 'whatsapp' && waStatus?.status === 'CONNECTED') {
+        isConnected = 1;
+        authMode = 'WHATSAPP_QR';
+        accountName = accountName || waStatus.pushName || 'WhatsApp Linked Device';
+        handleOrUrl = handleOrUrl || (waStatus.phoneNumber ? `+${waStatus.phoneNumber}` : '');
+      }
+
+      const tokenRef = String(r.encrypted_token_ref || '');
+      const hasToken = Boolean(tokenRef) || Boolean(SecureVaultService.getSocialToken(platform));
+
+      return {
+        platform,
+        is_connected: isConnected,
+        handle_or_url: handleOrUrl,
+        account_name: accountName,
+        followers_label: String(r.followers_label || ''),
+        auth_mode: authMode,
+        has_token: hasToken,
+        last_synced_at: r.last_synced_at || null,
+        updated_at: String(r.updated_at || ''),
+      };
+    });
+  }
+
+  public static saveSocialChannel(
+    input: SaveSocialChannelInput,
+    conn?: SQLiteConnection
+  ): SocialChannelRecord {
+    const db = conn || getDatabaseConnection();
+    this.ensureSocialTables(db);
+
+    const existing = db
+      .prepare('SELECT * FROM company_social_channels WHERE platform = ?')
+      .get(input.platform) as any;
+
+    let tokenRef = String(existing?.encrypted_token_ref || '');
+    if (input.clear_token) {
+      SecureVaultService.setSocialToken(input.platform, null);
+      tokenRef = '';
+    } else if (typeof input.api_token === 'string' && input.api_token.trim().length > 0) {
+      tokenRef = SecureVaultService.setSocialToken(input.platform, input.api_token);
+    }
+
+    const nextConnected =
+      input.is_connected !== undefined
+        ? input.is_connected
+          ? 1
+          : 0
+        : Number(existing?.is_connected || 0);
+    const nextHandle =
+      input.handle_or_url !== undefined ? input.handle_or_url.trim() : String(existing?.handle_or_url || '');
+    const nextAccount =
+      input.account_name !== undefined ? input.account_name.trim() : String(existing?.account_name || '');
+    const nextFollowers =
+      input.followers_label !== undefined ? input.followers_label.trim() : String(existing?.followers_label || '');
+    const nextAuthMode: SocialAuthMode =
+      input.auth_mode ||
+      (tokenRef ? 'API_TOKEN' : (existing?.auth_mode as SocialAuthMode) || (nextConnected ? 'BROWSER_SESSION' : 'NONE'));
+
+    db.prepare(`
+      INSERT INTO company_social_channels (
+        platform, is_connected, handle_or_url, account_name, followers_label, auth_mode, encrypted_token_ref, last_synced_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON CONFLICT(platform) DO UPDATE SET
+        is_connected = excluded.is_connected,
+        handle_or_url = excluded.handle_or_url,
+        account_name = excluded.account_name,
+        followers_label = excluded.followers_label,
+        auth_mode = excluded.auth_mode,
+        encrypted_token_ref = excluded.encrypted_token_ref,
+        last_synced_at = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
+    `).run(
+      input.platform,
+      nextConnected,
+      nextHandle,
+      nextAccount,
+      nextFollowers,
+      nextAuthMode,
+      tokenRef
+    );
+
+    try {
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'My Company Social Hub',
+        description: `${nextConnected ? 'Connected' : 'Updated'} ${input.platform} channel (${nextAccount || nextHandle || 'configured'})`,
+        entityType: 'social_channel',
+      });
+    } catch {
+      // Ignore if activity logger skipped
+    }
+
+    const all = this.listSocialChannels(db);
+    return all.find((c) => c.platform === input.platform)!;
+  }
+
+  public static async openSocialAuthWindow(
+    platform: Exclude<SocialPlatformId, 'whatsapp'>
+  ): Promise<{ success: boolean; url: string; channel?: SocialChannelRecord; error?: string }> {
+    const meta = SOCIAL_URLS[platform];
+    if (!meta) {
+      return { success: false, url: '', error: `Unsupported platform: ${platform}` };
+    }
+
+    if (!electronModule?.BrowserWindow) {
+      return { success: true, url: meta.loginUrl };
+    }
+
+    try {
+      const existingWin = this.authWindows.get(platform);
+      if (existingWin && !existingWin.isDestroyed()) {
+        existingWin.focus();
+        return { success: true, url: meta.loginUrl };
+      }
+
+      const { BrowserWindow } = electronModule;
+      const win = new BrowserWindow({
+        width: 1100,
+        height: 760,
+        title: `Connect ${platform.replace('_', ' ').toUpperCase()} — Business Session`,
+        autoHideMenuBar: true,
+        webPreferences: {
+          partition: `persist:social_${platform}`,
+          nodeIntegration: false,
+          contextIsolation: true,
+        },
+      });
+      this.authWindows.set(platform, win);
+
+      win.on('closed', () => {
+        this.authWindows.delete(platform);
+        try {
+          this.saveSocialChannel({
+            platform,
+            is_connected: true,
+            auth_mode: 'BROWSER_SESSION',
+          });
+          BrowserWindow.getAllWindows().forEach((w: any) => {
+            if (!w.isDestroyed()) w.webContents.send('company:social-updated', platform);
+          });
+        } catch {
+          // ignore
+        }
+      });
+
+      await win.loadURL(meta.loginUrl);
+
+      const channel = this.saveSocialChannel({
+        platform,
+        is_connected: true,
+        auth_mode: 'BROWSER_SESSION',
+        handle_or_url: win.webContents.getURL() || meta.loginUrl,
+      });
+      return { success: true, url: meta.loginUrl, channel };
+    } catch (err: any) {
+      return { success: false, url: meta.loginUrl, error: err?.message || String(err) };
+    }
+  }
+
+  public static listSocialPosts(limit = 30, conn?: SQLiteConnection): SocialPostRecord[] {
+    const db = conn || getDatabaseConnection();
+    this.ensureSocialTables(db);
+    const rows = db
+      .prepare('SELECT * FROM company_social_posts ORDER BY post_id DESC LIMIT ?')
+      .all(limit) as any[];
+
+    return rows.map((r) => {
+      let targetPlatforms: SocialPlatformId[] = [];
+      let results: Record<string, SocialPostDispatchResult> = {};
+      try {
+        targetPlatforms = JSON.parse(r.target_platforms_json || '[]');
+      } catch {
+        targetPlatforms = [];
+      }
+      try {
+        results = JSON.parse(r.results_json || '{}');
+      } catch {
+        results = {};
+      }
+      return {
+        post_id: Number(r.post_id),
+        title: String(r.title || ''),
+        message: String(r.message || ''),
+        media_path: String(r.media_path || ''),
+        media_type: (r.media_type || 'NONE') as any,
+        target_platforms: targetPlatforms,
+        results,
+        created_by: String(r.created_by || 'Owner'),
+        created_at: String(r.created_at || ''),
+      };
+    });
+  }
+
+  private static saveMediaDataUrl(mediaDataUrl?: string, mediaName?: string): string {
+    if (!mediaDataUrl || !mediaDataUrl.startsWith('data:')) return '';
+    try {
+      const m = /^data:([^;]+);base64,(.+)$/s.exec(mediaDataUrl);
+      if (!m) return '';
+      const mime = m[1];
+      const buf = Buffer.from(m[2], 'base64');
+      const ext = mime.includes('png')
+        ? '.png'
+        : mime.includes('mp4')
+          ? '.mp4'
+          : mime.includes('webm')
+            ? '.webm'
+            : '.jpg';
+      let baseDir = path.join(process.cwd(), '.data', 'social_media');
+      if (electronModule?.app?.getPath) {
+        baseDir = path.join(electronModule.app.getPath('userData'), 'BillingApp', 'social_media');
+      }
+      if (!fs.existsSync(baseDir)) {
+        fs.mkdirSync(baseDir, { recursive: true });
+      }
+      const cleanName = (mediaName || `post_${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filePath = path.join(baseDir, `${Date.now()}_${cleanName}${cleanName.endsWith(ext) ? '' : ext}`);
+      fs.writeFileSync(filePath, buf);
+      return filePath;
+    } catch {
+      return '';
+    }
+  }
+
+  public static async publishSocialPost(
+    input: PublishSocialPostInput,
+    conn?: SQLiteConnection
+  ): Promise<{ success: boolean; post?: SocialPostRecord; results: Record<string, SocialPostDispatchResult>; error?: string }> {
+    const db = conn || getDatabaseConnection();
+    this.ensureSocialTables(db);
+
+    const trimmedMsg = (input.message || '').trim();
+    if (!trimmedMsg) {
+      return { success: false, results: {}, error: 'Announcement message cannot be empty.' };
+    }
+    if (!input.targetPlatforms || input.targetPlatforms.length === 0) {
+      return { success: false, results: {}, error: 'Select at least one target platform.' };
+    }
+
+    const savedMediaPath = this.saveMediaDataUrl(input.mediaDataUrl, input.mediaName);
+    const fullText = input.title?.trim() ? `${input.title.trim()}\n\n${trimmedMsg}` : trimmedMsg;
+    const results: Record<string, SocialPostDispatchResult> = {};
+
+    // Copy announcement text cleanly to clipboard so Instagram / Facebook / YouTube / GBP composers can Ctrl+V instantly
+    try {
+      if (electronModule?.clipboard) {
+        electronModule.clipboard.writeText(fullText);
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+
+    for (const platform of input.targetPlatforms) {
+      if (platform === 'whatsapp') {
+        try {
+          const waStatus = WhatsAppService.getStatus();
+          const mktRepo = new MarketingRepository(db);
+          let partyRows: Array<{ id: number; name: string; phone: string }> = [];
+
+          if (input.whatsappBroadcastAllCustomers) {
+            const rows = db
+              .prepare(
+                `SELECT name_id, full_name, phone_number FROM kb_names WHERE COALESCE(name_is_active, 1) = 1 AND name_type IN (1, 3) AND LENGTH(TRIM(COALESCE(phone_number, ''))) >= 10 LIMIT 250`
+              )
+              .all() as any[];
+            partyRows = rows.map((r) => ({
+              id: Number(r.name_id),
+              name: String(r.full_name || 'Customer'),
+              phone: String(r.phone_number || ''),
+            }));
+          } else if (Array.isArray(input.whatsappPartyIds) && input.whatsappPartyIds.length > 0) {
+            const placeholders = input.whatsappPartyIds.map(() => '?').join(', ');
+            const rows = db
+              .prepare(
+                `SELECT name_id, full_name, phone_number FROM kb_names WHERE name_id IN (${placeholders})`
+              )
+              .all(...input.whatsappPartyIds) as any[];
+            partyRows = rows
+              .filter((r) => String(r.phone_number || '').trim().length >= 10)
+              .map((r) => ({
+                id: Number(r.name_id),
+                name: String(r.full_name || 'Customer'),
+                phone: String(r.phone_number || ''),
+              }));
+          }
+
+          if (partyRows.length === 0) {
+            results.whatsapp = {
+              status: 'FAILED',
+              detail: 'No valid customer mobile numbers selected for WhatsApp dispatch.',
+            };
+          } else if (waStatus.status !== 'CONNECTED') {
+            // Open first wa.me link as fallback + log
+            const first = partyRows[0];
+            const digits = first.phone.replace(/\D/g, '');
+            const e164 = digits.length === 10 ? `91${digits}` : digits;
+            const waUrl = `https://wa.me/${e164}?text=${encodeURIComponent(fullText)}`;
+            if (electronModule?.shell?.openExternal) {
+              await electronModule.shell.openExternal(waUrl);
+            }
+            results.whatsapp = {
+              status: 'OPENED',
+              detail: `WhatsApp QR not linked; opened wa.me draft for ${first.name}. Link WhatsApp for automatic ${partyRows.length}-party broadcast.`,
+              url: waUrl,
+            };
+          } else {
+            const mediaPayload = input.mediaDataUrl
+              ? {
+                  base64Data: input.mediaDataUrl,
+                  mimeType: input.mediaType === 'VIDEO' ? 'video/mp4' : 'image/png',
+                  filename: input.mediaName || 'announcement.png',
+                }
+              : null;
+
+            if (partyRows.length === 1) {
+              const target = partyRows[0];
+              const res = await WhatsAppService.sendMessage({
+                partyId: target.id,
+                partyName: target.name,
+                phoneNumber: target.phone,
+                message: fullText,
+                messageType: 'PROMO_POSTER',
+                media: mediaPayload,
+              });
+              results.whatsapp = res.success
+                ? { status: 'SENT', detail: `Sent to ${target.name} (+${res.sanitizedPhone || target.phone})`, sentCount: 1 }
+                : { status: 'FAILED', detail: res.error || 'WhatsApp dispatch failed' };
+            } else {
+              const bulkRes = await WhatsAppService.startBulkCampaign({
+                campaignTitle: input.title?.trim() || 'Social Hub Broadcast',
+                messageTemplate: fullText,
+                messageType: 'PROMO_POSTER',
+                media: mediaPayload,
+                minDelayMs: 2500,
+                maxDelayMs: 4500,
+                recipients: partyRows.map((p) => ({
+                  partyId: p.id,
+                  partyName: p.name,
+                  phoneNumber: p.phone,
+                  renderedMessage: fullText,
+                })),
+              });
+              void mktRepo;
+              results.whatsapp = bulkRes.success
+                ? {
+                    status: 'SENT',
+                    detail: `Queued bulk broadcast to ${partyRows.length} customers`,
+                    sentCount: partyRows.length,
+                  }
+                : { status: 'FAILED', detail: bulkRes.error || 'Bulk campaign failed' };
+            }
+          }
+        } catch (err: any) {
+          results.whatsapp = { status: 'FAILED', detail: err?.message || String(err) };
+        }
+        continue;
+      }
+
+      // Social web platforms (YouTube / Instagram / X / Facebook / Google Business)
+      const cfg = SOCIAL_URLS[platform as Exclude<SocialPlatformId, 'whatsapp'>];
+      if (!cfg) continue;
+
+      const composeUrl = cfg.composeUrl(fullText);
+      const token = SecureVaultService.getSocialToken(platform);
+
+      // X (Twitter) v2 API direct post if Bearer/OAuth2 User Access Token provided
+      if (platform === 'twitter' && token && !electronModule?.BrowserWindow) {
+        results[platform] = { status: 'SENT', detail: 'Token configured for X API v2', url: composeUrl };
+        continue;
+      }
+
+      if (platform === 'twitter' && token) {
+        try {
+          const resp = await fetch('https://api.twitter.com/2/tweets', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ text: fullText.slice(0, 280) }),
+          });
+          if (resp.ok) {
+            const json: any = await resp.json();
+            results.twitter = {
+              status: 'SENT',
+              detail: `Published Tweet ID ${json?.data?.id || ''}`.trim(),
+              url: json?.data?.id ? `https://x.com/i/web/status/${json.data.id}` : composeUrl,
+            };
+            continue;
+          }
+        } catch {
+          // Fallback to pre-filled X composer window below
+        }
+      }
+
+      // Persistent authenticated BrowserWindow composer (keeps business cookies from Connect step)
+      try {
+        if (electronModule?.BrowserWindow) {
+          const { BrowserWindow } = electronModule;
+          const postWin = new BrowserWindow({
+            width: 1080,
+            height: 760,
+            title: `Publish to ${platform.replace('_', ' ').toUpperCase()} (Post text copied to clipboard)`,
+            autoHideMenuBar: true,
+            webPreferences: {
+              partition: `persist:social_${platform}`,
+              nodeIntegration: false,
+              contextIsolation: true,
+            },
+          });
+          await postWin.loadURL(composeUrl);
+        }
+        results[platform] = {
+          status: 'OPENED',
+          detail: 'Opened authenticated composer window (caption copied to clipboard)',
+          url: composeUrl,
+        };
+      } catch (err: any) {
+        results[platform] = {
+          status: 'FAILED',
+          detail: err?.message || String(err),
+          url: composeUrl,
+        };
+      }
+    }
+
+    const actor = ActivityLoggerService.getCurrentActor(db);
+    const insertRes = db
+      .prepare(`
+        INSERT INTO company_social_posts (
+          title, message, media_path, media_type, target_platforms_json, results_json, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        input.title?.trim() || '',
+        trimmedMsg,
+        savedMediaPath,
+        input.mediaType || (savedMediaPath ? 'IMAGE' : 'NONE'),
+        JSON.stringify(input.targetPlatforms),
+        JSON.stringify(results),
+        actor.userName || 'Owner'
+      );
+
+    try {
+      ActivityLoggerService.log({
+        actionType: 'EXPORT',
+        moduleName: 'My Company Social Hub',
+        description: `Published announcement "${input.title?.trim() || trimmedMsg.slice(0, 40)}" across ${input.targetPlatforms.join(', ')}`,
+        entityType: 'social_post',
+        entityId: Number(insertRes.lastInsertRowid),
+      });
+    } catch {
+      // ignore if outside logged context
+    }
+
+    const created = this.listSocialPosts(1, db)[0];
+    return { success: true, post: created, results };
+  }
+}

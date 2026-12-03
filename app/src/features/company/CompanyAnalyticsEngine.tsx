@@ -1,0 +1,717 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Cloud,
+  Database,
+  Download,
+  FileSpreadsheet,
+  HardDrive,
+  IndianRupee,
+  Layers,
+  Package,
+  Printer,
+  RefreshCw,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+  Wallet,
+  Warehouse,
+  Wifi,
+  Wrench,
+} from 'lucide-react';
+import { Card } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
+import { Badge } from '../../components/ui/badge';
+import { CompanyHubAnalytics, CompanyHubAnalyticsPeriod } from '../../types/company-hub';
+import { useUIStore } from '../../store/ui.store';
+
+const formatINR = (amount: number): string =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+
+interface CompanyAnalyticsEngineProps {
+  companyName: string;
+  onNotify?: (msg: string, isError?: boolean) => void;
+}
+
+const PERIOD_OPTIONS: Array<{ id: CompanyHubAnalyticsPeriod; label: string }> = [
+  { id: 'this_month', label: 'This Month' },
+  { id: 'last_month', label: 'Last Month' },
+  { id: 'this_quarter', label: 'Quarter' },
+  { id: 'this_fy', label: 'This FY' },
+  { id: 'all_time', label: 'All Time' },
+];
+
+export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
+  companyName,
+  onNotify,
+}) => {
+  const { setCurrentRoute } = useUIStore();
+  const [period, setPeriod] = useState<CompanyHubAnalyticsPeriod>('this_fy');
+  const [analytics, setAnalytics] = useState<CompanyHubAnalytics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showTableCounts, setShowTableCounts] = useState(false);
+  const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
+  const [healingBusy, setHealingBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const loadAnalytics = useCallback(async (targetPeriod: CompanyHubAnalyticsPeriod) => {
+    setLoading(true);
+    try {
+      const res = await window.api?.getCompanyHubAnalytics?.(targetPeriod);
+      if (res?.success && res.analytics) {
+        setAnalytics(res.analytics);
+      }
+    } catch (err) {
+      console.error('[CompanyAnalyticsEngine] failed to load:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAnalytics(period);
+  }, [period, loadAnalytics]);
+
+  const handleVerifyAndHeal = async () => {
+    setHealingBusy(true);
+    try {
+      const scanRes = await window.api?.verifyData?.();
+      const totalIssues = Number(scanRes?.report?.totalIssues || 0);
+      if (totalIssues > 0) {
+        const fixRes = await window.api?.autoFixDataIssues?.();
+        const repairedTotal =
+          Number(fixRes?.fixed_negative_stock || 0) +
+          Number(fixRes?.reconciled_warehouse_items || 0) +
+          Number(fixRes?.removed_orphan_lines || 0) +
+          Number(fixRes?.reconciled_party_balances || 0) +
+          Number(fixRes?.fixed_hsn || 0);
+        onNotify?.(
+          `Integrity check complete: repaired ${repairedTotal || totalIssues} issue(s).`
+        );
+      } else {
+        onNotify?.('Database integrity verified: 0 structural anomalies found.');
+      }
+      await loadAnalytics(period);
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Verification failed', true);
+    } finally {
+      setHealingBusy(false);
+    }
+  };
+
+  const handleRunCloudBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const gStatus = await window.api?.getGoogleCloudStatus?.();
+      if (gStatus?.isConnected) {
+        const res = await window.api?.createGoogleCloudBackup?.();
+        if (res?.success) {
+          onNotify?.('Encrypted cloud snapshot uploaded to Google Drive!');
+          await loadAnalytics(period);
+          return;
+        }
+        onNotify?.(res?.error || 'Cloud upload failed; saving local backup instead.', true);
+      }
+      const localRes = await window.api?.backupCompany?.();
+      if (localRes?.success) {
+        onNotify?.(`Local snapshot saved to ${localRes.backupPath}`);
+        await loadAnalytics(period);
+      } else {
+        onNotify?.(localRes?.error || 'Backup failed', true);
+      }
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Backup failed', true);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!analytics) return;
+    const rows: string[][] = [
+      ['Company Business & System Analytics Export', companyName],
+      ['Period', `${analytics.periodLabel} (${analytics.startDate} to ${analytics.endDate})`],
+      [],
+      ['KPI Metric', 'Value'],
+      ['Gross Revenue (Sale + POS)', String(analytics.kpis.grossRevenue)],
+      ['POS Terminal Revenue', String(analytics.kpis.posRevenue)],
+      ['Sale Returns', String(analytics.kpis.saleReturns)],
+      ['Net Revenue', String(analytics.kpis.netRevenue)],
+      ['COGS Estimate', String(analytics.kpis.cogs)],
+      ['Expenses', String(analytics.kpis.expenses)],
+      ['Estimated Net Profit', String(analytics.kpis.netProfit)],
+      ['Net Margin %', `${analytics.kpis.netMarginPercent}%`],
+      ['Total Receivables', String(analytics.kpis.receivables)],
+      ['Total Payables', String(analytics.kpis.payables)],
+      ['Cash + Bank Liquidity', String(analytics.kpis.totalLiquidity)],
+      ['Inventory Valuation', String(analytics.kpis.inventoryValuation)],
+      ['Net GST Liability', String(analytics.kpis.netGstLiability)],
+      [],
+      ['Month', 'Revenue', 'Purchase & Expense', 'Net'],
+      ...analytics.monthlyTrend.map((m) => [
+        m.label,
+        String(m.revenue),
+        String(m.purchaseAndExpense),
+        String(m.netProfit),
+      ]),
+      [],
+      ['Table Name', 'Label', 'Row Count'],
+      ...analytics.systemWorkings.tableRowCounts.map((t) => [t.tableName, t.label, String(t.rowCount)]),
+    ];
+    const csv = rows
+      .map((cols) => cols.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${companyName.replace(/[^a-zA-Z0-9_-]/g, '_')}_Analytics_${analytics.period}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify?.('Analytics report exported to CSV.');
+  };
+
+  if (loading && !analytics) {
+    return (
+      <div className="p-10 text-center text-sm text-muted-foreground flex flex-col items-center gap-3">
+        <RefreshCw className="w-6 h-6 animate-spin text-primary" />
+        <span>Computing live SQLite financial &amp; engine telemetry...</span>
+      </div>
+    );
+  }
+
+  const k = analytics?.kpis;
+  const sys = analytics?.systemWorkings;
+  const maxChartVal = Math.max(
+    1,
+    ...(analytics?.monthlyTrend.map((m) => Math.max(m.revenue, m.purchaseAndExpense)) || [1])
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Control Strip */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-card border border-border rounded-xl p-4 shadow-xs">
+        <div>
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-blue-600" />
+            <span>Deep Business Intelligence &amp; Internal App Workings</span>
+            {analytics && (
+              <Badge variant="outline" className="text-[10px] font-mono">
+                {analytics.periodLabel}
+              </Badge>
+            )}
+          </h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Live SQLite metrics across invoices, POS, inventory godowns, double-entry journal &amp; sync queues.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-secondary/60 p-1 rounded-lg border border-border text-[11px] font-semibold">
+            {PERIOD_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPeriod(opt.id)}
+                className={`px-2.5 py-1 rounded-md transition-all ${
+                  period === opt.id
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => loadAnalytics(period)}
+            className="h-8 text-xs gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            className="h-8 text-xs gap-1.5"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Export CSV</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            className="h-8 text-xs gap-1.5"
+          >
+            <Printer className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Print PDF</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Section A: 6 Financial KPIs */}
+      {k && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Gross Sales &amp; POS Revenue</span>
+              <IndianRupee className="w-4 h-4 text-blue-600" />
+            </div>
+            <div className="text-2xl font-black text-foreground tabular-nums">
+              {formatINR(k.grossRevenue)}
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <span>
+                {k.invoiceCount} bill{k.invoiceCount === 1 ? '' : 's'} ({k.posCount} POS)
+              </span>
+              {k.posRevenue > 0 && (
+                <span className="text-blue-600 font-semibold">POS: {formatINR(k.posRevenue)}</span>
+              )}
+            </div>
+          </Card>
+
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Estimated Net Profit</span>
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div
+              className={`text-2xl font-black tabular-nums ${
+                k.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'
+              }`}
+            >
+              {formatINR(k.netProfit)}
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <span>Margin: {k.netMarginPercent.toFixed(1)}%</span>
+              <span>Exp: {formatINR(k.expenses)}</span>
+            </div>
+          </Card>
+
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Receivables vs Payables</span>
+              <Users className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="text-lg font-black text-foreground tabular-nums flex items-baseline gap-2">
+              <span className="text-emerald-600">{formatINR(k.receivables)}</span>
+              <span className="text-xs text-muted-foreground font-normal">/</span>
+              <span className="text-rose-600">{formatINR(k.payables)}</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              Net Working Position: {formatINR(k.receivables - k.payables)}
+            </div>
+          </Card>
+
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Cash &amp; Bank Liquidity</span>
+              <Wallet className="w-4 h-4 text-cyan-600" />
+            </div>
+            <div className="text-2xl font-black text-foreground tabular-nums">
+              {formatINR(k.totalLiquidity)}
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <span>Cash: {formatINR(k.cashInHand)}</span>
+              <span>Bank: {formatINR(k.bankBalance)}</span>
+            </div>
+          </Card>
+
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Inventory Valuation</span>
+              <Package className="w-4 h-4 text-purple-600" />
+            </div>
+            <div className="text-2xl font-black text-foreground tabular-nums">
+              {formatINR(k.inventoryValuation)}
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <span>{k.activeSkus} active SKUs</span>
+              <span className={k.lowStockItems > 0 ? 'text-amber-600 font-semibold' : ''}>
+                {k.lowStockItems} low stock
+              </span>
+            </div>
+          </Card>
+
+          <Card className="p-4 bg-card border-border shadow-xs space-y-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+              <span>Net GST Liability</span>
+              <Layers className="w-4 h-4 text-indigo-600" />
+            </div>
+            <div className="text-2xl font-black text-foreground tabular-nums">
+              {formatINR(k.netGstLiability)}
+            </div>
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between">
+              <span>Out: {formatINR(k.outputGst)}</span>
+              <span>ITC: {formatINR(k.inputGst)}</span>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Section B: 12-Month Trend & Payment Mode Mix */}
+      {analytics && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <Card className="lg:col-span-2 p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  12-Month Revenue vs Purchase &amp; Expense Trend
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Live SQLite monthly aggregation across invoices, POS sales, purchases &amp; expenses
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-[11px]">
+                <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block" /> Revenue
+                </span>
+                <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <span className="w-2.5 h-2.5 rounded-xs bg-rose-400 inline-block" /> Outgo
+                </span>
+              </div>
+            </div>
+
+            <div className="relative pt-2">
+              <div className="grid grid-cols-12 gap-2 items-end h-52 border-b border-border pb-1">
+                {analytics.monthlyTrend.map((m) => {
+                  const revH = Math.max(2, Math.round((m.revenue / maxChartVal) * 100));
+                  const expH = Math.max(2, Math.round((m.purchaseAndExpense / maxChartVal) * 100));
+                  const isHovered = hoveredMonth === m.monthKey;
+                  return (
+                    <div
+                      key={m.monthKey}
+                      onMouseEnter={() => setHoveredMonth(m.monthKey)}
+                      onMouseLeave={() => setHoveredMonth(null)}
+                      className="flex flex-col items-center justify-end h-full group relative cursor-pointer"
+                    >
+                      {isHovered && (
+                        <div className="absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full z-20 bg-slate-900 text-white text-[10px] rounded-lg px-2.5 py-1.5 shadow-lg whitespace-nowrap pointer-events-none">
+                          <div className="font-bold">{m.label}</div>
+                          <div className="text-blue-300">Rev: {formatINR(m.revenue)}</div>
+                          <div className="text-rose-300">Out: {formatINR(m.purchaseAndExpense)}</div>
+                        </div>
+                      )}
+                      <div className="w-full flex items-end justify-center gap-0.5 h-44">
+                        <div
+                          style={{ height: `${m.revenue > 0 ? revH : 2}%` }}
+                          className="w-2.5 sm:w-3 rounded-t bg-blue-600/90 group-hover:bg-blue-500 transition-all"
+                        />
+                        <div
+                          style={{ height: `${m.purchaseAndExpense > 0 ? expH : 2}%` }}
+                          className="w-2.5 sm:w-3 rounded-t bg-rose-400/80 group-hover:bg-rose-400 transition-all"
+                        />
+                      </div>
+                      <span className="text-[9px] font-medium text-muted-foreground mt-1 truncate max-w-full">
+                        {m.label.split(' ')[0]}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-3">
+              Payment Mode Breakdown
+            </h3>
+            {analytics.paymentMix.length === 0 ? (
+              <div className="text-xs text-muted-foreground py-8 text-center">
+                No settled or credit sales found in {analytics.periodLabel}.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {analytics.paymentMix.map((pm, idx) => {
+                  const barColors = [
+                    'bg-blue-600',
+                    'bg-emerald-500',
+                    'bg-purple-500',
+                    'bg-amber-500',
+                    'bg-rose-500',
+                  ];
+                  return (
+                    <div key={pm.mode} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-foreground">{pm.mode}</span>
+                        <span className="font-mono font-bold text-foreground">
+                          {formatINR(pm.amount)} ({pm.percent}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-secondary overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${barColors[idx % barColors.length]}`}
+                          style={{ width: `${Math.min(100, Math.max(3, pm.percent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* Section C: Top 5 Customers, Top 5 Products, Godown Stock Health */}
+      {analytics && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <Card className="p-5 bg-card border-border shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-600" />
+              <span>Top 5 Customers</span>
+            </h3>
+            {analytics.topCustomers.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">No customer invoices in period.</p>
+            ) : (
+              <div className="divide-y divide-border/60 text-xs">
+                {analytics.topCustomers.map((c, idx) => (
+                  <div key={c.partyId} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-foreground truncate">
+                        #{idx + 1} {c.partyName}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {c.invoiceCount} bill{c.invoiceCount === 1 ? '' : 's'}
+                        {c.outstandingBalance > 0 ? ` • Due ${formatINR(c.outstandingBalance)}` : ''}
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-600 shrink-0">
+                      {formatINR(c.totalSales)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5 bg-card border-border shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
+              <Package className="w-4 h-4 text-purple-600" />
+              <span>Top 5 Items by Margin</span>
+            </h3>
+            {analytics.topProducts.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">No item movement in period.</p>
+            ) : (
+              <div className="divide-y divide-border/60 text-xs">
+                {analytics.topProducts.map((item, idx) => (
+                  <div key={`${item.itemId}_${idx}`} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-foreground truncate">
+                        #{idx + 1} {item.itemName}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground">
+                        Qty: {item.qtySold} • Sales: {formatINR(item.revenue)}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono font-bold text-foreground">
+                        {formatINR(item.estimatedProfit)}
+                      </div>
+                      <div className="text-[10px] text-emerald-600 font-semibold">
+                        {item.marginPercent}% margin
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5 bg-card border-border shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
+              <Warehouse className="w-4 h-4 text-amber-600" />
+              <span>Godown Stock Health</span>
+            </h3>
+            <div className="divide-y divide-border/60 text-xs">
+              {analytics.warehouseHealth.map((w) => (
+                <div key={w.storeId} className="py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-foreground truncate">{w.storeName}</div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {w.skuCount} SKUs • {w.totalQty} units
+                      {w.lowStockCount > 0 && (
+                        <span className="text-amber-600 font-semibold"> • {w.lowStockCount} low</span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="font-mono font-bold text-foreground shrink-0">
+                    {formatINR(w.stockValue)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Section D: Internal App Workings & SQLite Diagnostics */}
+      {sys && (
+        <Card className="p-5 bg-card border-border shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-600" />
+                <span>Internal App Workings, Engine Health &amp; Live Subsystems</span>
+              </h3>
+              <p className="text-[11px] text-muted-foreground font-mono truncate max-w-2xl mt-0.5">
+                {sys.databasePath || 'In-memory SQLite connection'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={healingBusy}
+                onClick={handleVerifyAndHeal}
+                className="text-xs h-8 gap-1.5"
+              >
+                <Wrench className={`w-3.5 h-3.5 text-amber-600 ${healingBusy ? 'animate-spin' : ''}`} />
+                <span>{healingBusy ? 'Verifying...' : 'Verify & Auto-Heal Data'}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={backupBusy}
+                onClick={handleRunCloudBackup}
+                className="text-xs h-8 gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{backupBusy ? 'Backing Up...' : 'Run Cloud Backup Now'}</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-secondary/40 border border-border">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                <Activity className="w-3 h-3 text-emerald-600" /> SQLite Engine
+              </div>
+              <div className="font-bold text-foreground mt-1">
+                WAL • {sys.latencyMs}ms • {(sys.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">
+                {sys.tablesCount} tables • {sys.taxesCount} GST slabs
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-secondary/40 border border-border">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                {sys.doubleEntryBalanced ? (
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="w-3 h-3 text-amber-600" />
+                )}
+                Double-Entry Trial Check
+              </div>
+              <div
+                className={`font-bold mt-1 ${
+                  sys.doubleEntryBalanced ? 'text-emerald-600' : 'text-amber-600'
+                }`}
+              >
+                {sys.doubleEntryBalanced ? 'BALANCED (PASS)' : `DIFF ${formatINR(sys.doubleEntryDiff)}`}
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">
+                Dr {formatINR(sys.trialBalanceDebit)} = Cr {formatINR(sys.trialBalanceCredit)}
+              </div>
+            </div>
+
+            <div
+              onClick={() => setCurrentRoute('sync-backup')}
+              className="p-3 rounded-xl bg-secondary/40 border border-border cursor-pointer hover:border-blue-400 transition-colors"
+            >
+              <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                <Wifi className="w-3 h-3 text-blue-600" /> Multi-PC Sync Engine
+              </div>
+              <div className="font-bold text-foreground mt-1">{sys.syncMode}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">
+                {sys.syncPendingCount} pending packet{sys.syncPendingCount === 1 ? '' : 's'} in outbox
+              </div>
+            </div>
+
+            <div
+              onClick={() => setCurrentRoute('marketing')}
+              className="p-3 rounded-xl bg-secondary/40 border border-border cursor-pointer hover:border-emerald-400 transition-colors"
+            >
+              <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-emerald-600" /> WhatsApp Multi-Device
+              </div>
+              <div className="font-bold text-foreground mt-1">{sys.whatsappStatus}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">Click to inspect QR session</div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-secondary/40 border border-border">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                <Cloud className="w-3 h-3 text-indigo-600" /> Google Cloud Backup
+              </div>
+              <div className="font-bold text-foreground mt-1 truncate">
+                {sys.googleConnectedEmail || 'Not Linked'}
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                {sys.lastBackupAt
+                  ? `Last: ${new Date(sys.lastBackupAt).toLocaleDateString('en-IN')}`
+                  : 'Run backup above'}
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-border pt-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-primary" />
+                <span>
+                  Indexed Core Business Records ({sys.totalIndexedRecords.toLocaleString('en-IN')} rows across 15 tables)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTableCounts((v) => !v)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                {showTableCounts ? 'Hide Table Row Matrix' : 'Inspect All Table Row Counts'}
+              </button>
+            </div>
+
+            {showTableCounts && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mt-3">
+                {sys.tableRowCounts.map((t) => (
+                  <div
+                    key={t.tableName}
+                    className="p-2.5 rounded-lg bg-secondary/30 border border-border flex items-center justify-between text-xs"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="font-semibold text-foreground truncate">{t.label}</div>
+                      <div className="text-[10px] font-mono text-muted-foreground truncate">
+                        {t.tableName}
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-foreground shrink-0">
+                      {t.rowCount.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+};

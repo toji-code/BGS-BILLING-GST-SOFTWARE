@@ -1,4 +1,14 @@
 import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile } from './company';
+import {
+  CompanyHubAnalytics,
+  CompanyHubAnalyticsPeriod,
+  PublishSocialPostInput,
+  SaveSocialChannelInput,
+  SocialChannelRecord,
+  SocialPlatformId,
+  SocialPostDispatchResult,
+  SocialPostRecord,
+} from './company-hub';
 import { DatabaseHealth } from './database';
 import { SettingsMap, DocumentPrefixConfig } from './settings';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from './party';
@@ -637,6 +647,41 @@ export interface ElectronAPI {
   }>;
   onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => () => void;
   onSyncRemoteApplied: (callback: (detail: any) => void) => () => void;
+
+  // Phase 30: Company Hub Analytics & Social Connections
+  getCompanyHubAnalytics: (
+    period?: CompanyHubAnalyticsPeriod
+  ) => Promise<{ success: boolean; analytics?: CompanyHubAnalytics; error?: string }>;
+  listSocialChannels: () => Promise<{
+    success: boolean;
+    channels: SocialChannelRecord[];
+    error?: string;
+  }>;
+  saveSocialChannel: (input: SaveSocialChannelInput) => Promise<{
+    success: boolean;
+    channel?: SocialChannelRecord;
+    error?: string;
+  }>;
+  openSocialAuthWindow: (
+    platform: Exclude<SocialPlatformId, 'whatsapp'>
+  ) => Promise<{
+    success: boolean;
+    url: string;
+    channel?: SocialChannelRecord;
+    error?: string;
+  }>;
+  listSocialPosts: (limit?: number) => Promise<{
+    success: boolean;
+    posts: SocialPostRecord[];
+    error?: string;
+  }>;
+  publishSocialPost: (input: PublishSocialPostInput) => Promise<{
+    success: boolean;
+    post?: SocialPostRecord;
+    results: Record<string, SocialPostDispatchResult>;
+    error?: string;
+  }>;
+  onCompanySocialUpdated: (callback: (platform: string) => void) => () => void;
 }
 
 declare global {

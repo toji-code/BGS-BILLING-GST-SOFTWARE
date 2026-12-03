@@ -24,6 +24,7 @@ import { registerGoogleIPC } from '../ipc/google.ipc';
 import { registerWhatsAppIPC } from '../ipc/whatsapp.ipc';
 import { registerActivityLogsIPC } from '../ipc/logs.ipc';
 import { registerSyncIPC, applySyncRuntimeFromConfig, buildSyncStatusSnapshot } from '../ipc/sync.ipc';
+import { registerCompanyHubIPC } from '../ipc/company-hub.ipc';
 import { SecureVaultService } from '../services/secure-vault.service';
 import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
 import { syncEventBus } from '../services/sync-engine.service';
@@ -105,6 +106,7 @@ app.whenReady().then(async () => {
   registerWhatsAppIPC();
   registerActivityLogsIPC();
   registerSyncIPC();
+  registerCompanyHubIPC();
 
   await createWindow();
 

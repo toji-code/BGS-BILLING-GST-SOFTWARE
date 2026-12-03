@@ -18,6 +18,16 @@ export const CompanyProfileSchema = z.object({
   firm_upi_bank_account_number: z.string().optional(),
   firm_business_type: z.number().optional().default(1), // 1=Retail, 2=Wholesale, 3=Service, 4=Manufacturing
   firm_business_category: z.string().optional(),
+  firm_phone_secondary: z.string().nullable().optional(),
+  extended: z.object({
+    legal_name: z.string().optional(),
+    pan_number: z.string().optional(),
+    secondary_phone: z.string().optional(),
+    website: z.string().optional(),
+    city: z.string().optional(),
+    logo_data_url: z.string().optional(),
+    signature_data_url: z.string().optional(),
+  }).optional(),
 });
 
 export type CompanyProfile = z.infer<typeof CompanyProfileSchema>;

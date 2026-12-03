@@ -394,4 +394,17 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('sync:remote-applied', handler);
     return () => ipcRenderer.removeListener('sync:remote-applied', handler);
   },
+
+  // Phase 30: Company Hub Analytics & Social Connections
+  getCompanyHubAnalytics: (period?: string) => ipcRenderer.invoke('companyHub:getAnalytics', period),
+  listSocialChannels: () => ipcRenderer.invoke('companyHub:listSocialChannels'),
+  saveSocialChannel: (input: any) => ipcRenderer.invoke('companyHub:saveSocialChannel', input),
+  openSocialAuthWindow: (platform: string) => ipcRenderer.invoke('companyHub:openSocialAuthWindow', platform),
+  listSocialPosts: (limit?: number) => ipcRenderer.invoke('companyHub:listSocialPosts', limit),
+  publishSocialPost: (input: any) => ipcRenderer.invoke('companyHub:publishSocialPost', input),
+  onCompanySocialUpdated: (callback: (platform: string) => void) => {
+    const handler = (_: any, platform: string) => callback(platform);
+    ipcRenderer.on('company:social-updated', handler);
+    return () => ipcRenderer.removeListener('company:social-updated', handler);
+  },
 });

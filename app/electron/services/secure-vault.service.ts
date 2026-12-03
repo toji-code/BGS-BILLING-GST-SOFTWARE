@@ -69,6 +69,7 @@ interface SecureVaultPayload {
   driveBackupSettings?: DriveBackupSettings;
   rememberedSession?: RememberedSession;
   syncDeviceConfig?: SyncDeviceConfig;
+  socialTokens?: Record<string, string>;
 }
 
 export class SecureVaultService {
@@ -501,5 +502,32 @@ export class SecureVaultService {
       lanPairingPin: this.generateRandomPin6(),
       lanAuthToken: crypto.randomBytes(24).toString('hex'),
     });
+  }
+
+  // =========================================================================
+  // Phase 30: Encrypted Social Channel Tokens
+  // =========================================================================
+
+  public static setSocialToken(platform: string, token: string | null): string {
+    const vault = this.loadVault();
+    const map = { ...(vault.socialTokens || {}) };
+    const normalized = String(platform || '').trim().toLowerCase();
+    if (!normalized) return '';
+    if (!token || !token.trim()) {
+      delete map[normalized];
+      vault.socialTokens = map;
+      this.saveVault(vault);
+      return '';
+    }
+    map[normalized] = token.trim();
+    vault.socialTokens = map;
+    this.saveVault(vault);
+    return `vault:social:${normalized}`;
+  }
+
+  public static getSocialToken(platform: string): string {
+    const vault = this.loadVault();
+    const normalized = String(platform || '').trim().toLowerCase();
+    return vault.socialTokens?.[normalized] || '';
   }
 }

@@ -28,7 +28,14 @@ export function registerCompanyIPC(companyManager: CompanyManager): void {
   ipcMain.handle('company:updateProfile', async (_, profile: CompanyProfile) => {
     try {
       const repo = new CompanyRepository();
-      const saved = repo.saveProfile(profile);
+      const saved = repo.saveProfile(profile as any);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'My Company',
+        description: `Updated company profile "${saved.firm_name}" (GSTIN: ${saved.firm_gstin_number || 'None'})`,
+        entityType: 'company',
+        entityId: saved.firm_id ?? 1,
+      });
       return { success: true, profile: saved };
     } catch (err: any) {
       console.error('[IPC] company:updateProfile error:', err);
