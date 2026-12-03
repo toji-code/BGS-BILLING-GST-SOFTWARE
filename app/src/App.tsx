@@ -25,7 +25,9 @@ import { FixedAssetsView } from './features/banking/FixedAssetsView';
 import { AccountingView } from './features/accounting/AccountingView';
 import { ReportsView } from './features/reports/ReportsView';
 import { DataPortabilityView } from './features/data-portability/DataPortabilityView';
-import { SyncBackupView } from './features/sync-backup/SyncBackupView';
+import { LiveMultiPcSyncView } from './features/sync-backup/LiveMultiPcSyncView';
+import { BackupRecoveryHubView } from './features/sync-backup/BackupRecoveryHubView';
+import { ManageUsersView } from './features/sync-backup/ManageUsersView';
 import { ActivityLogsView } from './features/activity-logs/ActivityLogsView';
 import { UtilitiesImportView } from './features/utilities/UtilitiesImportView';
 import { UtilitiesExportView } from './features/utilities/UtilitiesExportView';
@@ -165,8 +167,14 @@ export const App: React.FC = () => {
         return <ReportsView />;
       case 'data-portability':
         return <DataPortabilityView />;
+      case 'sync-multi-pc':
+      case 'sync-backup-accounts':
+        return <LiveMultiPcSyncView />;
       case 'sync-backup':
-        return <SyncBackupView />;
+      case 'backup':
+        return <BackupRecoveryHubView />;
+      case 'sync-manage-users':
+        return <ManageUsersView />;
       case 'activity-logs':
         return <ActivityLogsView />;
       case 'utilities':

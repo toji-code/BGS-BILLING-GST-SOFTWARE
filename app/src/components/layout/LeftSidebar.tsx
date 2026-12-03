@@ -108,6 +108,7 @@ export const LeftSidebar: React.FC = () => {
   const [inventoryExpanded, setInventoryExpanded] = useState(getInitialSubmenuState);
   const [marketingExpanded, setMarketingExpanded] = useState(getInitialSubmenuState);
   const [utilitiesExpanded, setUtilitiesExpanded] = useState(getInitialSubmenuState);
+  const [syncExpanded, setSyncExpanded] = useState(getInitialSubmenuState);
 
   React.useEffect(() => {
     if (normalizedRole === 'COUNTER_BILLER') {
@@ -124,6 +125,7 @@ export const LeftSidebar: React.FC = () => {
       setInventoryExpanded(state);
       setMarketingExpanded(state);
       setUtilitiesExpanded(state);
+      setSyncExpanded(state);
     };
     window.addEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
     window.addEventListener('bgs:settings-changed', handlePrefChange);
@@ -973,21 +975,66 @@ export const LeftSidebar: React.FC = () => {
         </div>
         )}
 
-        {/* 12. Sync, Backup & Manage Accounts */}
-        {canAccessRoute('sync-backup') && (
-        <button
-          onClick={() => navigate('sync-backup')}
-          className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
-            currentRoute === 'sync-backup'
-              ? 'bg-red-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+        {/* 12. Sync, Backup & Accounts (Expandable 3-Page Accordion) */}
+        {(canAccessRoute('sync-multi-pc') || canAccessRoute('sync-backup') || canAccessRoute('sync-manage-users')) && (
+        <div>
+          <button
+            onClick={() => {
+              navigate('sync-multi-pc');
+              if (!sidebarCollapsed) {
+                setSyncExpanded(!syncExpanded);
+              }
+            }}
+            className={cn(
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              currentRoute === 'sync-multi-pc' ||
+                currentRoute === 'sync-backup' ||
+                currentRoute === 'sync-manage-users' ||
+                currentRoute === 'sync-backup-accounts' ||
+                currentRoute === 'backup'
+                ? 'text-white font-bold bg-slate-800/80'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            )}
+            title={sidebarCollapsed ? 'Sync, Backup & Accounts' : undefined}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Cloud className="w-4 h-4 shrink-0 text-cyan-400" />
+              {!sidebarCollapsed && <span className="truncate">Sync, Backup &amp; Accounts</span>}
+            </div>
+            {!sidebarCollapsed && (
+              <ChevronDown
+                className={cn('w-3.5 h-3.5 shrink-0 transition-transform text-slate-400', !syncExpanded && '-rotate-90')}
+              />
+            )}
+          </button>
+
+          {!sidebarCollapsed && syncExpanded && (
+            <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
+              {(
+                [
+                  { route: 'sync-multi-pc', label: 'Sync' },
+                  { route: 'sync-backup', label: 'Backup' },
+                  { route: 'sync-manage-users', label: 'Manage Users' },
+                ] as { route: AppRoute; label: string }[]
+              )
+                .filter((sub) => canAccessRoute(sub.route))
+                .map((sub) => (
+                  <button
+                    key={sub.route}
+                    onClick={() => navigate(sub.route)}
+                    className={cn(
+                      'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors truncate',
+                      currentRoute === sub.route
+                        ? 'text-cyan-400 font-bold bg-cyan-500/10'
+                        : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+            </div>
           )}
-          title={sidebarCollapsed ? 'Sync, Backup & Manage Accounts' : undefined}
-        >
-          <Cloud className="w-4 h-4 shrink-0 text-cyan-400" />
-          {!sidebarCollapsed && <span className="truncate">Sync, Backup &amp; Manage Accounts</span>}
-        </button>
+        </div>
         )}
 
         {/* 12b. Activity Logs (STRICTLY OWNER ONLY) */}

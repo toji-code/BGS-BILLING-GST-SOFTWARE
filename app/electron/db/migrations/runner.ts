@@ -564,6 +564,33 @@ export class MigrationRunner {
         .run('022_online_store_pro');
       console.log('[Migration] 022_online_store_pro applied successfully.');
     }
+
+    // 23. Check if 023_user_credential_modes is applied
+    const applied023 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('023_user_credential_modes');
+
+    if (!applied023) {
+      console.log('[Migration] Applying 023_user_credential_modes...');
+      this.db.transaction(() => {
+        this.ensureColumn('urp_users', 'credential_type', "TEXT NOT NULL DEFAULT 'PASSWORD'");
+        this.ensureColumn('urp_users', 'credential_plain_enc', 'TEXT');
+        this.ensureColumn('urp_users', 'custom_permissions_json', 'TEXT');
+        this.ensureColumn('urp_users', 'require_auth_on_switch', 'INTEGER NOT NULL DEFAULT 1');
+        this.db.exec(`
+          UPDATE urp_users
+          SET credential_type = 'NONE'
+          WHERE UPPER(role) IN ('COUNTER_BILLER', 'BILLER')
+            AND COALESCE(require_password, 0) = 0
+            AND (password_hash IS NULL OR password_hash = '')
+            AND (pin_hash IS NULL OR pin_hash = '');
+        `);
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('023_user_credential_modes');
+      console.log('[Migration] 023_user_credential_modes applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

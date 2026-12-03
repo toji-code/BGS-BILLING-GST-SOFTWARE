@@ -314,6 +314,8 @@ contextBridge.exposeInMainWorld('api', {
   createUser: (input: any) => ipcRenderer.invoke('user:create', input),
   updateUser: (userId: number, input: any) => ipcRenderer.invoke('user:update', userId, input),
   deleteUser: (userId: number) => ipcRenderer.invoke('user:delete', userId),
+  getUserEditableCredential: (userId: number) =>
+    ipcRenderer.invoke('user:getEditableCredential', userId),
 
   // Live App Auth & 2FA APIs
   getAuthStatus: () => ipcRenderer.invoke('auth:getStatus'),

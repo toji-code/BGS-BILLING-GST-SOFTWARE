@@ -1,6 +1,16 @@
 export type CanonicalUserRole = 'OWNER' | 'MANAGER' | 'ACCOUNTANT' | 'COUNTER_BILLER';
 export type UserRole = CanonicalUserRole | 'ADMIN' | 'BILLER';
 export type TwoFactorMethod = 'TOTP' | 'EMAIL';
+export type CredentialType = 'PIN_4' | 'PIN_6' | 'PASSWORD' | 'NONE';
+
+export interface CustomUserPermissions {
+  allow_delete_void_bills?: boolean;
+  allow_backdated_entries?: boolean;
+  show_purchase_cost_profit?: boolean;
+  max_discount_percent?: number;
+  allow_data_export_backup?: boolean;
+  allow_online_store_whatsapp?: boolean;
+}
 
 export interface User {
   user_id: number;
@@ -10,6 +20,10 @@ export interface User {
   require_password: boolean;
   has_pin: boolean;
   has_password?: boolean;
+  credential_type?: CredentialType;
+  custom_permissions?: CustomUserPermissions;
+  require_auth_on_switch?: boolean;
+  has_saved_credential?: boolean;
   counter_terminal_name?: string;
   created_by_user_id?: number | null;
   two_factor_enabled?: boolean;
@@ -28,6 +42,10 @@ export interface CreateUserInput {
   role: UserRole;
   require_password?: boolean;
   pin?: string;
+  credential_type?: CredentialType;
+  credential_value?: string;
+  custom_permissions?: CustomUserPermissions;
+  require_auth_on_switch?: boolean;
   counter_terminal_name?: string;
   is_active?: number;
   created_by_user_id?: number | null;

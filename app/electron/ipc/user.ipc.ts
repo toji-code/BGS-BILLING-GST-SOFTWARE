@@ -67,6 +67,25 @@ export function registerUserIPC(): void {
     }
   });
 
+  ipcMain.handle('user:getEditableCredential', async (_, userId: number) => {
+    try {
+      const actor = ActivityLoggerService.getCurrentActor();
+      if (actor.userRole !== 'OWNER' && !canRoleCreateStaff(actor.userRole)) {
+        return { success: false, error: 'Permission denied: Only Owner or Manager can inspect staff credentials.' };
+      }
+      const target = repo.getUser(userId);
+      if (!target) {
+        return { success: false, error: 'User account not found.' };
+      }
+      if (target.role === 'OWNER' && actor.userRole !== 'OWNER') {
+        return { success: false, error: 'Permission denied: Only Owner can view Master Owner credentials.' };
+      }
+      return { success: true, ...repo.getEditableCredential(userId) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
   ipcMain.handle(
     'auth:loginQuickUser',
     async (_, input: { userId: number; passwordOrPin?: string; rememberDevice?: boolean }) => {

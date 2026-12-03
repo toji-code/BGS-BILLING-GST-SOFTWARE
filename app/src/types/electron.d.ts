@@ -139,7 +139,15 @@ import {
   RestoreBackupOptions,
   RestoreBackupResult,
 } from './migration';
-import { ActivityActionType, ActivityLogFilter, ActivityLogRecord, CreateUserInput, User } from './user';
+import {
+  ActivityActionType,
+  ActivityLogFilter,
+  ActivityLogRecord,
+  CreateUserInput,
+  CredentialType,
+  CustomUserPermissions,
+  User,
+} from './user';
 import { DiscoveredLanHost, SyncDeviceConfig, SyncStatusSnapshot } from './sync';
 import { SearchResultItem } from './search';
 
@@ -444,6 +452,15 @@ export interface ElectronAPI {
   createUser: (input: CreateUserInput) => Promise<{ success: boolean; user?: User; error?: string }>;
   updateUser: (userId: number, input: Partial<CreateUserInput>) => Promise<{ success: boolean; user?: User; error?: string }>;
   deleteUser: (userId: number) => Promise<{ success: boolean; error?: string }>;
+  getUserEditableCredential: (userId: number) => Promise<{
+    success: boolean;
+    credential_type?: CredentialType;
+    credential_value?: string;
+    custom_permissions?: CustomUserPermissions;
+    require_auth_on_switch?: boolean;
+    has_legacy_hash_only?: boolean;
+    error?: string;
+  }>;
 
   // Live App Auth & 2FA APIs
   getAuthStatus: () => Promise<{

@@ -1,6 +1,13 @@
 import crypto from 'crypto';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
-import { CreateUserInput, TwoFactorMethod, User, UserRole } from '../../../src/types/user';
+import {
+  CreateUserInput,
+  CredentialType,
+  CustomUserPermissions,
+  TwoFactorMethod,
+  User,
+  UserRole,
+} from '../../../src/types/user';
 import { SecureVaultService } from '../../services/secure-vault.service';
 import { TwoFactorService } from '../../services/two-factor.service';
 import { GoogleOAuthService } from '../../services/google-oauth.service';
@@ -39,15 +46,150 @@ export class UserRepository {
     return this.db || getDatabaseConnection();
   }
 
+  private ensureCredentialColumns(conn: SQLiteConnection): void {
+    try {
+      const cols = conn.prepare('PRAGMA table_info(urp_users)').all() as Array<{ name: string }>;
+      const names = new Set(cols.map((c) => c.name));
+      if (!names.has('credential_type')) {
+        conn.exec("ALTER TABLE urp_users ADD COLUMN credential_type TEXT NOT NULL DEFAULT 'PASSWORD';");
+      }
+      if (!names.has('credential_plain_enc')) {
+        conn.exec('ALTER TABLE urp_users ADD COLUMN credential_plain_enc TEXT;');
+      }
+      if (!names.has('custom_permissions_json')) {
+        conn.exec('ALTER TABLE urp_users ADD COLUMN custom_permissions_json TEXT;');
+      }
+      if (!names.has('require_auth_on_switch')) {
+        conn.exec('ALTER TABLE urp_users ADD COLUMN require_auth_on_switch INTEGER NOT NULL DEFAULT 1;');
+      }
+    } catch {
+      // ignore if table does not exist yet
+    }
+  }
+
+  private parseCustomPermissions(raw?: string | null): CustomUserPermissions {
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private validateAndPrepareCredential(
+    role: string,
+    credType: CredentialType,
+    rawSecret: string,
+    isUpdateWithExistingHash = false
+  ): {
+    effectiveType: CredentialType;
+    plainEnc: string | null;
+    passwordHash: string | null;
+    passwordSalt: string | null;
+    pinHash: string | null;
+    pinSalt: string | null;
+    requirePassword: boolean;
+    preserveExistingHashes: boolean;
+  } {
+    if (credType === 'NONE') {
+      if (role !== 'COUNTER_BILLER') {
+        throw new Error(`${role} accounts require a PIN or Custom Password.`);
+      }
+      return {
+        effectiveType: 'NONE',
+        plainEnc: null,
+        passwordHash: null,
+        passwordSalt: null,
+        pinHash: null,
+        pinSalt: null,
+        requirePassword: false,
+        preserveExistingHashes: false,
+      };
+    }
+
+    if (!rawSecret && isUpdateWithExistingHash) {
+      return {
+        effectiveType: credType,
+        plainEnc: null,
+        passwordHash: null,
+        passwordSalt: null,
+        pinHash: null,
+        pinSalt: null,
+        requirePassword: true,
+        preserveExistingHashes: true,
+      };
+    }
+
+    if (credType === 'PIN_4') {
+      if (!/^\d{4}$/.test(rawSecret)) {
+        throw new Error('4-Digit PIN must consist of exactly 4 numeric digits (0-9).');
+      }
+      const hashed = SecureVaultService.hashSecret(rawSecret);
+      return {
+        effectiveType: 'PIN_4',
+        plainEnc: SecureVaultService.encryptSecret(rawSecret),
+        passwordHash: hashed.hash,
+        passwordSalt: hashed.salt,
+        pinHash: `scrypt:${hashed.salt}:${hashed.hash}`,
+        pinSalt: hashed.salt,
+        requirePassword: true,
+        preserveExistingHashes: false,
+      };
+    }
+
+    if (credType === 'PIN_6') {
+      if (!/^\d{6}$/.test(rawSecret)) {
+        throw new Error('6-Digit PIN must consist of exactly 6 numeric digits (0-9).');
+      }
+      const hashed = SecureVaultService.hashSecret(rawSecret);
+      return {
+        effectiveType: 'PIN_6',
+        plainEnc: SecureVaultService.encryptSecret(rawSecret),
+        passwordHash: hashed.hash,
+        passwordSalt: hashed.salt,
+        pinHash: `scrypt:${hashed.salt}:${hashed.hash}`,
+        pinSalt: hashed.salt,
+        requirePassword: true,
+        preserveExistingHashes: false,
+      };
+    }
+
+    // Custom Password: any characters (letters, numbers, special symbols, spaces), minimum 4 chars
+    if (!rawSecret || rawSecret.trim().length === 0 || rawSecret.length < 4) {
+      throw new Error('Custom Password must be at least 4 characters long (supports letters, numbers, symbols, and spaces).');
+    }
+    const hashed = SecureVaultService.hashSecret(rawSecret);
+    return {
+      effectiveType: 'PASSWORD',
+      plainEnc: SecureVaultService.encryptSecret(rawSecret),
+      passwordHash: hashed.hash,
+      passwordSalt: hashed.salt,
+      pinHash: null,
+      pinSalt: null,
+      requirePassword: true,
+      preserveExistingHashes: false,
+    };
+  }
+
   private mapUserRow(r: any): User {
     const role = normalizeRole(r.role || 'OWNER');
     const hasPassword = Boolean(r.password_hash && String(r.password_hash).length > 0);
+    const hasPin = Boolean(r.pin_hash && String(r.pin_hash).length > 0);
     const rawRequirePwd =
       r.require_password === undefined || r.require_password === null
         ? role === 'COUNTER_BILLER'
-          ? hasPassword
+          ? hasPassword || hasPin
           : true
         : Boolean(r.require_password);
+
+    const rawCredType = String(r.credential_type || '').toUpperCase();
+    const credential_type: CredentialType =
+      rawCredType === 'PIN_4' || rawCredType === 'PIN_6' || rawCredType === 'PASSWORD' || rawCredType === 'NONE'
+        ? (rawCredType as CredentialType)
+        : !rawRequirePwd && role === 'COUNTER_BILLER'
+          ? 'NONE'
+          : 'PASSWORD';
 
     return {
       user_id: r.user_id,
@@ -55,8 +197,15 @@ export class UserRepository {
       email: r.email || undefined,
       role,
       require_password: role === 'COUNTER_BILLER' ? rawRequirePwd : true,
-      has_pin: Boolean(r.pin_hash && String(r.pin_hash).length > 0),
+      has_pin: hasPin,
       has_password: hasPassword,
+      credential_type,
+      custom_permissions: this.parseCustomPermissions(r.custom_permissions_json),
+      require_auth_on_switch:
+        r.require_auth_on_switch === undefined || r.require_auth_on_switch === null
+          ? true
+          : Boolean(r.require_auth_on_switch),
+      has_saved_credential: Boolean(r.credential_plain_enc || hasPassword || hasPin),
       counter_terminal_name: r.counter_terminal_name || '',
       created_by_user_id: r.created_by_user_id ?? null,
       two_factor_enabled: Boolean(r.two_factor_enabled),
@@ -66,6 +215,37 @@ export class UserRepository {
       is_active: r.is_active ?? 1,
       created_at: r.created_at,
       updated_at: r.updated_at,
+    };
+  }
+
+  public getEditableCredential(userId: number): {
+    credential_type: CredentialType;
+    credential_value: string;
+    custom_permissions: CustomUserPermissions;
+    require_auth_on_switch: boolean;
+    has_legacy_hash_only: boolean;
+  } {
+    const conn = this.getConn();
+    this.ensureCredentialColumns(conn);
+    const r = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
+    if (!r) {
+      throw new Error('User account not found.');
+    }
+    const mapped = this.mapUserRow(r);
+    let decrypted = '';
+    if (r.credential_plain_enc) {
+      try {
+        decrypted = SecureVaultService.decryptSecret(String(r.credential_plain_enc));
+      } catch {
+        decrypted = '';
+      }
+    }
+    return {
+      credential_type: mapped.credential_type || 'PASSWORD',
+      credential_value: decrypted,
+      custom_permissions: mapped.custom_permissions || {},
+      require_auth_on_switch: mapped.require_auth_on_switch ?? true,
+      has_legacy_hash_only: !decrypted && Boolean(r.password_hash || r.pin_hash),
     };
   }
 
@@ -157,6 +337,7 @@ export class UserRepository {
 
   public createUser(input: CreateUserInput): User {
     const conn = this.getConn();
+    this.ensureCredentialColumns(conn);
     const role = normalizeRole(input.role);
     const username = (input.username || '').trim();
     if (username.length < 2) {
@@ -175,52 +356,59 @@ export class UserRepository {
       }
     }
 
-    // Enforce password rules per role
-    const rawPassword = (input.password || '').trim();
-    const requirePassword = role === 'COUNTER_BILLER' ? Boolean(input.require_password) : true;
-    if (role !== 'COUNTER_BILLER' && rawPassword.length < 6) {
-      throw new Error(`${role} accounts require a password (minimum 6 characters).`);
-    }
-    if (role === 'COUNTER_BILLER' && requirePassword && rawPassword.length < 4) {
-      throw new Error('Password (minimum 4 characters) is required when password protection is enabled for Counter Biller.');
-    }
+    const explicitMode = input.credential_type;
+    const rawSecret =
+      input.credential_value !== undefined
+        ? input.credential_value
+        : input.password !== undefined
+          ? input.password
+          : input.pin !== undefined
+            ? input.pin.trim()
+            : '';
 
-    let pinStored: string | null = null;
-    let pinSalt: string | null = null;
-    if (input.pin && input.pin.trim().length > 0) {
+    const resolvedMode: CredentialType =
+      explicitMode ||
+      (role === 'COUNTER_BILLER' && input.require_password === false && !rawSecret ? 'NONE' : 'PASSWORD');
+
+    const cred = this.validateAndPrepareCredential(role, resolvedMode, rawSecret, false);
+
+    // Optional separate legacy PIN support when PASSWORD mode also passes pin
+    let pinHash = cred.pinHash;
+    let pinSalt = cred.pinSalt;
+    if (!pinHash && input.pin && input.pin.trim().length > 0) {
       const { hash, salt } = SecureVaultService.hashSecret(input.pin.trim());
-      pinStored = `scrypt:${salt}:${hash}`;
+      pinHash = `scrypt:${salt}:${hash}`;
       pinSalt = salt;
-    }
-
-    let passwordHash: string | null = null;
-    let passwordSalt: string | null = null;
-    if (rawPassword.length > 0 && (requirePassword || role !== 'COUNTER_BILLER')) {
-      const hashed = SecureVaultService.hashSecret(rawPassword);
-      passwordHash = hashed.hash;
-      passwordSalt = hashed.salt;
     }
 
     const cleanEmail = input.email?.trim() ? input.email.trim().toLowerCase() : null;
     const counterName = (input.counter_terminal_name || '').trim();
     const isActive = input.is_active === 0 ? 0 : 1;
     const createdBy = input.created_by_user_id ?? ActivityLoggerService.getCurrentActor(conn).userId ?? null;
+    const customPermsJson = input.custom_permissions ? JSON.stringify(input.custom_permissions) : null;
+    const reqAuthOnSwitch = input.require_auth_on_switch === false ? 0 : 1;
 
     const res = conn
       .prepare(
         `INSERT INTO urp_users
-         (username, email, role, require_password, pin_hash, pin_salt, password_hash, password_salt, counter_terminal_name, created_by_user_id, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (username, email, role, require_password, pin_hash, pin_salt, password_hash, password_salt,
+          credential_type, credential_plain_enc, custom_permissions_json, require_auth_on_switch,
+          counter_terminal_name, created_by_user_id, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         username,
         cleanEmail,
         role,
-        requirePassword ? 1 : 0,
-        pinStored,
+        cred.requirePassword ? 1 : 0,
+        pinHash,
         pinSalt,
-        passwordHash,
-        passwordSalt,
+        cred.passwordHash,
+        cred.passwordSalt,
+        cred.effectiveType,
+        cred.plainEnc,
+        customPermsJson,
+        reqAuthOnSwitch,
         counterName,
         createdBy,
         isActive
@@ -233,7 +421,7 @@ export class UserRepository {
       {
         actionType: 'CREATE',
         moduleName: 'Sync & Accounts',
-        description: `Created ${role} user "${created.username}" (${requirePassword ? 'Password Protected' : '1-Click Passwordless'})`,
+        description: `Created ${role} user "${created.username}" (${cred.effectiveType})`,
         entityType: 'user',
         entityId: created.user_id,
       },
@@ -244,6 +432,7 @@ export class UserRepository {
 
   public updateUser(userId: number, input: Partial<CreateUserInput>, actorRole?: UserRole): User {
     const conn = this.getConn();
+    this.ensureCredentialColumns(conn);
     const existingRow = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
     if (!existingRow) {
       throw new Error('User account not found.');
@@ -289,49 +478,63 @@ export class UserRepository {
         .run(nextRole, userId);
     }
 
-    const rawPwd = input.password ? input.password.trim() : '';
-    const nextRequirePwd =
-      nextRole === 'COUNTER_BILLER'
-        ? input.require_password !== undefined
-          ? input.require_password
-          : Boolean(existingRow.require_password)
-        : true;
+    const existingType = (String(existingRow.credential_type || '').toUpperCase() || 'PASSWORD') as CredentialType;
+    const rawSecret =
+      input.credential_value !== undefined
+        ? input.credential_value
+        : input.password !== undefined
+          ? input.password
+          : '';
+    const hasCredentialPayload =
+      input.credential_type !== undefined ||
+      input.credential_value !== undefined ||
+      input.password !== undefined ||
+      input.require_password !== undefined;
 
-    if (nextRole === 'MANAGER' || nextRole === 'ACCOUNTANT' || nextRole === 'OWNER') {
-      const hasExistingPwd = Boolean(existingRow.password_hash);
-      if (!hasExistingPwd && rawPwd.length < 6) {
-        throw new Error(`${nextRole} accounts require a password (minimum 6 characters).`);
+    if (hasCredentialPayload) {
+      let targetMode: CredentialType = input.credential_type || existingType;
+      if (input.credential_type === undefined && input.require_password === false && nextRole === 'COUNTER_BILLER' && !rawSecret) {
+        targetMode = 'NONE';
+      } else if (input.credential_type === undefined && rawSecret) {
+        targetMode = 'PASSWORD';
       }
-      if (rawPwd.length > 0 && rawPwd.length < 6) {
-        throw new Error('Password must be at least 6 characters long.');
-      }
-    } else if (nextRequirePwd) {
-      const hasExistingPwd = Boolean(existingRow.password_hash);
-      if (!hasExistingPwd && rawPwd.length < 4) {
-        throw new Error('Enter a password (min 4 chars) to enable password protection for this Counter Biller.');
-      }
-      if (rawPwd.length > 0 && rawPwd.length < 4) {
-        throw new Error('Counter Biller password must be at least 4 characters long.');
+
+      const hasExistingHash = Boolean(existingRow.password_hash || existingRow.pin_hash);
+      const canPreserve = targetMode === existingType && hasExistingHash;
+      const cred = this.validateAndPrepareCredential(nextRole, targetMode, rawSecret, canPreserve);
+
+      if (cred.preserveExistingHashes) {
+        conn
+          .prepare('UPDATE urp_users SET credential_type = ?, require_password = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+          .run(cred.effectiveType, cred.requirePassword ? 1 : 0, userId);
+      } else if (cred.effectiveType === 'NONE') {
+        conn
+          .prepare(
+            `UPDATE urp_users SET credential_type = 'NONE', require_password = 0, credential_plain_enc = NULL,
+             password_hash = NULL, password_salt = NULL, pin_hash = NULL, pin_salt = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`
+          )
+          .run(userId);
+      } else {
+        conn
+          .prepare(
+            `UPDATE urp_users SET credential_type = ?, require_password = 1, credential_plain_enc = ?,
+             password_hash = ?, password_salt = ?, pin_hash = ?, pin_salt = ?, failed_attempts = 0, locked_until = NULL,
+             updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`
+          )
+          .run(cred.effectiveType, cred.plainEnc, cred.passwordHash, cred.passwordSalt, cred.pinHash, cred.pinSalt, userId);
       }
     }
 
-    conn
-      .prepare('UPDATE urp_users SET require_password = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-      .run(nextRequirePwd ? 1 : 0, userId);
+    if (input.custom_permissions !== undefined) {
+      conn
+        .prepare('UPDATE urp_users SET custom_permissions_json = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(JSON.stringify(input.custom_permissions || {}), userId);
+    }
 
-    if (rawPwd.length > 0 && nextRequirePwd) {
-      const { hash, salt } = SecureVaultService.hashSecret(rawPwd);
+    if (input.require_auth_on_switch !== undefined) {
       conn
-        .prepare(
-          'UPDATE urp_users SET password_hash = ?, password_salt = ?, failed_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?'
-        )
-        .run(hash, salt, userId);
-    } else if (nextRole === 'COUNTER_BILLER' && !nextRequirePwd) {
-      conn
-        .prepare(
-          'UPDATE urp_users SET password_hash = NULL, password_salt = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?'
-        )
-        .run(userId);
+        .prepare('UPDATE urp_users SET require_auth_on_switch = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(input.require_auth_on_switch ? 1 : 0, userId);
     }
 
     if (input.is_active !== undefined && existingRole !== 'OWNER') {
@@ -340,7 +543,7 @@ export class UserRepository {
         .run(input.is_active ? 1 : 0, userId);
     }
 
-    if (input.pin !== undefined) {
+    if (input.pin !== undefined && input.credential_type === undefined) {
       this.setPin(userId, input.pin);
     }
 
@@ -463,20 +666,23 @@ export class UserRepository {
     }
 
     const { hash, salt } = SecureVaultService.hashSecret(input.password);
+    const encPlain = SecureVaultService.encryptSecret(input.password);
     const existingAdmin = conn
       .prepare(`SELECT user_id FROM urp_users WHERE user_id = 1`)
       .get() as any;
 
     let adminId = 1;
     if (existingAdmin) {
+      this.ensureCredentialColumns(conn);
       conn
         .prepare(
           `UPDATE urp_users
            SET username = ?, email = ?, role = 'OWNER', password_hash = ?, password_salt = ?,
+               credential_type = 'PASSWORD', credential_plain_enc = ?,
                failed_attempts = 0, locked_until = NULL, last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
            WHERE user_id = 1`
         )
-        .run(cleanName, cleanEmail, hash, salt);
+        .run(cleanName, cleanEmail, hash, salt, encPlain);
     } else {
       const ins = conn
         .prepare(
@@ -588,10 +794,10 @@ export class UserRepository {
     const pwdValid =
       Boolean(row.password_hash && row.password_salt) &&
       SecureVaultService.verifySecret(secret, row.password_hash, row.password_salt);
-    const ownerPinValid =
-      mapped.role === 'OWNER' && Boolean(row.pin_hash) && this.verifyPin(row.user_id, secret);
+    const userPinValid =
+      Boolean(row.pin_hash) && this.verifyPin(row.user_id, secret);
 
-    if (!pwdValid && !ownerPinValid) {
+    if (!pwdValid && !userPinValid) {
       const nextAttempts = Number(row.failed_attempts || 0) + 1;
       const shouldLock = nextAttempts >= 5;
       const lockedUntil = shouldLock ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
