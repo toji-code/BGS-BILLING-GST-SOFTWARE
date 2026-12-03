@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { SalesRepository } from './sales.repo';
 import { PartyRepository } from './party.repo';
@@ -13,32 +11,20 @@ import {
 } from '../../../src/types/marketing';
 import { TXN_TYPE_SALE_INVOICE } from '../../../src/types/transaction';
 
+export const DEFAULT_PUBLIC_STORE_BASE_URL = 'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+
 export function resolveDefaultGitHubPagesUrl(): string {
-  const candidates = [
-    path.resolve(process.cwd(), '.git', 'config'),
-    path.resolve(process.cwd(), '..', '.git', 'config'),
-    path.resolve(__dirname, '../../../../.git/config'),
-    path.resolve(__dirname, '../../../../../.git/config'),
-  ];
-  for (const cfgPath of candidates) {
-    try {
-      if (!fs.existsSync(cfgPath)) continue;
-      const raw = fs.readFileSync(cfgPath, 'utf-8');
-      const m = raw.match(/url\s*=\s*.*github\.com[:/]([^/\r\n]+)\/([^/.\r\n]+)/i);
-      if (m && m[1] && m[2]) {
-        return `https://${m[1].toLowerCase()}.github.io/${m[2].replace(/\.git$/i, '')}/`;
-      }
-    } catch {
-      // ignore unreadable .git/config
-    }
-  }
-  return 'https://toji-code.github.io/BGS-BILLING-SOFTWARE/';
+  return DEFAULT_PUBLIC_STORE_BASE_URL;
 }
 
 export function sanitizePublicBaseUrl(raw?: string | null): string {
   const val = String(raw || '').trim();
-  if (!val || /127\.0\.0\.1|localhost/i.test(val)) {
-    return resolveDefaultGitHubPagesUrl();
+  if (
+    !val ||
+    /127\.0\.0\.1|localhost/i.test(val) ||
+    /^https?:\/\/toji-code\.github\.io\/BGS-BILLING-SOFTWARE\/?$/i.test(val)
+  ) {
+    return DEFAULT_PUBLIC_STORE_BASE_URL;
   }
   const normalized = /^https?:\/\//i.test(val) ? val : `https://${val}`;
   return normalized.endsWith('/') ? normalized : `${normalized}/`;
@@ -124,6 +110,14 @@ export class OnlineStoreRepository {
       .prepare('SELECT * FROM online_store_config WHERE config_id = 1')
       .get() as any;
 
+    const rawBaseUrl = String(r?.custom_store_base_url || '').trim();
+    const resolvedBaseUrl = sanitizePublicBaseUrl(rawBaseUrl);
+    if (rawBaseUrl !== resolvedBaseUrl) {
+      conn
+        .prepare('UPDATE online_store_config SET custom_store_base_url = ? WHERE config_id = 1')
+        .run(resolvedBaseUrl);
+    }
+
     return {
       config_id: 1,
       store_name: String(r?.store_name || 'My Online Store'),
@@ -140,7 +134,7 @@ export class OnlineStoreRepository {
       min_order_amount: Number(r?.min_order_amount || 0),
       delivery_charge: Number(r?.delivery_charge || 0),
       free_delivery_above: Number(r?.free_delivery_above || 0),
-      custom_store_base_url: sanitizePublicBaseUrl(r?.custom_store_base_url),
+      custom_store_base_url: resolvedBaseUrl,
       drive_file_id: String(r?.drive_file_id || ''),
       drive_folder_id: String(r?.drive_folder_id || ''),
       drive_public_url: String(r?.drive_public_url || ''),

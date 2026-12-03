@@ -7,8 +7,8 @@ import QRCode from 'qrcode';
 import { SecureVaultService } from './secure-vault.service';
 import { buildDriveMultipartBody } from './google-drive-backup.service';
 import {
+  DEFAULT_PUBLIC_STORE_BASE_URL,
   OnlineStoreRepository,
-  resolveDefaultGitHubPagesUrl,
   sanitizePublicBaseUrl,
 } from '../db/repositories/online-store.repo';
 
@@ -65,7 +65,7 @@ export class DriveStoreService {
     const compactPayload = repo.buildStoreCatalogPayload(true);
     const compressed = this.encodeCompactPayload(compactPayload);
 
-    const defaultPagesBaseUrl = resolveDefaultGitHubPagesUrl();
+    const defaultPagesBaseUrl = DEFAULT_PUBLIC_STORE_BASE_URL;
     const publicBase = sanitizePublicBaseUrl(cfg.custom_store_base_url || defaultPagesBaseUrl);
     const compressedParam = `d=${compressed}`;
     const idParam = cfg.drive_file_id ? `id=${encodeURIComponent(cfg.drive_file_id)}` : '';

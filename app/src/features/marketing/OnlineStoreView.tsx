@@ -89,6 +89,7 @@ export const OnlineStoreView: React.FC = () => {
   });
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedFlag, setCopiedFlag] = useState(false);
+  const [showCustomDomain, setShowCustomDomain] = useState(false);
 
   // Catalog Items
   const [items, setItems] = useState<OnlineStoreItemRow[]>([]);
@@ -971,7 +972,7 @@ export const OnlineStoreView: React.FC = () => {
               </div>
             </div>
 
-            {/* Public Hosting URL & Scannable QR Card */}
+            {/* Simplified Customer Storefront Link & Scannable QR Card */}
             <div className="bg-card border border-border rounded-xl p-5 shadow-sm flex flex-col sm:flex-row items-center gap-5">
               {shareUrls.qrDataUrl && (
                 <div className="shrink-0 text-center space-y-1.5">
@@ -986,40 +987,101 @@ export const OnlineStoreView: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex-1 min-w-0 space-y-2.5 w-full">
-                <div className="text-xs font-extrabold text-foreground">
-                  GitHub Pages Public Storefront Hosting (`storefront-web/`)
+              <div className="flex-1 min-w-0 space-y-3 w-full">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
+                    <Globe className="w-4 h-4 text-primary" />
+                    Customer Storefront Link (Live Ready)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomDomain((prev) => !prev)}
+                    className="text-[11px] font-semibold text-muted-foreground hover:text-foreground underline"
+                  >
+                    {showCustomDomain ? 'Hide Custom Domain' : 'Custom Domain (Optional)'}
+                  </button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Automatically configured to your public HTTPS storefront URL (no manual server or
-                  localhost needed). Both Google Drive sync (`?id=`) and instant CORS-free catalog
-                  links (`?d=`) work globally on customer phones.
-                </p>
-                <div>
-                  <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
-                    Hosted HTTPS Base URL
-                  </label>
-                  <input
-                    type="text"
-                    value={config.custom_store_base_url}
-                    onChange={(e) =>
-                      setConfig({ ...config, custom_store_base_url: e.target.value })
-                    }
-                    className="w-full px-3 py-1.5 text-xs font-mono bg-background border border-input rounded-lg"
-                  />
-                </div>
+
+                {/* Clickable Live Public URL Display */}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenPublicStore()}
+                  className="w-full text-left px-3 py-2 rounded-lg bg-muted/60 hover:bg-muted border border-border text-xs font-mono text-primary truncate transition-colors"
+                  title={publicShareLink}
+                >
+                  {publicShareLink}
+                </button>
+
+                {/* Primary 1-Click Share Actions */}
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void handleSaveConfig()}>
-                    Update Base URL
+                  <Button size="sm" variant="primary" onClick={() => void handleCopyPublicLink()}>
+                    {copiedFlag ? (
+                      <Check className="w-3.5 h-3.5 mr-1.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 mr-1.5" />
+                    )}
+                    {copiedFlag ? 'Copied Link' : 'Copy Link'}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => void window.api.openOnlineStorePreview()}
+                    disabled={busyAction !== null}
+                    onClick={() => void handleOpenPublicStore()}
                   >
-                    <ExternalLink className="w-3.5 h-3.5 mr-1.5" /> Local Offline Debug Preview
+                    {busyAction === 'openPublic' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                    ) : (
+                      <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                    )}
+                    Open Live Store
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleShareStoreWhatsApp}
+                    className="text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+                    Share on WhatsApp
                   </Button>
                 </div>
+
+                {/* Collapsible Custom Domain Override */}
+                {showCustomDomain && (
+                  <div className="pt-2.5 border-t border-border/70 space-y-2">
+                    <label className="text-[10px] font-bold uppercase text-muted-foreground block">
+                      Custom Storefront HTTPS URL (Leave default unless using your own domain)
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={config.custom_store_base_url}
+                        onChange={(e) =>
+                          setConfig({ ...config, custom_store_base_url: e.target.value })
+                        }
+                        placeholder="https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/"
+                        className="flex-1 px-3 py-1.5 text-xs font-mono bg-background border border-input rounded-lg"
+                      />
+                      <Button size="sm" variant="outline" onClick={() => void handleSaveConfig()}>
+                        Save Custom URL
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          const defaultUrl =
+                            shareUrls.defaultPagesBaseUrl ||
+                            'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+                          const updated = { ...config, custom_store_base_url: defaultUrl };
+                          setConfig(updated);
+                          void handleSaveConfig(updated);
+                        }}
+                      >
+                        Reset Default
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
