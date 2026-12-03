@@ -910,12 +910,12 @@ export const LeftSidebar: React.FC = () => {
         </div>
         )}
 
-        {/* 11. Utilities & Data Operations (Expandable 14-Tool Submenu) */}
+        {/* 11. Utilities (8 Focused Pages) */}
         {canAccessRoute('utilities') && (
         <div>
           <button
             onClick={() => {
-              navigate('utilities');
+              navigate('utilities-import');
               if (!sidebarCollapsed) {
                 setUtilitiesExpanded(!utilitiesExpanded);
               }
@@ -926,7 +926,7 @@ export const LeftSidebar: React.FC = () => {
                 ? 'text-white font-bold bg-slate-800/80'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             )}
-            title={sidebarCollapsed ? 'Utilities, Imports & Diagnostics' : undefined}
+            title={sidebarCollapsed ? 'Utilities' : undefined}
           >
             <div className="flex items-center gap-3">
               <Wrench className="w-4 h-4 shrink-0 text-emerald-400" />
@@ -943,21 +943,14 @@ export const LeftSidebar: React.FC = () => {
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
               {(
                 [
-                  { route: 'utilities-import-items', label: 'Import Items' },
-                  { route: 'utilities-import-vyapar', label: 'Import From Vyapar' },
-                  { route: 'utilities-setup-business', label: 'Set Up My Business' },
+                  { route: 'utilities-import', label: 'Import' },
+                  { route: 'utilities-export', label: 'Export' },
                   { route: 'utilities-ca-access', label: 'Accountant / CA Access' },
                   { route: 'utilities-barcode', label: 'Barcode Generator' },
-                  { route: 'utilities-bulk-items', label: 'Update Items in Bulk' },
-                  { route: 'utilities-import-tally', label: 'Import From Tally' },
-                  { route: 'utilities-import-parties', label: 'Import Parties' },
-                  { route: 'utilities-salesmen', label: 'Track Your Salesmen' },
-                  { route: 'utilities-export-tally', label: 'Exports To Tally' },
-                  { route: 'utilities-export-masters', label: 'Export Items & Parties' },
-                  { route: 'utilities-export-data', label: 'Export Full Data' },
-                  { route: 'utilities-verify-data', label: 'Verify & Heal My Data' },
+                  { route: 'utilities-bulk-update', label: 'Update Items in Bulk' },
+                  { route: 'utilities-verify-heal', label: 'Verify & Heal My Data' },
                   { route: 'utilities-recycle-bin', label: 'Recycle Bin' },
-                  { route: 'utilities-close-fy', label: 'Close Financial Year' },
+                  { route: 'utilities-close-year', label: 'Close Financial Year' },
                 ] as { route: AppRoute; label: string }[]
               )
                 .filter((sub) => canAccessRoute(sub.route))

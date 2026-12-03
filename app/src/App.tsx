@@ -27,7 +27,14 @@ import { ReportsView } from './features/reports/ReportsView';
 import { DataPortabilityView } from './features/data-portability/DataPortabilityView';
 import { SyncBackupView } from './features/sync-backup/SyncBackupView';
 import { ActivityLogsView } from './features/activity-logs/ActivityLogsView';
-import { UtilitiesView } from './features/utilities/UtilitiesView';
+import { UtilitiesImportView } from './features/utilities/UtilitiesImportView';
+import { UtilitiesExportView } from './features/utilities/UtilitiesExportView';
+import { AccountantAccessView } from './features/utilities/AccountantAccessView';
+import { BarcodeGeneratorView } from './features/utilities/BarcodeGeneratorView';
+import { BulkItemUpdateView } from './features/utilities/BulkItemUpdateView';
+import { VerifyHealDataView } from './features/utilities/VerifyHealDataView';
+import { RecycleBinView } from './features/utilities/RecycleBinView';
+import { CloseFinancialYearView } from './features/utilities/CloseFinancialYearView';
 import { WhatsAppConnectView } from './features/marketing/WhatsAppConnectView';
 import { PosterStudioView } from './features/marketing/PosterStudioView';
 import { BroadcastingDeskView } from './features/marketing/BroadcastingDeskView';
@@ -163,22 +170,34 @@ export const App: React.FC = () => {
       case 'activity-logs':
         return <ActivityLogsView />;
       case 'utilities':
+      case 'utilities-import':
       case 'utilities-import-items':
       case 'utilities-import-vyapar':
-      case 'utilities-setup-business':
-      case 'utilities-ca-access':
-      case 'utilities-barcode':
-      case 'utilities-bulk-items':
       case 'utilities-import-tally':
       case 'utilities-import-parties':
+      case 'utilities-setup-business':
       case 'utilities-salesmen':
+        return <UtilitiesImportView />;
+      case 'utilities-export':
       case 'utilities-export-tally':
       case 'utilities-export-masters':
       case 'utilities-export-data':
+        return <UtilitiesExportView />;
+      case 'utilities-ca-access':
+        return <AccountantAccessView />;
+      case 'utilities-barcode':
+        return <BarcodeGeneratorView />;
+      case 'utilities-bulk-update':
+      case 'utilities-bulk-items':
+        return <BulkItemUpdateView />;
+      case 'utilities-verify-heal':
       case 'utilities-verify-data':
+        return <VerifyHealDataView />;
       case 'utilities-recycle-bin':
+        return <RecycleBinView />;
+      case 'utilities-close-year':
       case 'utilities-close-fy':
-        return <UtilitiesView />;
+        return <CloseFinancialYearView />;
       case 'marketing':
       case 'marketing-poster-studio':
         return <PosterStudioView />;

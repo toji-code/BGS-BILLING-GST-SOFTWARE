@@ -142,4 +142,6 @@ export interface YearEndPreviewSummary {
   totalBankAndCashBalance: number;
   activeLoansCount: number;
   totalLoansOutstanding: number;
+  lockedBeforeDate?: string;
+  alreadyClosedForDate?: boolean;
 }

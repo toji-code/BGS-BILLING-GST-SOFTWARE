@@ -397,7 +397,20 @@ export interface ElectronAPI {
   purgeFromRecycleBin: (entityType: 'transaction' | 'item' | 'party', id: number) => Promise<{ success: boolean; error?: string }>;
   verifyData: () => Promise<{ success: boolean; report?: any; error?: string }>;
   autoFixDataIssues: () => Promise<{ success: boolean; fixed_negative_stock?: number; reconciled_warehouse_items?: number; removed_orphan_lines?: number; reconciled_party_balances?: number; fixed_hsn?: number; error?: string }>;
-  closeFinancialYear: (closingDate: string, options?: { resetVoucherSequences?: boolean }) => Promise<{ success: boolean; status?: string; net_profit?: number; closing_entry_id?: number; error?: string }>;
+  closeFinancialYear: (
+    closingDate: string,
+    options?: { resetVoucherSequences?: boolean; lockClosedBooks?: boolean; nextFyLabel?: string }
+  ) => Promise<{
+    success: boolean;
+    status?: string;
+    net_profit?: number;
+    closing_entry_id?: number;
+    closing_date?: string;
+    reset_sequences?: boolean;
+    locked_before_date?: string;
+    next_fy_label?: string;
+    error?: string;
+  }>;
   getYearEndPreview: (closingDate: string) => Promise<{ success: boolean; preview?: any; error?: string }>;
   importItemsBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') => Promise<{ success: boolean; insertedCount: number; updatedCount: number; skippedCount: number; errors: string[] }>;
   importPartiesBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') => Promise<{ success: boolean; insertedCount: number; updatedCount: number; skippedCount: number; errors: string[] }>;
@@ -409,7 +422,20 @@ export interface ElectronAPI {
   getSalesmanPerformance: (filter?: { startDate?: string; endDate?: string }) => Promise<any[]>;
   getBusinessSetupStatus: () => Promise<{ success: boolean; checklist?: any; error?: string }>;
   exportFullBusinessJson: () => Promise<{ success: boolean; data?: any; error?: string }>;
-  generateCaAuditPackage: () => Promise<{ success: boolean; packageDir?: string; filesCreated?: string[]; canceled?: boolean; error?: string }>;
+  generateCaAuditPackage: (filter?: { startDate?: string; endDate?: string }) => Promise<{
+    success: boolean;
+    packageDir?: string;
+    filesCreated?: string[];
+    canceled?: boolean;
+    error?: string;
+  }>;
+  sendCaAuditPackageEmail: (input: {
+    toEmail: string;
+    caName?: string;
+    packageDir: string;
+    filesCreated?: string[];
+    periodLabel?: string;
+  }) => Promise<{ success: boolean; attachedCount?: number; needsConfig?: boolean; error?: string }>;
 
   // User & RBAC APIs
   listUsers: (includeInactive?: boolean) => Promise<{ success: boolean; users?: User[]; error?: string }>;

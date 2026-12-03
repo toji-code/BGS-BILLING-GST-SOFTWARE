@@ -276,8 +276,10 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('utilities:purge', entityType, id),
   verifyData: () => ipcRenderer.invoke('utilities:verifyData'),
   autoFixDataIssues: () => ipcRenderer.invoke('utilities:autoFix'),
-  closeFinancialYear: (closingDate: string, options?: { resetVoucherSequences?: boolean }) =>
-    ipcRenderer.invoke('utilities:closeYear', closingDate, options),
+  closeFinancialYear: (
+    closingDate: string,
+    options?: { resetVoucherSequences?: boolean; lockClosedBooks?: boolean; nextFyLabel?: string }
+  ) => ipcRenderer.invoke('utilities:closeYear', closingDate, options),
   getYearEndPreview: (closingDate: string) =>
     ipcRenderer.invoke('utilities:getYearEndPreview', closingDate),
   importItemsBatch: (rows: any[], duplicateMode?: 'skip' | 'update' | 'create') =>
@@ -295,7 +297,15 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('utilities:getSalesmanPerformance', filter),
   getBusinessSetupStatus: () => ipcRenderer.invoke('utilities:getBusinessSetupStatus'),
   exportFullBusinessJson: () => ipcRenderer.invoke('utilities:exportFullJson'),
-  generateCaAuditPackage: () => ipcRenderer.invoke('utilities:generateCaAuditPackage'),
+  generateCaAuditPackage: (filter?: { startDate?: string; endDate?: string }) =>
+    ipcRenderer.invoke('utilities:generateCaAuditPackage', filter),
+  sendCaAuditPackageEmail: (input: {
+    toEmail: string;
+    caName?: string;
+    packageDir: string;
+    filesCreated?: string[];
+    periodLabel?: string;
+  }) => ipcRenderer.invoke('utilities:sendCaAuditPackageEmail', input),
 
   // User & RBAC APIs
   listUsers: (includeInactive?: boolean) => ipcRenderer.invoke('user:list', includeInactive),

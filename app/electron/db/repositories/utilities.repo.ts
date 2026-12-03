@@ -25,6 +25,7 @@ import { GstComplianceRepository } from './gst-compliance.repo';
 import { BankingRepository } from './banking.repo';
 import { SettingsRepository } from './settings.repo';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { getOrCreateCoaAccount, postBalancedJournal, resolveStandardCoaId, round2 as round2Ledger } from './ledger-posting';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -43,6 +44,27 @@ export class UtilitiesRepository {
     return this.db || getDatabaseConnection();
   }
 
+  private hasTable(conn: SQLiteConnection, table: string): boolean {
+    try {
+      const row = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table) as { name?: string } | undefined;
+      return Boolean(row?.name);
+    } catch {
+      return false;
+    }
+  }
+
+  private hasColumn(conn: SQLiteConnection, table: string, col: string): boolean {
+    try {
+      if (!this.hasTable(conn, table)) return false;
+      const cols = conn.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      return cols.some((c) => c.name === col);
+    } catch {
+      return false;
+    }
+  }
+
   // =========================================================================
   // 1. RECYCLE BIN (100% SQLite-Accurate Column Names + Safe Restore/Purge)
   // =========================================================================
@@ -52,6 +74,9 @@ export class UtilitiesRepository {
     parties: any[];
   } {
     const conn = this.getConn();
+    const hasTxnDeleted = this.hasColumn(conn, 'kb_transactions', 'is_deleted');
+    const hasItemDeleted = this.hasColumn(conn, 'kb_items', 'is_deleted');
+    const hasPartyDeleted = this.hasColumn(conn, 'kb_names', 'is_deleted');
 
     const transactions = conn
       .prepare(
@@ -61,6 +86,7 @@ export class UtilitiesRepository {
           t.txn_type,
           COALESCE(t.txn_ref_number_char, 'TXN-' || t.txn_id) AS invoice_number,
           t.txn_date,
+          COALESCE(t.txn_date_modified, t.txn_date_created, t.txn_date) AS deleted_at,
           COALESCE(t.txn_total_amount, t.txn_cash_amount + t.txn_balance_amount, 0) AS total_amount,
           COALESCE(t.txn_cash_amount, 0) AS cash_amount,
           COALESCE(t.txn_balance_amount, 0) AS balance_amount,
@@ -68,9 +94,9 @@ export class UtilitiesRepository {
           'transaction' AS entity_type
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE COALESCE(t.txn_status, 1) = 4
+        WHERE COALESCE(t.txn_status, 1) = 4${hasTxnDeleted ? ' OR COALESCE(t.is_deleted, 0) = 1' : ''}
         ORDER BY COALESCE(t.txn_date_modified, t.txn_date_created, t.txn_date) DESC, t.txn_id DESC
-        LIMIT 150
+        LIMIT 250
       `
       )
       .all();
@@ -84,11 +110,12 @@ export class UtilitiesRepository {
           COALESCE(item_code, '') AS item_code,
           COALESCE(item_sale_unit_price, 0) AS sales_price,
           COALESCE(item_stock_quantity, 0) AS item_stock_quantity,
+          item_date_modified AS deleted_at,
           'item' AS entity_type
         FROM kb_items
-        WHERE COALESCE(item_is_active, 1) = 0
+        WHERE COALESCE(item_is_active, 1) = 0${hasItemDeleted ? ' OR COALESCE(is_deleted, 0) = 1' : ''}
         ORDER BY item_name ASC
-        LIMIT 150
+        LIMIT 250
       `
       )
       .all();
@@ -101,11 +128,12 @@ export class UtilitiesRepository {
           full_name AS name,
           COALESCE(phone_number, '') AS mobile_number,
           COALESCE(amount, 0) AS balance,
+          name_date_modified AS deleted_at,
           'party' AS entity_type
         FROM kb_names
-        WHERE COALESCE(name_is_active, 1) = 0
+        WHERE COALESCE(name_is_active, 1) = 0${hasPartyDeleted ? ' OR COALESCE(is_deleted, 0) = 1' : ''}
         ORDER BY full_name ASC
-        LIMIT 150
+        LIMIT 250
       `
       )
       .all();
@@ -117,21 +145,36 @@ export class UtilitiesRepository {
     const conn = this.getConn();
     return conn.transaction(() => {
       if (entityType === 'transaction') {
+        const hasTxnDeleted = this.hasColumn(conn, 'kb_transactions', 'is_deleted');
         const txn = conn
-          .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_status = 4')
+          .prepare(
+            `SELECT * FROM kb_transactions WHERE txn_id = ? AND (COALESCE(txn_status, 1) = 4${
+              hasTxnDeleted ? ' OR COALESCE(is_deleted, 0) = 1' : ''
+            })`
+          )
           .get(id) as any;
         if (!txn) return false;
         new SettingsRepository(conn).assertDateNotLocked(txn.txn_date);
 
         const bal = Number(txn.txn_balance_amount || 0);
         const cash = Number(txn.txn_cash_amount || 0);
+        const total = round2Ledger(txn.txn_total_amount || cash + bal || 0);
         const restoredStatus = bal <= 0.001 ? 3 : cash > 0.001 ? 2 : 1;
+        const cleanDesc = String(txn.txn_description || '').replace(/\s*\[CANCELLED\]\s*$/i, '').trim();
 
-        conn
-          .prepare(
-            'UPDATE kb_transactions SET txn_status = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?'
-          )
-          .run(restoredStatus, id);
+        if (hasTxnDeleted) {
+          conn
+            .prepare(
+              'UPDATE kb_transactions SET txn_status = ?, is_deleted = 0, txn_description = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?'
+            )
+            .run(restoredStatus, cleanDesc, id);
+        } else {
+          conn
+            .prepare(
+              'UPDATE kb_transactions SET txn_status = ?, txn_description = ?, txn_date_modified = CURRENT_TIMESTAMP WHERE txn_id = ?'
+            )
+            .run(restoredStatus, cleanDesc, id);
+        }
 
         // Re-apply warehouse stock delta cleanly for physical stock-moving voucher types
         const txnType = Number(txn.txn_type || 0);
@@ -172,11 +215,16 @@ export class UtilitiesRepository {
         }
 
         // Restore party ledger impact cleanly
-        if (txn.txn_name_id && bal > 0) {
-          if (txnType === 1 || txnType === 101 || txnType === 23) {
+        const settlePartyAmt = round2Ledger(cash || total);
+        if (txn.txn_name_id) {
+          if ((txnType === 1 || txnType === 101 || txnType === 23) && bal > 0) {
             conn.prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?').run(bal, txn.txn_name_id);
-          } else if (txnType === 2 || txnType === 21) {
+          } else if ((txnType === 2 || txnType === 21) && bal > 0) {
             conn.prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?').run(bal, txn.txn_name_id);
+          } else if (txnType === 3 && settlePartyAmt > 0) {
+            conn.prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?').run(settlePartyAmt, txn.txn_name_id);
+          } else if (txnType === 4 && settlePartyAmt > 0) {
+            conn.prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?').run(settlePartyAmt, txn.txn_name_id);
           }
         }
 
@@ -185,13 +233,13 @@ export class UtilitiesRepository {
         if (accId > 0) {
           new BankingRepository(conn).syncAccountBalanceFromLedger(accId);
         }
-        const total = round2Ledger(txn.txn_total_amount || 0);
         const tax = Math.min(total, Math.max(0, round2Ledger(txn.txn_tax_amount || 0)));
         const paid = Math.min(total, Math.max(0, cash));
         const due = round2Ledger(total - paid);
         const payType = Number(txn.txn_payment_type_id || 1);
         const settleCoa = resolveStandardCoaId(conn, payType === 1 ? '1010' : '1020');
         const refNum = txn.txn_ref_number_char || `TXN-${id}`;
+
         if (total > 0 && (txnType === 1 || txnType === 101 || txnType === 21)) {
           const salesId = resolveStandardCoaId(conn, '4010');
           const outGstId = resolveStandardCoaId(conn, '2020');
@@ -247,26 +295,109 @@ export class UtilitiesRepository {
                     { accountId: apId, creditAmount: due, narration: 'Payable Restored' },
                   ],
           });
+        } else if (settlePartyAmt > 0 && (txnType === 3 || txnType === 4)) {
+          const partyCoaId = resolveStandardCoaId(conn, txnType === 3 ? '1030' : '2010');
+          postBalancedJournal(conn, {
+            entryNumber: `JV-${refNum}`,
+            entryDate: txn.txn_date,
+            referenceNumber: refNum,
+            txnId: id,
+            voucherType: txnType === 3 ? 'RCPT' : 'PAY',
+            notes: `Restored ${refNum}`,
+            lines:
+              txnType === 3
+                ? [
+                    { accountId: settleCoa, debitAmount: settlePartyAmt, narration: `Restored Receipt ${refNum}` },
+                    { accountId: partyCoaId, creditAmount: settlePartyAmt, narration: `Receivable Settled ${refNum}` },
+                  ]
+                : [
+                    { accountId: partyCoaId, debitAmount: settlePartyAmt, narration: `Payable Settled ${refNum}` },
+                    { accountId: settleCoa, creditAmount: settlePartyAmt, narration: `Restored Payment ${refNum}` },
+                  ],
+          });
+        } else if (total > 0 && txnType === 7) {
+          const expId = getOrCreateCoaAccount(conn, '5020', 'Operating Expenses', 'EXPENSE', 'Indirect Expenses', 'Administrative Expenses');
+          const itcId = resolveStandardCoaId(conn, '1050');
+          const apId = resolveStandardCoaId(conn, '2010');
+          const effTax = (txn.txn_itc_applicable ?? 1) === 1 ? tax : 0;
+          const netExp = round2Ledger(total - effTax);
+          const expPaid = paid > 0 || due <= 0 ? (paid > 0 ? paid : total) : 0;
+          const expDue = round2Ledger(Math.max(0, total - expPaid));
+          postBalancedJournal(conn, {
+            entryNumber: `JV-${refNum}`,
+            entryDate: txn.txn_date,
+            referenceNumber: refNum,
+            txnId: id,
+            voucherType: 'EXP',
+            notes: `Restored Expense ${refNum}`,
+            lines: [
+              { accountId: expId, debitAmount: netExp, narration: `Restored Expense ${refNum}` },
+              { accountId: itcId, debitAmount: effTax, narration: `Input ITC ${refNum}` },
+              { accountId: settleCoa, creditAmount: expPaid, narration: 'Expense Paid Restored' },
+              { accountId: apId, creditAmount: expDue, narration: 'Expense Payable Restored' },
+            ],
+          });
         }
+
         SyncEngineService.recordTransactionGraph(id, conn, false);
+        ActivityLoggerService.log(
+          {
+            actionType: 'UPDATE',
+            moduleName: 'Utilities',
+            description: `Restored voucher ${refNum} from Recycle Bin`,
+            entityType: 'transaction',
+            entityId: refNum,
+          },
+          conn
+        );
         return true;
       }
 
       if (entityType === 'item') {
+        const hasItemDeleted = this.hasColumn(conn, 'kb_items', 'is_deleted');
         const res = conn
           .prepare(
-            'UPDATE kb_items SET item_is_active = 1, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?'
+            `UPDATE kb_items SET item_is_active = 1${
+              hasItemDeleted ? ', is_deleted = 0' : ''
+            }, item_date_modified = CURRENT_TIMESTAMP WHERE item_id = ?`
           )
           .run(id);
+        if (res.changes > 0) {
+          ActivityLoggerService.log(
+            {
+              actionType: 'UPDATE',
+              moduleName: 'Utilities',
+              description: `Restored item #${id} from Recycle Bin`,
+              entityType: 'item',
+              entityId: id,
+            },
+            conn
+          );
+        }
         return res.changes > 0;
       }
 
       if (entityType === 'party') {
+        const hasPartyDeleted = this.hasColumn(conn, 'kb_names', 'is_deleted');
         const res = conn
           .prepare(
-            'UPDATE kb_names SET name_is_active = 1, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?'
+            `UPDATE kb_names SET name_is_active = 1${
+              hasPartyDeleted ? ', is_deleted = 0' : ''
+            }, name_date_modified = CURRENT_TIMESTAMP WHERE name_id = ?`
           )
           .run(id);
+        if (res.changes > 0) {
+          ActivityLoggerService.log(
+            {
+              actionType: 'UPDATE',
+              moduleName: 'Utilities',
+              description: `Restored party #${id} from Recycle Bin`,
+              entityType: 'party',
+              entityId: id,
+            },
+            conn
+          );
+        }
         return res.changes > 0;
       }
 
@@ -278,6 +409,16 @@ export class UtilitiesRepository {
     const conn = this.getConn();
     return conn.transaction(() => {
       if (entityType === 'transaction') {
+        const txn = conn.prepare('SELECT txn_id, txn_date, txn_ref_number_char FROM kb_transactions WHERE txn_id = ?').get(id) as any;
+        if (!txn) return false;
+        new SettingsRepository(conn).assertDateNotLocked(txn.txn_date);
+
+        try {
+          conn.prepare('DELETE FROM kb_stock_movements WHERE reference_txn_id = ?').run(id);
+        } catch {}
+        try {
+          conn.prepare('DELETE FROM kb_cheque_register WHERE txn_id = ?').run(id);
+        } catch {}
         conn.prepare('DELETE FROM kb_lineitems WHERE lineitem_txn_id = ?').run(id);
         const jEntries = conn
           .prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?')
@@ -290,6 +431,18 @@ export class UtilitiesRepository {
           .prepare('DELETE FROM kb_linked_transactions WHERE source_txn_id = ? OR target_txn_id = ? OR payment_txn_id = ? OR invoice_txn_id = ?')
           .run(id, id, id, id);
         const res = conn.prepare('DELETE FROM kb_transactions WHERE txn_id = ?').run(id);
+        if (res.changes > 0) {
+          ActivityLoggerService.log(
+            {
+              actionType: 'DELETE',
+              moduleName: 'Utilities',
+              description: `Permanently purged voucher ${txn.txn_ref_number_char || `#${id}`} from Recycle Bin`,
+              entityType: 'transaction',
+              entityId: txn.txn_ref_number_char || id,
+            },
+            conn
+          );
+        }
         return res.changes > 0;
       }
 
@@ -301,6 +454,18 @@ export class UtilitiesRepository {
           conn.prepare('DELETE FROM store_stock WHERE item_id = ?').run(id);
         } catch {}
         const res = conn.prepare('DELETE FROM kb_items WHERE item_id = ?').run(id);
+        if (res.changes > 0) {
+          ActivityLoggerService.log(
+            {
+              actionType: 'DELETE',
+              moduleName: 'Utilities',
+              description: `Permanently purged item #${id} from Recycle Bin`,
+              entityType: 'item',
+              entityId: id,
+            },
+            conn
+          );
+        }
         return res.changes > 0;
       }
 
@@ -309,6 +474,18 @@ export class UtilitiesRepository {
           conn.prepare('DELETE FROM kb_party_item_rates WHERE party_id = ?').run(id);
         } catch {}
         const res = conn.prepare('DELETE FROM kb_names WHERE name_id = ?').run(id);
+        if (res.changes > 0) {
+          ActivityLoggerService.log(
+            {
+              actionType: 'DELETE',
+              moduleName: 'Utilities',
+              description: `Permanently purged party #${id} from Recycle Bin`,
+              entityType: 'party',
+              entityId: id,
+            },
+            conn
+          );
+        }
         return res.changes > 0;
       }
 
@@ -1591,14 +1768,39 @@ export class UtilitiesRepository {
     const bankRow = conn
       .prepare('SELECT COALESCE(SUM(current_balance), 0) AS tot FROM kb_bank_accounts WHERE is_active = 1')
       .get() as any;
-    const loanRow = conn
-      .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(current_balance), 0) AS tot FROM kb_loan_accounts WHERE is_active = 1')
-      .get() as any;
+    const loanTable = this.hasTable(conn, 'kb_loans')
+      ? 'kb_loans'
+      : this.hasTable(conn, 'kb_loan_accounts')
+        ? 'kb_loan_accounts'
+        : null;
+    const hasLoanActive = loanTable ? this.hasColumn(conn, loanTable, 'is_active') : false;
+    const hasLoanClosed = loanTable ? this.hasColumn(conn, loanTable, 'is_closed') : false;
+    const hasLoanDeleted = loanTable ? this.hasColumn(conn, loanTable, 'is_deleted') : false;
+    const loanWhereParts: string[] = [];
+    if (hasLoanActive) loanWhereParts.push('COALESCE(is_active, 1) = 1');
+    if (hasLoanClosed) loanWhereParts.push('COALESCE(is_closed, 0) = 0');
+    if (hasLoanDeleted) loanWhereParts.push('COALESCE(is_deleted, 0) = 0');
+    const loanWhereSql = loanWhereParts.length > 0 ? `WHERE ${loanWhereParts.join(' AND ')}` : '';
+    const loanRow = loanTable
+      ? (conn
+          .prepare(
+            `SELECT COUNT(*) AS cnt, COALESCE(SUM(current_balance), 0) AS tot FROM ${loanTable} ${loanWhereSql}`
+          )
+          .get() as any)
+      : { cnt: 0, tot: 0 };
+
+    const settingsRepo = new SettingsRepository(conn);
+    const lockedBeforeDate = settingsRepo.get('acc_lock_before_date', '');
+    const savedActiveFy = settingsRepo.get('active_fy', '');
+    const refNo = `FY-CLOSE-${closingDate}`;
+    const alreadyClosedRow = conn
+      .prepare('SELECT entry_id FROM journal_entries WHERE entry_number = ? OR reference_number = ? LIMIT 1')
+      .get(refNo, refNo) as { entry_id?: number } | undefined;
 
     const yr = Number(closingDate.slice(0, 4)) || 2026;
     return {
       closingDate,
-      fiscalYearLabel: `FY ${yr - 1}-${String(yr).slice(-2)}`,
+      fiscalYearLabel: savedActiveFy || `FY ${yr - 1}-${String(yr).slice(-2)}`,
       nextFiscalYearLabel: `FY ${yr}-${String(yr + 1).slice(-2)}`,
       trialBalanceBalanced: verification.ledger_balanced,
       totalDebits: verification.total_debits,
@@ -1617,27 +1819,42 @@ export class UtilitiesRepository {
       totalBankAndCashBalance: Number(bankRow?.tot || 0),
       activeLoansCount: Number(loanRow?.cnt || 0),
       totalLoansOutstanding: Number(loanRow?.tot || 0),
+      lockedBeforeDate,
+      alreadyClosedForDate: Boolean(alreadyClosedRow?.entry_id),
     };
   }
 
   public closeFinancialYear(
     closingDate: string,
-    options?: { resetVoucherSequences?: boolean }
+    options?: {
+      resetVoucherSequences?: boolean;
+      lockClosedBooks?: boolean;
+      nextFyLabel?: string;
+    }
   ): {
     status: string;
     net_profit: number;
     closing_entry_id?: number;
     closing_date: string;
     reset_sequences?: boolean;
+    locked_before_date?: string;
+    next_fy_label?: string;
   } {
     const conn = this.getConn();
     return conn.transaction(() => {
+      const refNo = `FY-CLOSE-${closingDate}`;
+      const existingClose = conn
+        .prepare('SELECT entry_id FROM journal_entries WHERE entry_number = ? OR reference_number = ? LIMIT 1')
+        .get(refNo, refNo) as { entry_id?: number } | undefined;
+      if (existingClose?.entry_id) {
+        throw new Error(`Financial year closing entry (${refNo}) has already been posted for ${closingDate}.`);
+      }
+
       const preview = this.getYearEndPreview(closingDate);
       const netProfit = preview.netProfit;
 
       let closingEntryId = 0;
       if (netProfit !== 0) {
-        const refNo = `FY-CLOSE-${closingDate}`;
         const retainedId = resolveStandardCoaId(conn, '3020');
         const plSummaryId = getOrCreateCoaAccount(
           conn,
@@ -1672,12 +1889,42 @@ export class UtilitiesRepository {
         conn.prepare('UPDATE kb_prefix SET sequence_num = 1').run();
       }
 
+      const settingsRepo = new SettingsRepository(conn);
+      let lockedBeforeDate = '';
+      if (options?.lockClosedBooks !== false) {
+        settingsRepo.set('acc_lock_before_date', closingDate);
+        lockedBeforeDate = closingDate;
+      }
+
+      const nextFy = (options?.nextFyLabel || preview.nextFiscalYearLabel || '').trim();
+      if (nextFy) {
+        settingsRepo.set('active_fy', nextFy);
+        if (this.hasColumn(conn, 'kb_firms', 'active_fy')) {
+          try {
+            conn.prepare('UPDATE kb_firms SET active_fy = ?').run(nextFy);
+          } catch {}
+        }
+      }
+
+      ActivityLoggerService.log(
+        {
+          actionType: 'UPDATE',
+          moduleName: 'Utilities',
+          description: `Closed Financial Year as of ${closingDate} (Net ${netProfit >= 0 ? 'Profit' : 'Loss'}: ₹${Math.abs(netProfit).toFixed(2)}, Lock: ${lockedBeforeDate || 'None'}, Next FY: ${nextFy || 'Unchanged'})`,
+          entityType: 'fiscal_year',
+          entityId: closingDate,
+        },
+        conn
+      );
+
       return {
         status: 'SUCCESS',
         net_profit: netProfit,
         closing_entry_id: closingEntryId,
         closing_date: closingDate,
         reset_sequences: Boolean(options?.resetVoucherSequences),
+        locked_before_date: lockedBeforeDate,
+        next_fy_label: nextFy,
       };
     });
   }
@@ -1687,6 +1934,26 @@ export class UtilitiesRepository {
   // =========================================================================
   public exportFullBusinessJson(): any {
     const conn = this.getConn();
+    const loanTable = this.hasTable(conn, 'kb_loans')
+      ? 'kb_loans'
+      : this.hasTable(conn, 'kb_loan_accounts')
+        ? 'kb_loan_accounts'
+        : null;
+    const hasLoanActive = loanTable ? this.hasColumn(conn, loanTable, 'is_active') : false;
+    const hasLoanClosed = loanTable ? this.hasColumn(conn, loanTable, 'is_closed') : false;
+    const hasLoanDeleted = loanTable ? this.hasColumn(conn, loanTable, 'is_deleted') : false;
+    const loanWhereParts: string[] = [];
+    if (hasLoanActive) loanWhereParts.push('COALESCE(is_active, 1) = 1');
+    if (hasLoanClosed) loanWhereParts.push('COALESCE(is_closed, 0) = 0');
+    if (hasLoanDeleted) loanWhereParts.push('COALESCE(is_deleted, 0) = 0');
+    const loanWhereSql = loanWhereParts.length > 0 ? `WHERE ${loanWhereParts.join(' AND ')}` : '';
+    const hasAssetActive = this.hasColumn(conn, 'kb_fixed_assets', 'is_active');
+    const hasAssetDeleted = this.hasColumn(conn, 'kb_fixed_assets', 'is_deleted');
+    const assetWhereParts: string[] = [];
+    if (hasAssetActive) assetWhereParts.push('COALESCE(is_active, 1) = 1');
+    if (hasAssetDeleted) assetWhereParts.push('COALESCE(is_deleted, 0) = 0');
+    const assetWhereSql = assetWhereParts.length > 0 ? `WHERE ${assetWhereParts.join(' AND ')}` : '';
+    const hasSalesmanActive = this.hasColumn(conn, 'kb_salesmen', 'is_active');
     return {
       exportedAt: new Date().toISOString(),
       companyProfile: conn.prepare('SELECT * FROM kb_firms LIMIT 1').get() || null,
@@ -1697,15 +1964,24 @@ export class UtilitiesRepository {
       transactions: conn.prepare('SELECT * FROM kb_transactions ORDER BY txn_date DESC').all(),
       lineItems: conn.prepare('SELECT * FROM kb_lineitems').all(),
       bankAccounts: conn.prepare('SELECT * FROM kb_bank_accounts WHERE is_active = 1').all(),
-      loans: conn.prepare('SELECT * FROM kb_loan_accounts WHERE is_active = 1').all(),
-      fixedAssets: conn.prepare('SELECT * FROM kb_fixed_assets WHERE is_active = 1').all(),
+      loans: loanTable ? conn.prepare(`SELECT * FROM ${loanTable} ${loanWhereSql}`).all() : [],
+      fixedAssets: this.hasTable(conn, 'kb_fixed_assets')
+        ? conn.prepare(`SELECT * FROM kb_fixed_assets ${assetWhereSql}`).all()
+        : [],
       journalEntries: conn.prepare('SELECT * FROM journal_entries').all(),
       journalLines: conn.prepare('SELECT * FROM journal_entry_lines').all(),
-      salesmen: conn.prepare('SELECT * FROM kb_salesmen WHERE is_active = 1').all(),
+      salesmen: this.hasTable(conn, 'kb_salesmen')
+        ? conn
+            .prepare(`SELECT * FROM kb_salesmen ${hasSalesmanActive ? 'WHERE is_active = 1' : ''}`)
+            .all()
+        : [],
     };
   }
 
-  public generateCaAuditPackage(targetDir: string): {
+  public generateCaAuditPackage(
+    targetDir: string,
+    filter?: { startDate?: string; endDate?: string }
+  ): {
     success: boolean;
     packageDir: string;
     filesCreated: string[];
@@ -1714,13 +1990,18 @@ export class UtilitiesRepository {
     try {
       const conn = this.getConn();
       const stamp = new Date().toISOString().slice(0, 10);
-      const packageDir = path.join(targetDir, `CA_Audit_Package_${stamp}`);
+      const yr = Number(stamp.slice(0, 4)) || 2026;
+      const defaultFyStart = Number(stamp.slice(5, 7)) >= 4 ? `${yr}-04-01` : `${yr - 1}-04-01`;
+      const startDate = filter?.startDate || defaultFyStart;
+      const endDate = filter?.endDate || stamp;
+
+      const packageDir = path.join(targetDir, `CA_Audit_Package_${startDate}_to_${endDate}`);
       fs.mkdirSync(packageDir, { recursive: true });
       const filesCreated: string[] = [];
 
       const writeXlsx = (fileName: string, sheetName: string, rows: any[]) => {
         const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Note: 'No records' }]);
+        const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Note: 'No records in selected period' }]);
         XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
         const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
         const out = path.join(packageDir, fileName);
@@ -1728,7 +2009,7 @@ export class UtilitiesRepository {
         filesCreated.push(out);
       };
 
-      // 1. Trial Balance.xlsx
+      // 1. Trial_Balance.xlsx
       const tbRows = conn
         .prepare(
           `
@@ -1740,14 +2021,17 @@ export class UtilitiesRepository {
             ROUND(COALESCE(SUM(jel.credit_amount), 0), 2) AS Total_Credit
           FROM chart_of_accounts coa
           LEFT JOIN journal_entry_lines jel ON coa.account_id = jel.account_id
+          LEFT JOIN journal_entries je ON jel.entry_id = je.entry_id
+          WHERE je.entry_id IS NULL OR (SUBSTR(je.entry_date, 1, 10) >= ? AND SUBSTR(je.entry_date, 1, 10) <= ?)
           GROUP BY coa.account_id
           ORDER BY coa.account_code ASC
         `
         )
-        .all();
+        .all(startDate, endDate);
       writeXlsx('Trial_Balance.xlsx', 'Trial Balance', tbRows);
 
       // 2. Day_Book.xlsx
+      const hasTxnDeleted = this.hasColumn(conn, 'kb_transactions', 'is_deleted');
       const dayBookRows = conn
         .prepare(
           `
@@ -1763,10 +2047,13 @@ export class UtilitiesRepository {
           FROM kb_transactions t
           LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
           WHERE COALESCE(t.txn_status, 1) != 4
+            ${hasTxnDeleted ? 'AND COALESCE(t.is_deleted, 0) = 0' : ''}
+            AND SUBSTR(t.txn_date, 1, 10) >= ?
+            AND SUBSTR(t.txn_date, 1, 10) <= ?
           ORDER BY t.txn_date DESC
         `
         )
-        .all();
+        .all(startDate, endDate);
       writeXlsx('Day_Book.xlsx', 'Day Book', dayBookRows);
 
       // 3. Party_Outstanding.xlsx
@@ -1807,23 +2094,24 @@ export class UtilitiesRepository {
       writeXlsx('Stock_Valuation.xlsx', 'Stock Valuation', stockRows);
 
       // 5. P&L & Balance Sheet Summary.xlsx
-      const preview = this.getYearEndPreview(stamp);
-      writeXlsx('Profit_Loss_and_Summary.xlsx', 'P&L Summary', [
-        { Metric: 'Total Sales', Amount_INR: preview.totalSales },
-        { Metric: 'Total Purchases', Amount_INR: preview.totalPurchases },
-        { Metric: 'Total Operating Expenses', Amount_INR: preview.totalExpenses },
-        { Metric: 'Net Profit / (Loss)', Amount_INR: preview.netProfit },
-        { Metric: 'Closing Stock Value', Amount_INR: preview.totalStockValue },
-        { Metric: 'Total Receivables', Amount_INR: preview.totalReceivables },
-        { Metric: 'Total Payables', Amount_INR: preview.totalPayables },
-        { Metric: 'Total Cash & Bank Balance', Amount_INR: preview.totalBankAndCashBalance },
+      const preview = this.getYearEndPreview(endDate);
+      writeXlsx('Profit_Loss_and_Balance_Sheet.xlsx', 'P&L & Balance Sheet', [
+        { Section: 'Period', Metric: 'Audit Period', Amount_INR: `${startDate} to ${endDate}` },
+        { Section: 'P&L', Metric: 'Total Sales (Net of Returns)', Amount_INR: preview.totalSales },
+        { Section: 'P&L', Metric: 'Total Purchases (Net of Returns)', Amount_INR: preview.totalPurchases },
+        { Section: 'P&L', Metric: 'Total Operating Expenses', Amount_INR: preview.totalExpenses },
+        { Section: 'P&L', Metric: 'Net Profit / (Loss)', Amount_INR: preview.netProfit },
+        { Section: 'Balance Sheet', Metric: 'Closing Stock Value', Amount_INR: preview.totalStockValue },
+        { Section: 'Balance Sheet', Metric: 'Total Accounts Receivable', Amount_INR: preview.totalReceivables },
+        { Section: 'Balance Sheet', Metric: 'Total Cash & Bank Balance', Amount_INR: preview.totalBankAndCashBalance },
+        { Section: 'Balance Sheet', Metric: 'Total Accounts Payable', Amount_INR: preview.totalPayables },
+        { Section: 'Balance Sheet', Metric: 'Total Active Loans', Amount_INR: preview.totalLoansOutstanding },
       ]);
 
       // 6. GSTR-1.json & GSTR-3B Summary.xlsx
       const gstRepo = new GstComplianceRepository();
-      const fyStart = `${Number(stamp.slice(0, 4)) - 1}-04-01`;
-      const gstr1 = gstRepo.getGSTR1Report(fyStart, stamp);
-      const gstr3b = gstRepo.getGSTR3BSummary(fyStart, stamp);
+      const gstr1 = gstRepo.getGSTR1Report(startDate, endDate);
+      const gstr3b = gstRepo.getGSTR3BSummary(startDate, endDate);
       const gstr1Path = path.join(packageDir, 'GSTR1_Report.json');
       fs.writeFileSync(gstr1Path, JSON.stringify(gstr1, null, 2), 'utf-8');
       filesCreated.push(gstr1Path);
@@ -1833,12 +2121,48 @@ export class UtilitiesRepository {
       const tallyXml = TallyXmlService.exportTallyXml({
         exportMasters: true,
         exportVouchers: true,
-        fromDate: fyStart,
-        toDate: stamp,
+        fromDate: startDate,
+        toDate: endDate,
       });
       const xmlPath = path.join(packageDir, 'TallyPrime_Export.xml');
       fs.writeFileSync(xmlPath, tallyXml, 'utf-8');
       filesCreated.push(xmlPath);
+
+      // 8. MCA_Audit_Trail.xlsx
+      if (this.hasTable(conn, 'app_activity_logs')) {
+        const auditRows = conn
+          .prepare(
+            `
+            SELECT
+              log_id AS Log_ID,
+              created_at AS Timestamp,
+              user_name AS Actor,
+              user_role AS Role,
+              action_type AS Action,
+              module_name AS Module,
+              description AS Description,
+              entity_type AS Entity_Type,
+              entity_id AS Entity_ID
+            FROM app_activity_logs
+            WHERE SUBSTR(created_at, 1, 10) >= ? AND SUBSTR(created_at, 1, 10) <= ?
+            ORDER BY log_id DESC
+            LIMIT 2000
+          `
+          )
+          .all(startDate, endDate);
+        writeXlsx('MCA_Audit_Trail.xlsx', 'MCA Audit Trail', auditRows);
+      }
+
+      ActivityLoggerService.log(
+        {
+          actionType: 'EXPORT',
+          moduleName: 'Utilities',
+          description: `Generated CA Statutory Audit Package (${filesCreated.length} files, ${startDate} to ${endDate})`,
+          entityType: 'ca_audit_package',
+          entityId: packageDir,
+        },
+        conn
+      );
 
       return { success: true, packageDir, filesCreated };
     } catch (err: any) {
