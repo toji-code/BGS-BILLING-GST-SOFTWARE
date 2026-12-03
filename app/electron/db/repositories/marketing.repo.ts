@@ -320,7 +320,11 @@ export class MarketingRepository {
         t.txn_balance_amount,
         t.txn_status,
         t.txn_name_id AS party_id,
-        COALESCE(NULLIF(TRIM(n.full_name), ''), 'Walk-in / Cash Customer') AS party_name,
+        COALESCE(
+          NULLIF(TRIM(n.full_name), ''),
+          NULLIF(TRIM(REPLACE(t.txn_description, 'Customer: ', '')), ''),
+          'Walk-in / Cash Customer'
+        ) AS party_name,
         COALESCE(NULLIF(TRIM(n.phone_number), ''), '') AS party_phone,
         COALESCE(n.name_gstin_number, '') AS party_gstin
       FROM kb_transactions t

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CloudUpload,
@@ -442,13 +442,13 @@ export const OnlineStoreView: React.FC = () => {
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Store Branding & Rules */}
-            <div className="lg:col-span-7 bg-surface-card border border-border rounded-xl p-5 shadow-sm space-y-4">
+            <div className="lg:col-span-7 bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div>
-                  <h2 className="text-sm font-extrabold text-text-primary">
+                  <h2 className="text-sm font-extrabold text-foreground">
                     Store Profile, Payment Modes & Delivery Rules
                   </h2>
-                  <p className="text-[11px] text-text-muted">
+                  <p className="text-[11px] text-muted-foreground">
                     Synced cleanly into your mobile storefront JSON whenever you publish.
                   </p>
                 </div>
@@ -459,7 +459,7 @@ export const OnlineStoreView: React.FC = () => {
                     onChange={(e) => setConfig({ ...config, is_live: e.target.checked })}
                     className="accent-emerald-600"
                   />
-                  <span className={config.is_live ? 'text-emerald-600' : 'text-text-muted'}>
+                  <span className={config.is_live ? 'text-emerald-600' : 'text-muted-foreground'}>
                     {config.is_live ? 'Store LIVE' : 'Store Paused'}
                   </span>
                 </label>
@@ -467,18 +467,18 @@ export const OnlineStoreView: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Store Display Name
                   </label>
                   <input
                     type="text"
                     value={config.store_name}
                     onChange={(e) => setConfig({ ...config, store_name: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg font-semibold"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Order Receiver WhatsApp Number
                   </label>
                   <input
@@ -486,22 +486,22 @@ export const OnlineStoreView: React.FC = () => {
                     value={config.whatsapp_number}
                     onChange={(e) => setConfig({ ...config, whatsapp_number: e.target.value })}
                     placeholder="919876543210"
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg font-mono"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Storefront Tagline
                   </label>
                   <input
                     type="text"
                     value={config.tagline}
                     onChange={(e) => setConfig({ ...config, tagline: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Checkout UPI VPA
                   </label>
                   <input
@@ -509,23 +509,23 @@ export const OnlineStoreView: React.FC = () => {
                     value={config.upi_id}
                     onChange={(e) => setConfig({ ...config, upi_id: e.target.value })}
                     placeholder="merchant@ybl"
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg font-mono"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Top Store Banner Announcement
                   </label>
                   <input
                     type="text"
                     value={config.banner_message}
                     onChange={(e) => setConfig({ ...config, banner_message: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                   <div>
-                    <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                       Min Order (₹)
                     </label>
                     <input
@@ -534,11 +534,11 @@ export const OnlineStoreView: React.FC = () => {
                       onChange={(e) =>
                         setConfig({ ...config, min_order_amount: Number(e.target.value) || 0 })
                       }
-                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                      className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                       Delivery Fee (₹)
                     </label>
                     <input
@@ -547,11 +547,11 @@ export const OnlineStoreView: React.FC = () => {
                       onChange={(e) =>
                         setConfig({ ...config, delivery_charge: Number(e.target.value) || 0 })
                       }
-                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                      className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                       Free Delivery ≥ ₹
                     </label>
                     <input
@@ -563,12 +563,12 @@ export const OnlineStoreView: React.FC = () => {
                           free_delivery_above: Number(e.target.value) || 0,
                         })
                       }
-                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                      className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                     />
                   </div>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Hosted Static Store URL (Cloudflare Pages / GitHub Pages URL for `storefront-web/`)
                   </label>
                   <input
@@ -578,7 +578,7 @@ export const OnlineStoreView: React.FC = () => {
                       setConfig({ ...config, custom_store_base_url: e.target.value })
                     }
                     placeholder="https://your-shop.pages.dev"
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg font-mono"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
                   />
                 </div>
               </div>
@@ -627,11 +627,11 @@ export const OnlineStoreView: React.FC = () => {
             </div>
 
             {/* Right: 1-Click Publish & Share Links / QR */}
-            <div className="lg:col-span-5 bg-surface-card border border-border rounded-xl p-5 shadow-sm space-y-4">
+            <div className="lg:col-span-5 bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-indigo-500" />
-                  <h2 className="text-sm font-extrabold text-text-primary">
+                  <h2 className="text-sm font-extrabold text-foreground">
                     Publish & Share Storefront
                   </h2>
                 </div>
@@ -665,17 +665,17 @@ export const OnlineStoreView: React.FC = () => {
               </div>
 
               {shareUrls.qrDataUrl && (
-                <div className="flex items-center gap-4 p-3 rounded-xl bg-surface border border-border">
+                <div className="flex items-center gap-4 p-3 rounded-xl bg-background border border-input">
                   <img
                     src={shareUrls.qrDataUrl}
                     alt="Online Store QR"
                     className="w-28 h-28 rounded-lg bg-white p-1.5 border border-slate-200 shrink-0"
                   />
                   <div className="space-y-1.5 min-w-0 text-xs">
-                    <div className="font-extrabold text-text-primary flex items-center gap-1.5">
+                    <div className="font-extrabold text-foreground flex items-center gap-1.5">
                       <QrCode className="w-3.5 h-3.5 text-primary" /> Storefront QR Code
                     </div>
-                    <p className="text-[11px] text-text-muted">
+                    <p className="text-[11px] text-muted-foreground">
                       Print on counter standees or turn on "Store QR" inside Poster Studio Pro.
                     </p>
                     <a
@@ -696,7 +696,7 @@ export const OnlineStoreView: React.FC = () => {
                       <div className="text-[10px] font-bold uppercase text-emerald-600">
                         Google Drive File Published
                       </div>
-                      <div className="font-mono text-[11px] truncate text-text-primary">
+                      <div className="font-mono text-[11px] truncate text-foreground">
                         ID: {config.drive_file_id} • {config.last_published_at || 'Just now'}
                       </div>
                     </div>
@@ -718,7 +718,7 @@ export const OnlineStoreView: React.FC = () => {
                       type="text"
                       readOnly
                       value={shareUrls.hostedUrl}
-                      className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-surface border border-border rounded-lg"
+                      className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-background border border-input rounded-lg"
                     />
                     <Button
                       size="sm"
@@ -735,7 +735,7 @@ export const OnlineStoreView: React.FC = () => {
                     type="text"
                     readOnly
                     value={shareUrls.compactLinkUrl || shareUrls.previewUrl}
-                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-surface border border-border rounded-lg"
+                    className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-background border border-input rounded-lg"
                   />
                   <Button
                     size="sm"
@@ -755,13 +755,13 @@ export const OnlineStoreView: React.FC = () => {
           </div>
 
           {/* Catalog Visibility & Pricing Table */}
-          <div className="bg-surface-card border border-border rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-extrabold text-text-primary flex items-center gap-2">
+                <h2 className="text-sm font-extrabold text-foreground flex items-center gap-2">
                   <Package className="w-4 h-4 text-primary" /> Storefront Catalog Manager (`kb_items`)
                 </h2>
-                <p className="text-[11px] text-text-muted">
+                <p className="text-[11px] text-muted-foreground">
                   Toggle visibility, set online special pricing, or add promotional item badges.
                 </p>
               </div>
@@ -769,7 +769,7 @@ export const OnlineStoreView: React.FC = () => {
                 <select
                   value={itemCategory}
                   onChange={(e) => setItemCategory(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                  className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                 >
                   {categories.map((c) => (
                     <option key={c} value={c}>
@@ -778,13 +778,13 @@ export const OnlineStoreView: React.FC = () => {
                   ))}
                 </select>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={itemSearch}
                     onChange={(e) => setItemSearch(e.target.value)}
                     placeholder="Search catalog item..."
-                    className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg w-52"
+                    className="pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg w-52"
                   />
                 </div>
                 {selectedItemIds.length > 0 && (
@@ -810,7 +810,7 @@ export const OnlineStoreView: React.FC = () => {
 
             <div className="overflow-x-auto max-h-[480px]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-surface border-b border-border text-[11px] uppercase text-text-muted sticky top-0">
+                <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[11px] uppercase text-muted-foreground sticky top-0 z-20">
                   <tr>
                     <th className="py-2.5 px-4 w-8">
                       <input
@@ -844,7 +844,7 @@ export const OnlineStoreView: React.FC = () => {
                       (it.store_price_override != null ? String(it.store_price_override) : '');
                     const badgeVal = draft?.badgeText ?? it.badge_text;
                     return (
-                      <tr key={it.item_id} className="hover:bg-surface-hover/50">
+                      <tr key={it.item_id} className="hover:bg-muted/40">
                         <td className="py-2 px-4">
                           <input
                             type="checkbox"
@@ -865,7 +865,7 @@ export const OnlineStoreView: React.FC = () => {
                             className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 ${
                               it.is_visible
                                 ? 'bg-emerald-500/15 text-emerald-600'
-                                : 'bg-slate-500/15 text-text-muted'
+                                : 'bg-slate-500/15 text-muted-foreground'
                             }`}
                           >
                             {it.is_visible ? (
@@ -880,8 +880,8 @@ export const OnlineStoreView: React.FC = () => {
                           </button>
                         </td>
                         <td className="py-2 px-3">
-                          <div className="font-bold text-text-primary">{it.item_name}</div>
-                          <div className="text-[10px] text-text-muted">
+                          <div className="font-bold text-foreground">{it.item_name}</div>
+                          <div className="text-[10px] text-muted-foreground">
                             {it.category_name} {it.item_code ? `• ${it.item_code}` : ''}
                           </div>
                         </td>
@@ -911,7 +911,7 @@ export const OnlineStoreView: React.FC = () => {
                               }))
                             }
                             placeholder={String(it.sale_price)}
-                            className="w-24 px-2 py-1 text-xs bg-surface border border-border rounded"
+                            className="w-24 px-2 py-1 text-xs bg-background border border-input rounded"
                           />
                         </td>
                         <td className="py-2 px-3">
@@ -928,7 +928,7 @@ export const OnlineStoreView: React.FC = () => {
                               }))
                             }
                             placeholder="e.g. HOT DEAL"
-                            className="w-28 px-2 py-1 text-xs bg-surface border border-border rounded"
+                            className="w-28 px-2 py-1 text-xs bg-background border border-input rounded"
                           />
                         </td>
                         <td className="py-2 px-4 text-right">
@@ -955,7 +955,7 @@ export const OnlineStoreView: React.FC = () => {
       ===================================================================== */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(['ALL', 'NEW', 'CONFIRMED', 'CONVERTED', 'DISPATCHED', 'CANCELLED'] as const).map(
                 (st) => (
@@ -966,7 +966,7 @@ export const OnlineStoreView: React.FC = () => {
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
                       orderStatusFilter === st
                         ? 'bg-primary text-white'
-                        : 'bg-surface border border-border text-text-secondary'
+                        : 'bg-background border border-input text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {st}
@@ -977,13 +977,13 @@ export const OnlineStoreView: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
                   placeholder="Search order #, customer, phone..."
-                  className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg w-52"
+                  className="pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg w-52"
                 />
               </div>
               <Button
@@ -1000,10 +1000,10 @@ export const OnlineStoreView: React.FC = () => {
           </div>
 
           {filteredOrders.length === 0 ? (
-            <div className="bg-surface-card border border-border rounded-xl p-12 text-center space-y-2">
-              <ShoppingBag className="w-10 h-10 text-text-muted/50 mx-auto" />
-              <div className="text-sm font-bold text-text-primary">No Online Store Orders Yet</div>
-              <p className="text-xs text-text-muted max-w-md mx-auto">
+            <div className="bg-card border border-border rounded-xl p-12 text-center space-y-2">
+              <ShoppingBag className="w-10 h-10 text-muted-foreground/50 mx-auto" />
+              <div className="text-sm font-bold text-foreground">No Online Store Orders Yet</div>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
                 When customers place orders from your storefront on WhatsApp (`🛍️ NEW ONLINE
                 ORDER`), they appear here automatically, or use Paste WhatsApp Order / Add Manual
                 Order above.
@@ -1014,12 +1014,12 @@ export const OnlineStoreView: React.FC = () => {
               {filteredOrders.map((order) => (
                 <div
                   key={order.order_id}
-                  className="bg-surface-card border border-border rounded-xl p-5 shadow-sm space-y-3"
+                  className="bg-card border border-border rounded-xl p-5 shadow-sm space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-extrabold font-mono text-text-primary">
+                        <span className="text-sm font-extrabold font-mono text-foreground">
                           {order.order_code}
                         </span>
                         <span
@@ -1035,7 +1035,7 @@ export const OnlineStoreView: React.FC = () => {
                         >
                           {order.status}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-surface border border-border text-[10px] font-bold text-text-muted">
+                        <span className="px-2 py-0.5 rounded bg-background border border-input text-[10px] font-bold text-muted-foreground">
                           {order.source} • {order.payment_mode}
                         </span>
                         {order.converted_ref_number && (
@@ -1044,14 +1044,14 @@ export const OnlineStoreView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="text-xs font-bold text-text-primary">
+                      <div className="text-xs font-bold text-foreground">
                         {order.customer_name} •{' '}
-                        <span className="font-mono text-text-secondary">
+                        <span className="font-mono text-slate-600 dark:text-slate-300">
                           {order.customer_phone || 'No phone'}
                         </span>
                       </div>
                       {order.customer_address && (
-                        <div className="text-[11px] text-text-muted">
+                        <div className="text-[11px] text-muted-foreground">
                           Delivery Address: {order.customer_address}
                         </div>
                       )}
@@ -1061,7 +1061,7 @@ export const OnlineStoreView: React.FC = () => {
                       <div className="text-lg font-extrabold text-primary">
                         ₹{order.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </div>
-                      <div className="text-[10px] text-text-muted">{order.created_at}</div>
+                      <div className="text-[10px] text-muted-foreground">{order.created_at}</div>
                     </div>
                   </div>
 
@@ -1069,7 +1069,7 @@ export const OnlineStoreView: React.FC = () => {
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
-                        <tr className="text-[10px] uppercase text-text-muted border-b border-border">
+                        <tr className="text-[10px] uppercase text-muted-foreground border-b border-border">
                           <th className="py-1.5">Item</th>
                           <th className="py-1.5 text-right">Qty</th>
                           <th className="py-1.5 text-right">Rate</th>
@@ -1079,7 +1079,7 @@ export const OnlineStoreView: React.FC = () => {
                       <tbody className="divide-y divide-border/60">
                         {order.items.map((it, idx) => (
                           <tr key={idx}>
-                            <td className="py-1.5 font-semibold text-text-primary">
+                            <td className="py-1.5 font-semibold text-foreground">
                               {it.item_name}
                               {it.item_id ? (
                                 <span className="ml-1.5 text-[10px] text-emerald-600">
@@ -1164,15 +1164,15 @@ export const OnlineStoreView: React.FC = () => {
           TAB 4C: Store Sync & Order Logs
       ===================================================================== */}
       {activeTab === 'logs' && (
-        <div className="bg-surface-card border border-border rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-border flex items-center justify-between">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-primary" />
               <div>
-                <h2 className="text-sm font-extrabold text-text-primary">
+                <h2 className="text-sm font-extrabold text-foreground">
                   Online Store Publish, Sync & Conversion History (`online_store_sync_logs`)
                 </h2>
-                <p className="text-[11px] text-text-muted">
+                <p className="text-[11px] text-muted-foreground">
                   Tracks Google Drive catalog uploads, store profile updates, imported carts &
                   invoice conversions.
                 </p>
@@ -1185,9 +1185,9 @@ export const OnlineStoreView: React.FC = () => {
 
           <div className="overflow-x-auto max-h-[540px]">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-surface border-b border-border text-[11px] uppercase text-text-muted sticky top-0">
+              <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[11px] uppercase text-muted-foreground sticky top-0 z-20">
                 <tr>
-                  <th className="py-2.5 px-4 font-bold">Time</th>
+                  <th className="py-3 px-4 font-bold">Time</th>
                   <th className="py-2.5 px-3 font-bold">Action</th>
                   <th className="py-2.5 px-3 font-bold">Items / Drive ID</th>
                   <th className="py-2.5 px-3 font-bold">Details</th>
@@ -1197,28 +1197,28 @@ export const OnlineStoreView: React.FC = () => {
               <tbody className="divide-y divide-border">
                 {syncLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-text-muted">
+                    <td colSpan={5} className="py-12 text-center text-muted-foreground">
                       No store publish or order activity recorded yet.
                     </td>
                   </tr>
                 ) : (
                   syncLogs.map((log) => (
-                    <tr key={log.sync_log_id} className="hover:bg-surface-hover/50">
-                      <td className="py-2.5 px-4 whitespace-nowrap text-[11px] text-text-muted">
+                    <tr key={log.sync_log_id} className="hover:bg-muted/40">
+                      <td className="py-2.5 px-4 whitespace-nowrap text-[11px] text-muted-foreground">
                         {log.created_at}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap font-mono font-bold text-primary">
                         {log.action}
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap text-text-secondary">
+                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {log.items_count > 0 ? `${log.items_count} items` : '—'}
                         {log.drive_file_id && (
-                          <div className="text-[10px] font-mono text-text-muted">
+                          <div className="text-[10px] font-mono text-muted-foreground">
                             {log.drive_file_id}
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-text-secondary">{log.details}</td>
+                      <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{log.details}</td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -1242,20 +1242,20 @@ export const OnlineStoreView: React.FC = () => {
       {/* Modal: Paste WhatsApp Order */}
       {showImportTextModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-surface-card border border-border rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-3">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-text-primary">
+              <h3 className="text-sm font-extrabold text-foreground">
                 Paste Incoming WhatsApp Order Message
               </h3>
               <button
                 type="button"
                 onClick={() => setShowImportTextModal(false)}
-                className="text-text-muted hover:text-text-primary"
+                className="text-muted-foreground hover:text-foreground"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-[11px] text-text-muted">
+            <p className="text-[11px] text-muted-foreground">
               Paste the formatted message sent from your storefront (`🛍️ NEW ONLINE ORDER ...`).
               Customer details & catalog line items will be extracted automatically.
             </p>
@@ -1264,7 +1264,7 @@ export const OnlineStoreView: React.FC = () => {
               value={pasteOrderText}
               onChange={(e) => setPasteOrderText(e.target.value)}
               placeholder={`🛍️ NEW ONLINE ORDER\nOrder ID: WEB-20261203-1024\nCustomer: Rahul Sharma\nPhone: 9876543210\nAddress: MG Road, Bengaluru\nPayment: UPI\n1. Basmati Rice 5kg × 2 = ₹950\nGrand Total: ₹950`}
-              className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-xl font-mono"
+              className="w-full px-3 py-2 text-xs bg-background border border-input rounded-xl font-mono"
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setShowImportTextModal(false)}>
@@ -1284,15 +1284,15 @@ export const OnlineStoreView: React.FC = () => {
       {/* Modal: Manual Order */}
       {showManualOrderModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-surface-card border border-border rounded-2xl w-full max-w-xl p-5 shadow-2xl space-y-3">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-xl p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-text-primary">
+              <h3 className="text-sm font-extrabold text-foreground">
                 Record Storefront / Phone Order
               </h3>
               <button
                 type="button"
                 onClick={() => setShowManualOrderModal(false)}
-                className="text-text-muted hover:text-text-primary"
+                className="text-muted-foreground hover:text-foreground"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1304,26 +1304,26 @@ export const OnlineStoreView: React.FC = () => {
                 value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
                 placeholder="Customer Name *"
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg"
+                className="px-3 py-1.5 bg-background border border-input rounded-lg"
               />
               <input
                 type="text"
                 value={manualPhone}
                 onChange={(e) => setManualPhone(e.target.value)}
                 placeholder="WhatsApp Phone"
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg"
+                className="px-3 py-1.5 bg-background border border-input rounded-lg"
               />
               <input
                 type="text"
                 value={manualAddress}
                 onChange={(e) => setManualAddress(e.target.value)}
                 placeholder="Delivery Address"
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg"
+                className="px-3 py-1.5 bg-background border border-input rounded-lg"
               />
               <select
                 value={manualPayMode}
                 onChange={(e) => setManualPayMode(e.target.value as 'COD' | 'UPI' | 'PAY_LATER')}
-                className="px-3 py-1.5 bg-surface border border-border rounded-lg"
+                className="px-3 py-1.5 bg-background border border-input rounded-lg"
               >
                 <option value="COD">Cash on Delivery (COD)</option>
                 <option value="UPI">UPI Payment</option>
@@ -1352,7 +1352,7 @@ export const OnlineStoreView: React.FC = () => {
                         )
                       );
                     }}
-                    className="col-span-6 px-2 py-1.5 bg-surface border border-border rounded-lg"
+                    className="col-span-6 px-2 py-1.5 bg-background border border-input rounded-lg"
                   >
                     <option value="">-- Select Catalog Item --</option>
                     {items.map((it) => (
@@ -1373,7 +1373,7 @@ export const OnlineStoreView: React.FC = () => {
                       )
                     }
                     placeholder="Qty"
-                    className="col-span-2 px-2 py-1.5 bg-surface border border-border rounded-lg"
+                    className="col-span-2 px-2 py-1.5 bg-background border border-input rounded-lg"
                   />
                   <input
                     type="number"
@@ -1387,7 +1387,7 @@ export const OnlineStoreView: React.FC = () => {
                       )
                     }
                     placeholder="Rate ₹"
-                    className="col-span-3 px-2 py-1.5 bg-surface border border-border rounded-lg"
+                    className="col-span-3 px-2 py-1.5 bg-background border border-input rounded-lg"
                   />
                   <button
                     type="button"

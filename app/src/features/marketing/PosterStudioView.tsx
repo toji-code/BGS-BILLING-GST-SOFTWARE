@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Download,
@@ -493,20 +493,20 @@ export const PosterStudioView: React.FC = () => {
           {/* LEFT + MIDDLE: Presets & Customization Controls */}
           <div className="xl:col-span-7 space-y-4">
             {/* Preset Browser Card */}
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-text-secondary flex items-center gap-1.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
                   <Layers className="w-4 h-4 text-primary" />
                   Template Library ({filteredPresets.length} / {POSTER_PRESETS.length} Presets)
                 </div>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={presetSearch}
                     onChange={(e) => setPresetSearch(e.target.value)}
                     placeholder="Search Diwali, B1G1, notice, cashback..."
-                    className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg focus:outline-none focus:border-primary w-64"
+                    className="pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg focus:outline-none focus:border-primary w-64"
                   />
                 </div>
               </div>
@@ -521,7 +521,7 @@ export const PosterStudioView: React.FC = () => {
                     className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
                       selectedCategory === cat
                         ? 'bg-primary text-white shadow-sm'
-                        : 'bg-surface border border-border text-text-secondary hover:text-text-primary'
+                        : 'bg-background border border-input text-slate-600 dark:text-slate-300 hover:text-foreground'
                     }`}
                   >
                     {cat} ({categoryCounts[cat] || 0})
@@ -544,7 +544,7 @@ export const PosterStudioView: React.FC = () => {
                       className={`text-left p-2.5 rounded-xl border transition-all ${
                         selected
                           ? 'border-primary ring-2 ring-primary/30 bg-primary/5'
-                          : 'border-border bg-surface hover:border-primary/40'
+                          : 'border-border bg-muted/30 hover:border-primary/40'
                       }`}
                     >
                       <div
@@ -556,10 +556,10 @@ export const PosterStudioView: React.FC = () => {
                       >
                         {preset.badgeText}
                       </div>
-                      <div className="text-[11px] font-bold text-text-primary line-clamp-1">
+                      <div className="text-[11px] font-bold text-foreground line-clamp-1">
                         {preset.title}
                       </div>
-                      <div className="text-[10px] text-text-muted truncate">{preset.category}</div>
+                      <div className="text-[10px] text-muted-foreground truncate">{preset.category}</div>
                     </button>
                   );
                 })}
@@ -567,10 +567,10 @@ export const PosterStudioView: React.FC = () => {
             </div>
 
             {/* Canvas Typography, Palette & Overlays */}
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-4">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Dimensions
                   </label>
                   <select
@@ -581,7 +581,7 @@ export const PosterStudioView: React.FC = () => {
                         aspectRatio: e.target.value as PosterAspectRatio,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="1080x1080">1080×1080 Square</option>
                     <option value="1080x1350">1080×1350 Portrait</option>
@@ -589,7 +589,7 @@ export const PosterStudioView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Font Style
                   </label>
                   <select
@@ -600,7 +600,7 @@ export const PosterStudioView: React.FC = () => {
                         fontStyle: e.target.value as PosterFontStyle,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="modern-sans">Modern Sans</option>
                     <option value="editorial-serif">Editorial Serif</option>
@@ -610,7 +610,7 @@ export const PosterStudioView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Badge Shape
                   </label>
                   <select
@@ -621,7 +621,7 @@ export const PosterStudioView: React.FC = () => {
                         badgeShape: e.target.value as PosterBadgeShape,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="pill">Pill</option>
                     <option value="starburst">Starburst ★</option>
@@ -631,7 +631,7 @@ export const PosterStudioView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Vector Overlay
                   </label>
                   <select
@@ -642,7 +642,7 @@ export const PosterStudioView: React.FC = () => {
                         graphicOverlay: e.target.value as PosterGraphicOverlay,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="none">Clean Minimal</option>
                     <option value="corners">Art Deco Corners</option>
@@ -657,7 +657,7 @@ export const PosterStudioView: React.FC = () => {
               {/* 20 Color Palettes + Custom Photo BG */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-text-secondary">
+                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                     Designer Color Palettes ({DESIGNER_PALETTES.length})
                   </span>
                   <div className="flex items-center gap-2">
@@ -677,7 +677,7 @@ export const PosterStudioView: React.FC = () => {
                     </Button>
                     {posterDesign.customBgDataUrl && (
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-text-muted">Scrim:</span>
+                        <span className="text-[10px] text-muted-foreground">Scrim:</span>
                         <input
                           type="range"
                           min={0.15}
@@ -728,7 +728,7 @@ export const PosterStudioView: React.FC = () => {
               {/* Text & Offer Formula Inputs */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Main Headline
                   </label>
                   <input
@@ -737,11 +737,11 @@ export const PosterStudioView: React.FC = () => {
                     onChange={(e) =>
                       setPosterDesign((p) => ({ ...p, headline: e.target.value }))
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Top Badge Label
                   </label>
                   <input
@@ -750,11 +750,11 @@ export const PosterStudioView: React.FC = () => {
                     onChange={(e) =>
                       setPosterDesign((p) => ({ ...p, badgeText: e.target.value }))
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Supporting Slogan / Description
                   </label>
                   <textarea
@@ -763,11 +763,11 @@ export const PosterStudioView: React.FC = () => {
                     onChange={(e) =>
                       setPosterDesign((p) => ({ ...p, subHeadline: e.target.value }))
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Offer Formula Type
                   </label>
                   <select
@@ -778,7 +778,7 @@ export const PosterStudioView: React.FC = () => {
                         formulaType: e.target.value as OfferFormulaType,
                       }))
                     }
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     {FORMULA_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -789,7 +789,7 @@ export const PosterStudioView: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                       Coupon Code
                     </label>
                     <input
@@ -799,11 +799,11 @@ export const PosterStudioView: React.FC = () => {
                         setPosterDesign((p) => ({ ...p, couponCode: e.target.value }))
                       }
                       placeholder="DIWALI30"
-                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg font-mono uppercase"
+                      className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg font-mono uppercase"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                       % / ₹ Value
                     </label>
                     <input
@@ -828,12 +828,12 @@ export const PosterStudioView: React.FC = () => {
                           return { ...p, minSpendAmount: val };
                         });
                       }}
-                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                      className="w-full px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     CTA Button Label
                   </label>
                   <input
@@ -842,11 +842,11 @@ export const PosterStudioView: React.FC = () => {
                     onChange={(e) =>
                       setPosterDesign((p) => ({ ...p, ctaText: e.target.value }))
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-text-secondary block mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
                     Validity Text
                   </label>
                   <input
@@ -855,16 +855,16 @@ export const PosterStudioView: React.FC = () => {
                     onChange={(e) =>
                       setPosterDesign((p) => ({ ...p, validityText: e.target.value }))
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                 </div>
               </div>
             </div>
 
             {/* Live kb_items Linker & Business Footer Controls */}
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-4">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-text-primary flex items-center gap-1.5">
+                <div className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
                   <ImageIcon className="w-4 h-4 text-primary" />
                   Link Live Catalog Items (`kb_items` — {posterDesign.featuredItems.length}/4
                   selected)
@@ -874,13 +874,13 @@ export const PosterStudioView: React.FC = () => {
                   value={itemSearch}
                   onChange={(e) => setItemSearch(e.target.value)}
                   placeholder="Filter catalog items..."
-                  className="px-3 py-1 text-xs bg-surface border border-border rounded-lg w-52"
+                  className="px-3 py-1 text-xs bg-background border border-input rounded-lg w-52"
                 />
               </div>
 
               <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
                 {filteredCatalogItems.length === 0 ? (
-                  <span className="text-xs text-text-muted">No matching items in kb_items.</span>
+                  <span className="text-xs text-muted-foreground">No matching items in kb_items.</span>
                 ) : (
                   filteredCatalogItems.map((it) => {
                     const active = posterDesign.featuredItems.some(
@@ -894,7 +894,7 @@ export const PosterStudioView: React.FC = () => {
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
                           active
                             ? 'bg-primary text-white border-primary'
-                            : 'bg-surface border-border text-text-secondary hover:border-primary/40'
+                            : 'bg-muted/30 border-border text-slate-600 dark:text-slate-300 hover:border-primary/40'
                         }`}
                       >
                         {it.item_name} (₹{Number(it.item_sale_unit_price || 0).toLocaleString('en-IN')})
@@ -906,7 +906,7 @@ export const PosterStudioView: React.FC = () => {
 
               <div className="border-t border-border pt-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-text-secondary">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Auto-Branded Business Footer & QR Overlays
                   </span>
                   <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -991,7 +991,7 @@ export const PosterStudioView: React.FC = () => {
                       setPosterDesign((p) => ({ ...p, businessNameOverride: e.target.value }))
                     }
                     placeholder="Business Name"
-                    className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                   <input
                     type="text"
@@ -1000,7 +1000,7 @@ export const PosterStudioView: React.FC = () => {
                       setPosterDesign((p) => ({ ...p, phoneOverride: e.target.value }))
                     }
                     placeholder="Phone / WhatsApp"
-                    className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                   <input
                     type="text"
@@ -1009,7 +1009,7 @@ export const PosterStudioView: React.FC = () => {
                       setPosterDesign((p) => ({ ...p, upiIdOverride: e.target.value }))
                     }
                     placeholder="UPI ID (e.g. name@ybl)"
-                    className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   />
                   <select
                     value={posterDesign.logoPosition || 'footer-left'}
@@ -1019,7 +1019,7 @@ export const PosterStudioView: React.FC = () => {
                         logoPosition: e.target.value as PosterLogoPosition,
                       }))
                     }
-                    className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="footer-left">Logo: Footer Left</option>
                     <option value="top-left">Logo: Header Left</option>
@@ -1032,7 +1032,7 @@ export const PosterStudioView: React.FC = () => {
 
           {/* RIGHT: Sticky Live Canvas + Save/Export + Direct WhatsApp Dispatch */}
           <div className="xl:col-span-5 space-y-4 xl:sticky xl:top-4">
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
               <PosterStudioCanvas design={posterDesign} canvasRef={canvasRef} />
 
               <div className="grid grid-cols-2 gap-2">
@@ -1050,7 +1050,7 @@ export const PosterStudioView: React.FC = () => {
                   value={designNameToSave}
                   onChange={(e) => setDesignNameToSave(e.target.value)}
                   placeholder="Template name to save..."
-                  className="flex-1 px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                  className="flex-1 px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                 />
                 <Button variant="outline" onClick={() => void handleSaveStudioDesign()}>
                   <Save className="w-4 h-4 mr-1.5" /> Save
@@ -1059,18 +1059,18 @@ export const PosterStudioView: React.FC = () => {
             </div>
 
             {/* Built-In Direct WhatsApp Dispatch */}
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-text-primary flex items-center gap-1.5">
+                <div className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
                   <Send className="w-4 h-4 text-emerald-500" />
                   Direct WhatsApp Dispatch
                 </div>
-                <div className="flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-border">
+                <div className="flex items-center gap-1 bg-muted/30 p-0.5 rounded-lg border border-border">
                   <button
                     type="button"
                     onClick={() => setQuickMode('single')}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
-                      quickMode === 'single' ? 'bg-primary text-white' : 'text-text-secondary'
+                      quickMode === 'single' ? 'bg-primary text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     Single / Custom
@@ -1079,7 +1079,7 @@ export const PosterStudioView: React.FC = () => {
                     type="button"
                     onClick={() => setQuickMode('bulk')}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
-                      quickMode === 'bulk' ? 'bg-primary text-white' : 'text-text-secondary'
+                      quickMode === 'bulk' ? 'bg-primary text-white' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     Bulk ({bulkPartyIds.length})
@@ -1096,7 +1096,7 @@ export const PosterStudioView: React.FC = () => {
                         e.target.value === 'custom' ? 'custom' : Number(e.target.value)
                       )
                     }
-                    className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
                   >
                     <option value="custom">-- Enter Custom Phone Below --</option>
                     {partiesWithPhone.map((p) => (
@@ -1112,22 +1112,22 @@ export const PosterStudioView: React.FC = () => {
                         value={customRecipientName}
                         onChange={(e) => setCustomRecipientName(e.target.value)}
                         placeholder="Recipient Name"
-                        className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                        className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                       />
                       <input
                         type="text"
                         value={customRecipientPhone}
                         onChange={(e) => setCustomRecipientPhone(e.target.value)}
                         placeholder="10-digit WhatsApp Phone"
-                        className="px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                        className="px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                       />
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="border border-border rounded-lg bg-surface p-2 space-y-1.5">
+                <div className="border border-border rounded-lg bg-muted/30 p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] px-1">
-                    <span className="font-bold text-text-secondary flex items-center gap-1">
+                    <span className="font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
                       <Users className="w-3.5 h-3.5" /> {partiesWithPhone.length} parties with
                       WhatsApp numbers
                     </span>
@@ -1144,7 +1144,7 @@ export const PosterStudioView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setBulkPartyIds([])}
-                        className="text-text-muted hover:underline"
+                        className="text-muted-foreground hover:underline"
                       >
                         Clear
                       </button>
@@ -1157,7 +1157,7 @@ export const PosterStudioView: React.FC = () => {
                       return (
                         <label
                           key={pid}
-                          className="flex items-center justify-between py-1 px-1 cursor-pointer hover:bg-surface-hover/40"
+                          className="flex items-center justify-between py-1 px-1 cursor-pointer hover:bg-muted/40"
                         >
                           <span className="flex items-center gap-2 truncate">
                             <input
@@ -1173,7 +1173,7 @@ export const PosterStudioView: React.FC = () => {
                             />
                             <span className="truncate font-medium">{p.full_name}</span>
                           </span>
-                          <span className="font-mono text-[10px] text-text-muted">
+                          <span className="font-mono text-[10px] text-muted-foreground">
                             {p.phone_number}
                           </span>
                         </label>
@@ -1187,7 +1187,7 @@ export const PosterStudioView: React.FC = () => {
                 rows={3}
                 value={quickCaption}
                 onChange={(e) => setQuickCaption(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-lg"
+                className="w-full px-3 py-2 text-xs bg-background border border-input rounded-lg"
                 placeholder="WhatsApp caption (supports {{party_name}}, {{company_name}}, {{offer_headline}}, {{coupon_code}})"
               />
 
@@ -1234,8 +1234,8 @@ export const PosterStudioView: React.FC = () => {
         <div className="space-y-5">
           {/* Saved Templates Drawer */}
           {savedDesigns.length > 0 && (
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
-              <div className="text-xs font-extrabold text-text-primary flex items-center gap-2">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+              <div className="text-xs font-extrabold text-foreground flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary" /> Saved Custom Poster Designs (
                 {savedDesigns.length})
               </div>
@@ -1243,7 +1243,7 @@ export const PosterStudioView: React.FC = () => {
                 {savedDesigns.map((sd) => (
                   <div
                     key={sd.design_id}
-                    className="rounded-xl border border-border bg-surface p-2 space-y-2"
+                    className="rounded-xl border border-border bg-muted/30 p-2 space-y-2"
                   >
                     {sd.thumbnail_data_url && (
                       <img
@@ -1252,7 +1252,7 @@ export const PosterStudioView: React.FC = () => {
                         className="w-full h-24 object-cover rounded-lg border border-border"
                       />
                     )}
-                    <div className="text-[11px] font-bold truncate text-text-primary">
+                    <div className="text-[11px] font-bold truncate text-foreground">
                       {sd.name}
                     </div>
                     <div className="flex items-center justify-between gap-1">

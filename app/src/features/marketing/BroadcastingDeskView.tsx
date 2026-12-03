@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FileText,
   History,
@@ -8,6 +10,7 @@ import {
   Loader2,
   Megaphone,
   Pause,
+  Phone,
   Play,
   Plus,
   QrCode,
@@ -49,12 +52,15 @@ import {
 type BroadcastTab = 'bulk' | 'reminders' | 'documents' | 'logs';
 type RecipientFilterMode = 'all' | 'customers' | 'suppliers' | 'with_phone' | 'receivables';
 type DocumentFilterKind = 'invoices' | 'estimates' | 'payments';
+type DocumentPaymentFilter = 'ALL' | 'PAID' | 'DUE' | 'WITH_PHONE' | 'MISSING_PHONE';
 
 interface CustomRecipientRow {
   tempId: string;
   name: string;
   phone: string;
 }
+
+const DOC_PAGE_SIZE = 20;
 
 export const BroadcastingDeskView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<BroadcastTab>('bulk');
@@ -89,12 +95,17 @@ export const BroadcastingDeskView: React.FC = () => {
   // Tab 3B & 3C: Receivables & Dispatch Documents
   // =========================================================================
   const [docKind, setDocKind] = useState<DocumentFilterKind>('invoices');
+  const [docPayFilter, setDocPayFilter] = useState<DocumentPaymentFilter>('ALL');
   const [docSearch, setDocSearch] = useState('');
+  const [docPage, setDocPage] = useState(1);
+  const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
+  const [sentDocIds, setSentDocIds] = useState<Record<number, boolean>>({});
   const [dispatchInvoices, setDispatchInvoices] = useState<InvoiceDispatchRow[]>([]);
   const [dispatchPayments, setDispatchPayments] = useState<PaymentReceiptDispatchRow[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [selectedDebtorIds, setSelectedDebtorIds] = useState<number[]>([]);
   const [phoneOverrideMap, setPhoneOverrideMap] = useState<Record<number, string>>({});
+  const [bulkPdfBusy, setBulkPdfBusy] = useState(false);
 
   // =========================================================================
   // Tab 3D: Campaigns Summary
@@ -105,9 +116,9 @@ export const BroadcastingDeskView: React.FC = () => {
     setLoadingDocs(true);
     try {
       const [invRows, estRows, payRows, campRows] = await Promise.all([
-        window.api.listMarketingDispatchInvoices({ txnTypes: [1, 101], limit: 200 }),
-        window.api.listMarketingDispatchInvoices({ txnTypes: [27], limit: 150 }),
-        window.api.listMarketingDispatchPayments({ limit: 200 }),
+        window.api.listMarketingDispatchInvoices({ txnTypes: [1, 101], limit: 250 }),
+        window.api.listMarketingDispatchInvoices({ txnTypes: [27], limit: 200 }),
+        window.api.listMarketingDispatchPayments({ limit: 250 }),
         window.api.listMarketingCampaigns(50),
       ]);
       const combined = [
@@ -147,6 +158,12 @@ export const BroadcastingDeskView: React.FC = () => {
     }
   }, [activePosterPngDataUrl, activePosterCaption, attachedMedia]);
 
+  // Reset pagination/selection when switching doc kind or filter
+  useEffect(() => {
+    setDocPage(1);
+    setSelectedDocIds([]);
+  }, [docKind, docPayFilter, docSearch]);
+
   const filteredParties = useMemo(() => {
     const q = partySearch.trim().toLowerCase();
     return parties.filter((p) => {
@@ -181,25 +198,42 @@ export const BroadcastingDeskView: React.FC = () => {
   const visibleDocuments = useMemo(() => {
     const q = docSearch.trim().toLowerCase();
     if (docKind === 'payments') {
-      return dispatchPayments.filter(
-        (r) =>
-          !q ||
+      return dispatchPayments.filter((r) => {
+        const effPhone = (phoneOverrideMap[r.txn_id] ?? r.party_phone).replace(/\D/g, '');
+        if (docPayFilter === 'WITH_PHONE' && effPhone.length < 10) return false;
+        if (docPayFilter === 'MISSING_PHONE' && effPhone.length >= 10) return false;
+        if (!q) return true;
+        return (
           r.txn_ref_number_char.toLowerCase().includes(q) ||
           r.party_name.toLowerCase().includes(q) ||
-          r.party_phone.includes(q)
-      );
+          effPhone.includes(q)
+        );
+      });
     }
     const targetTypes = docKind === 'estimates' ? [27] : [1, 101];
     return dispatchInvoices
       .filter((r) => targetTypes.includes(Number(r.txn_type)))
-      .filter(
-        (r) =>
-          !q ||
+      .filter((r) => {
+        const effPhone = (phoneOverrideMap[r.txn_id] ?? r.party_phone).replace(/\D/g, '');
+        const isPaid = r.txn_status === 3 || r.txn_balance_amount <= 0.01;
+        if (docPayFilter === 'PAID' && !isPaid) return false;
+        if (docPayFilter === 'DUE' && isPaid) return false;
+        if (docPayFilter === 'WITH_PHONE' && effPhone.length < 10) return false;
+        if (docPayFilter === 'MISSING_PHONE' && effPhone.length >= 10) return false;
+        if (!q) return true;
+        return (
           r.txn_ref_number_char.toLowerCase().includes(q) ||
           r.party_name.toLowerCase().includes(q) ||
-          r.party_phone.includes(q)
-      );
-  }, [dispatchInvoices, dispatchPayments, docKind, docSearch]);
+          effPhone.includes(q)
+        );
+      });
+  }, [dispatchInvoices, dispatchPayments, docKind, docPayFilter, docSearch, phoneOverrideMap]);
+
+  const totalDocPages = Math.max(1, Math.ceil(visibleDocuments.length / DOC_PAGE_SIZE));
+  const paginatedDocuments = useMemo(() => {
+    const start = (docPage - 1) * DOC_PAGE_SIZE;
+    return visibleDocuments.slice(start, start + DOC_PAGE_SIZE);
+  }, [visibleDocuments, docPage]);
 
   const renderForRecipient = useCallback(
     (name: string, balance = 0) =>
@@ -235,7 +269,7 @@ export const BroadcastingDeskView: React.FC = () => {
   const handleAttachUpiQr = async () => {
     const upi = branding.effectiveUpi.upiId;
     if (!upi) {
-      showToast('error', 'Configure a Business UPI ID under Cash & Bank → Business UPI ID first.');
+      showToast('error', 'Configure a Business UPI ID under Cash & Bank -> Business UPI ID first.');
       return;
     }
     const uri = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(
@@ -508,11 +542,15 @@ export const BroadcastingDeskView: React.FC = () => {
   // =========================================================================
   // Dispatch Invoice / Estimate / Payment Receipt PDF
   // =========================================================================
-  const handleSendInvoicePdf = async (row: InvoiceDispatchRow, viaFallback = false) => {
+  const handleSendInvoicePdf = async (
+    row: InvoiceDispatchRow,
+    viaFallback = false,
+    silent = false
+  ): Promise<boolean> => {
     const targetPhone = phoneOverrideMap[row.txn_id] ?? row.party_phone;
     if (!targetPhone || targetPhone.replace(/\D/g, '').length < 10) {
-      showToast('error', `Enter a 10-digit phone number for ${row.txn_ref_number_char}.`);
-      return;
+      if (!silent) showToast('error', `Enter a 10-digit WhatsApp phone for ${row.txn_ref_number_char}.`);
+      return false;
     }
 
     const docLabel =
@@ -539,11 +577,13 @@ export const BroadcastingDeskView: React.FC = () => {
           messageType: 'INVOICE_PDF',
           refNumber: row.txn_ref_number_char,
         });
-        showToast(
-          res.success ? 'info' : 'error',
-          res.success ? `Opened wa.me for ${row.txn_ref_number_char}` : res.error || 'Error'
-        );
-        return;
+        if (!silent) {
+          showToast(
+            res.success ? 'info' : 'error',
+            res.success ? `Opened wa.me for ${row.txn_ref_number_char}` : res.error || 'Error'
+          );
+        }
+        return Boolean(res.success);
       }
 
       const fullTxnRes = await window.api.getSalesTransaction(row.txn_id);
@@ -568,12 +608,18 @@ export const BroadcastingDeskView: React.FC = () => {
         refNumber: row.txn_ref_number_char,
         messageType: 'INVOICE_PDF',
       });
-      showToast(
-        res.success ? 'success' : 'error',
-        res.success
-          ? `Sent ${row.txn_ref_number_char}.pdf to ${row.party_name}!`
-          : res.error || 'PDF dispatch failed.'
-      );
+      if (res.success) {
+        setSentDocIds((prev) => ({ ...prev, [row.txn_id]: true }));
+      }
+      if (!silent) {
+        showToast(
+          res.success ? 'success' : 'error',
+          res.success
+            ? `Sent ${row.txn_ref_number_char}.pdf to ${row.party_name}!`
+            : res.error || 'PDF dispatch failed.'
+        );
+      }
+      return Boolean(res.success);
     } finally {
       setRowBusyId(null);
     }
@@ -581,12 +627,13 @@ export const BroadcastingDeskView: React.FC = () => {
 
   const handleSendPaymentReceiptPdf = async (
     row: PaymentReceiptDispatchRow,
-    viaFallback = false
-  ) => {
+    viaFallback = false,
+    silent = false
+  ): Promise<boolean> => {
     const targetPhone = phoneOverrideMap[row.txn_id] ?? row.party_phone;
     if (!targetPhone || targetPhone.replace(/\D/g, '').length < 10) {
-      showToast('error', `Enter a 10-digit phone number for ${row.txn_ref_number_char}.`);
-      return;
+      if (!silent) showToast('error', `Enter a 10-digit phone number for ${row.txn_ref_number_char}.`);
+      return false;
     }
 
     const voucherLabel = row.txn_type === 3 ? 'Payment Receipt' : 'Payment Advice';
@@ -603,11 +650,13 @@ export const BroadcastingDeskView: React.FC = () => {
           messageType: 'PAYMENT_RECEIPT',
           refNumber: row.txn_ref_number_char,
         });
-        showToast(
-          res.success ? 'info' : 'error',
-          res.success ? `Opened wa.me for ${row.txn_ref_number_char}` : res.error || 'Error'
-        );
-        return;
+        if (!silent) {
+          showToast(
+            res.success ? 'info' : 'error',
+            res.success ? `Opened wa.me for ${row.txn_ref_number_char}` : res.error || 'Error'
+          );
+        }
+        return Boolean(res.success);
       }
 
       const html = await buildPaymentReceiptAttachmentHtml({
@@ -628,14 +677,50 @@ export const BroadcastingDeskView: React.FC = () => {
         refNumber: row.txn_ref_number_char,
         messageType: 'PAYMENT_RECEIPT',
       });
-      showToast(
-        res.success ? 'success' : 'error',
-        res.success
-          ? `Sent ${row.txn_ref_number_char}.pdf to ${row.party_name}`
-          : res.error || 'Receipt PDF failed.'
-      );
+      if (res.success) {
+        setSentDocIds((prev) => ({ ...prev, [row.txn_id]: true }));
+      }
+      if (!silent) {
+        showToast(
+          res.success ? 'success' : 'error',
+          res.success
+            ? `Sent ${row.txn_ref_number_char}.pdf to ${row.party_name}`
+            : res.error || 'Receipt PDF failed.'
+        );
+      }
+      return Boolean(res.success);
     } finally {
       setRowBusyId(null);
+    }
+  };
+
+  const handleBulkSendSelectedDocs = async () => {
+    if (waState.status !== 'CONNECTED') {
+      showToast('error', 'Pair WhatsApp on WhatsApp Connect before bulk PDF dispatch.');
+      return;
+    }
+    const chosen = visibleDocuments.filter((d) => selectedDocIds.includes(d.txn_id));
+    if (chosen.length === 0) return;
+
+    setBulkPdfBusy(true);
+    let sent = 0;
+    let skipped = 0;
+    try {
+      for (const item of chosen) {
+        const ok =
+          docKind === 'payments'
+            ? await handleSendPaymentReceiptPdf(item as PaymentReceiptDispatchRow, false, true)
+            : await handleSendInvoicePdf(item as InvoiceDispatchRow, false, true);
+        if (ok) sent++;
+        else skipped++;
+      }
+      showToast(
+        sent > 0 ? 'success' : 'error',
+        `Bulk PDF Dispatch complete: ${sent} sent, ${skipped} skipped (missing phone).`
+      );
+      setSelectedDocIds([]);
+    } finally {
+      setBulkPdfBusy(false);
     }
   };
 
@@ -694,13 +779,13 @@ export const BroadcastingDeskView: React.FC = () => {
       {activeTab === 'bulk' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left: Party & Custom Phone Selector */}
-          <div className="lg:col-span-6 bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+          <div className="lg:col-span-6 bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-text-primary">
+                <h2 className="text-sm font-extrabold text-foreground">
                   Step 1 — Select Recipients ({totalSelectedCount} selected)
                 </h2>
-                <p className="text-[11px] text-text-muted">
+                <p className="text-[11px] text-muted-foreground">
                   Pick from SQLite ledger (`kb_names`) or add one-off custom phone numbers below.
                 </p>
               </div>
@@ -745,10 +830,10 @@ export const BroadcastingDeskView: React.FC = () => {
                   key={mode}
                   type="button"
                   onClick={() => setRecipientFilter(mode)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                     recipientFilter === mode
-                      ? 'bg-primary text-white'
-                      : 'bg-surface border border-border text-text-secondary'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted/50 border border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {label}
@@ -757,25 +842,25 @@ export const BroadcastingDeskView: React.FC = () => {
             </div>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={partySearch}
                 onChange={(e) => setPartySearch(e.target.value)}
                 placeholder="Search party name or phone number..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg"
               />
             </div>
 
-            <div className="border border-border rounded-lg overflow-hidden max-h-72 overflow-y-auto">
+            <div className="border border-border rounded-lg overflow-auto max-h-72">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-surface border-b border-border text-[10px] uppercase text-text-muted sticky top-0">
+                <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground sticky top-0 z-20">
                   <tr>
-                    <th className="py-2 px-3 w-8" />
-                    <th className="py-2 px-2">Party Name</th>
-                    <th className="py-2 px-2">Phone</th>
-                    <th className="py-2 px-2 text-right">Balance</th>
-                    <th className="py-2 px-3 text-right">Quick</th>
+                    <th className="py-2.5 px-3 w-8" />
+                    <th className="py-2.5 px-2 font-bold">Party Name</th>
+                    <th className="py-2.5 px-2 font-bold">Phone</th>
+                    <th className="py-2.5 px-2 font-bold text-right">Balance</th>
+                    <th className="py-2.5 px-3 font-bold text-right">Quick</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -784,7 +869,7 @@ export const BroadcastingDeskView: React.FC = () => {
                     const checked = selectedPartyIds.includes(pid);
                     const bal = Number(p.amount || 0);
                     return (
-                      <tr key={pid} className="hover:bg-surface-hover/50">
+                      <tr key={pid} className="hover:bg-muted/40 transition-colors">
                         <td className="py-2 px-3">
                           <input
                             type="checkbox"
@@ -798,13 +883,13 @@ export const BroadcastingDeskView: React.FC = () => {
                             }
                           />
                         </td>
-                        <td className="py-2 px-2 font-semibold text-text-primary">{p.full_name}</td>
-                        <td className="py-2 px-2 font-mono text-[11px] text-text-secondary">
+                        <td className="py-2 px-2 font-semibold text-foreground">{p.full_name}</td>
+                        <td className="py-2 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                           {p.phone_number || <span className="text-rose-500">No Phone</span>}
                         </td>
                         <td
-                          className={`py-2 px-2 text-right font-semibold ${
-                            bal > 0 ? 'text-emerald-600' : 'text-text-muted'
+                          className={`py-2 px-2 text-right font-semibold tabular-nums ${
+                            bal > 0 ? 'text-emerald-600' : 'text-muted-foreground'
                           }`}
                         >
                           ₹{Math.abs(bal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}{' '}
@@ -836,7 +921,7 @@ export const BroadcastingDeskView: React.FC = () => {
 
             {/* Arbitrary Custom Numbers Input */}
             <div className="border-t border-border pt-3 space-y-2">
-              <div className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <UserPlus className="w-3.5 h-3.5 text-primary" /> Add Non-Ledger / Custom Phone
                 Numbers
               </div>
@@ -846,14 +931,14 @@ export const BroadcastingDeskView: React.FC = () => {
                   value={newCustomName}
                   onChange={(e) => setNewCustomName(e.target.value)}
                   placeholder="Name (optional)"
-                  className="w-40 px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                  className="w-40 px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                 />
                 <input
                   type="text"
                   value={newCustomPhone}
                   onChange={(e) => setNewCustomPhone(e.target.value)}
                   placeholder="10-digit WhatsApp number"
-                  className="flex-1 px-2.5 py-1.5 text-xs bg-surface border border-border rounded-lg"
+                  className="flex-1 px-2.5 py-1.5 text-xs bg-background border border-input rounded-lg"
                 />
                 <Button size="sm" variant="outline" onClick={handleAddCustomPhone}>
                   <Plus className="w-3.5 h-3.5 mr-1" /> Add
@@ -885,8 +970,8 @@ export const BroadcastingDeskView: React.FC = () => {
 
           {/* Right: Compose Message, Media Attachment & Queue Control */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
-              <h2 className="text-sm font-extrabold text-text-primary">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+              <h2 className="text-sm font-extrabold text-foreground">
                 Step 2 — Compose Message & Media Attachment
               </h2>
 
@@ -895,7 +980,7 @@ export const BroadcastingDeskView: React.FC = () => {
                 value={campaignTitle}
                 onChange={(e) => setCampaignTitle(e.target.value)}
                 placeholder="Campaign Title"
-                className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg font-semibold"
+                className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-semibold"
               />
 
               <div className="flex flex-wrap gap-1.5">
@@ -922,7 +1007,7 @@ export const BroadcastingDeskView: React.FC = () => {
                 rows={4}
                 value={messageTemplate}
                 onChange={(e) => setMessageTemplate(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-lg"
+                className="w-full px-3 py-2 text-xs bg-background border border-input rounded-lg"
               />
 
               {/* Live Personalized Preview */}
@@ -930,7 +1015,7 @@ export const BroadcastingDeskView: React.FC = () => {
                 <div className="text-[10px] font-extrabold uppercase text-emerald-600">
                   Live Preview For: {firstPreviewName}
                 </div>
-                <div className="whitespace-pre-wrap text-text-secondary">
+                <div className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">
                   {renderForRecipient(firstPreviewName, firstPreviewBalance)}
                 </div>
               </div>
@@ -973,7 +1058,7 @@ export const BroadcastingDeskView: React.FC = () => {
                 </div>
 
                 {attachedMedia && (
-                  <div className="flex items-center gap-3 p-2.5 rounded-lg bg-surface border border-border">
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg bg-muted/40 border border-border">
                     {attachedPreviewUrl && (
                       <img
                         src={attachedPreviewUrl}
@@ -982,10 +1067,12 @@ export const BroadcastingDeskView: React.FC = () => {
                       />
                     )}
                     <div className="min-w-0 text-xs">
-                      <div className="font-bold text-text-primary truncate">
+                      <div className="font-bold text-foreground truncate">
                         {attachedMedia.filename}
                       </div>
-                      <div className="text-[11px] text-text-muted">{attachedMedia.mimeType}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {attachedMedia.mimeType}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1003,9 +1090,9 @@ export const BroadcastingDeskView: React.FC = () => {
 
             {/* Live Bulk Queue Progress Monitor */}
             {bulkProgress && (
-              <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+              <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-extrabold text-text-primary flex items-center gap-2">
+                  <div className="text-xs font-extrabold text-foreground flex items-center gap-2">
                     {bulkProgress.status === 'RUNNING' && (
                       <Loader2 className="w-4 h-4 animate-spin text-primary" />
                     )}
@@ -1042,7 +1129,7 @@ export const BroadcastingDeskView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="w-full h-2.5 bg-surface rounded-full overflow-hidden border border-border">
+                <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden border border-border">
                   <div
                     className="h-full bg-emerald-500 transition-all"
                     style={{
@@ -1069,7 +1156,7 @@ export const BroadcastingDeskView: React.FC = () => {
                   <div className="p-2 rounded bg-amber-500/10 text-amber-600 font-bold">
                     Skipped: {bulkProgress.skipped}
                   </div>
-                  <div className="p-2 rounded bg-surface border border-border font-bold">
+                  <div className="p-2 rounded bg-muted/40 border border-border font-bold">
                     Left: {bulkProgress.remaining}
                   </div>
                 </div>
@@ -1083,13 +1170,13 @@ export const BroadcastingDeskView: React.FC = () => {
           TAB 3B: Receivable Payment Reminders (+ Exact Amount UPI QR)
       ===================================================================== */}
       {activeTab === 'reminders' && (
-        <div className="bg-surface-card border border-border rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-extrabold text-text-primary">
+              <h2 className="text-sm font-extrabold text-foreground">
                 Receivable Debtors Ledger (`kb_names` Balance &gt; ₹0)
               </h2>
-              <p className="text-[11px] text-text-muted">
+              <p className="text-[11px] text-muted-foreground">
                 Active Business UPI:{' '}
                 <strong className="text-primary">
                   {branding.effectiveUpi.upiId || 'Not configured yet (add under Business UPI ID)'}
@@ -1098,13 +1185,13 @@ export const BroadcastingDeskView: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={docSearch}
                   onChange={(e) => setDocSearch(e.target.value)}
                   placeholder="Search debtor or phone..."
-                  className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg w-56"
+                  className="pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg w-56"
                 />
               </div>
               <Button
@@ -1119,9 +1206,9 @@ export const BroadcastingDeskView: React.FC = () => {
 
           <div className="overflow-x-auto max-h-[560px]">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-surface border-b border-border text-[11px] uppercase text-text-muted sticky top-0">
+              <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground sticky top-0 z-20">
                 <tr>
-                  <th className="py-2.5 px-4 w-10">
+                  <th className="py-3 px-4 w-10">
                     <input
                       type="checkbox"
                       checked={
@@ -1136,17 +1223,17 @@ export const BroadcastingDeskView: React.FC = () => {
                       }
                     />
                   </th>
-                  <th className="py-2.5 px-3 font-bold">Customer Name</th>
-                  <th className="py-2.5 px-3 font-bold">Phone</th>
-                  <th className="py-2.5 px-3 font-bold">State / City</th>
-                  <th className="py-2.5 px-3 font-bold text-right">Receivable Due (₹)</th>
-                  <th className="py-2.5 px-4 font-bold text-right">Actions</th>
+                  <th className="py-3 px-3 font-bold">Customer Name</th>
+                  <th className="py-3 px-3 font-bold">Phone</th>
+                  <th className="py-3 px-3 font-bold">State / City</th>
+                  <th className="py-3 px-3 font-bold text-right">Receivable Due (₹)</th>
+                  <th className="py-3 px-4 font-bold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {debtorsList.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-text-muted">
+                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
                       No pending customer receivables found in SQLite.
                     </td>
                   </tr>
@@ -1155,7 +1242,7 @@ export const BroadcastingDeskView: React.FC = () => {
                     const pid = Number(p.name_id || 0);
                     const checked = selectedDebtorIds.includes(pid);
                     return (
-                      <tr key={pid} className="hover:bg-surface-hover/50">
+                      <tr key={pid} className="hover:bg-muted/40 transition-colors">
                         <td className="py-2.5 px-4">
                           <input
                             type="checkbox"
@@ -1169,12 +1256,12 @@ export const BroadcastingDeskView: React.FC = () => {
                             }
                           />
                         </td>
-                        <td className="py-2.5 px-3 font-bold text-text-primary">{p.full_name}</td>
-                        <td className="py-2.5 px-3 font-mono text-text-secondary">
+                        <td className="py-2.5 px-3 font-bold text-foreground">{p.full_name}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
                           {p.phone_number || <span className="text-rose-500">No Phone</span>}
                         </td>
-                        <td className="py-2.5 px-3 text-text-muted">{p.name_state || '—'}</td>
-                        <td className="py-2.5 px-3 text-right font-extrabold text-rose-600">
+                        <td className="py-2.5 px-3 text-muted-foreground">{p.name_state || '—'}</td>
+                        <td className="py-2.5 px-3 text-right font-extrabold tabular-nums text-rose-600">
                           ₹
                           {Number(p.amount || 0).toLocaleString('en-IN', {
                             minimumFractionDigits: 2,
@@ -1184,10 +1271,10 @@ export const BroadcastingDeskView: React.FC = () => {
                           <Button
                             size="sm"
                             className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            disabled={rowBusyId === `rem-${p.name_id}`}
+                            disabled={rowBusyId === `rem-${pid}`}
                             onClick={() => void handleSendPaymentReminder(p, false)}
                           >
-                            {rowBusyId === `rem-${p.name_id}` ? (
+                            {rowBusyId === `rem-${pid}` ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
                             ) : (
                               <QrCode className="w-3.5 h-3.5 mr-1" />
@@ -1216,16 +1303,17 @@ export const BroadcastingDeskView: React.FC = () => {
           TAB 3C: Invoices, Estimates & Payment Receipts Desk
       ===================================================================== */}
       {activeTab === 'documents' && (
-        <div className="bg-surface-card border border-border rounded-xl shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+          {/* Primary Toolbar: Doc Type Switcher + Search + Refresh */}
+          <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card">
+            <div className="flex flex-wrap items-center gap-2 bg-muted/50 p-1 rounded-xl border border-border">
               <button
                 type="button"
                 onClick={() => setDocKind('invoices')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                   docKind === 'invoices'
-                    ? 'bg-primary text-white'
-                    : 'bg-surface border border-border text-text-secondary'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
                 }`}
               >
                 <FileText className="w-3.5 h-3.5" />
@@ -1235,10 +1323,10 @@ export const BroadcastingDeskView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDocKind('estimates')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                   docKind === 'estimates'
-                    ? 'bg-primary text-white'
-                    : 'bg-surface border border-border text-text-secondary'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1248,10 +1336,10 @@ export const BroadcastingDeskView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDocKind('payments')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                   docKind === 'payments'
-                    ? 'bg-primary text-white'
-                    : 'bg-surface border border-border text-text-secondary'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
                 }`}
               >
                 <Receipt className="w-3.5 h-3.5" />
@@ -1259,15 +1347,15 @@ export const BroadcastingDeskView: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={docSearch}
                   onChange={(e) => setDocSearch(e.target.value)}
                   placeholder="Search bill #, customer, phone..."
-                  className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg w-56"
+                  className="pl-8 pr-3 py-1.5 text-xs bg-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary w-60"
                 />
               </div>
               <Button
@@ -1276,111 +1364,241 @@ export const BroadcastingDeskView: React.FC = () => {
                 onClick={() => void loadDispatchData()}
                 disabled={loadingDocs}
               >
-                <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loadingDocs ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loadingDocs ? 'animate-spin' : ''}`} />
                 Refresh
               </Button>
             </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[560px]">
+          {/* Secondary Filter Strip + Bulk PDF Dispatch */}
+          <div className="px-5 py-2.5 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['ALL', 'All Records'],
+                  ...(docKind !== 'payments'
+                    ? ([
+                        ['PAID', 'Paid'],
+                        ['DUE', 'Unpaid / Partial'],
+                      ] as const)
+                    : []),
+                  ['WITH_PHONE', 'Ready (With Phone)'],
+                  ['MISSING_PHONE', 'Needs Phone'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setDocPayFilter(key as DocumentPaymentFilter)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                    docPayFilter === key
+                      ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                      : 'bg-card border border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {selectedDocIds.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-primary">
+                  {selectedDocIds.length} selected
+                </span>
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                  disabled={bulkPdfBusy}
+                  onClick={() => void handleBulkSendSelectedDocs()}
+                >
+                  {bulkPdfBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  Send {selectedDocIds.length} PDFs on WhatsApp
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Crisp, Properly Aligned Table (Opaque Header, Zero Overlap) */}
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-surface border-b border-border text-[11px] uppercase text-text-muted sticky top-0">
+              <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="py-2.5 px-4 font-bold">Doc # & Type</th>
-                  <th className="py-2.5 px-3 font-bold">Date</th>
-                  <th className="py-2.5 px-3 font-bold">Party</th>
-                  <th className="py-2.5 px-3 font-bold">WhatsApp Phone</th>
-                  <th className="py-2.5 px-3 font-bold text-right">Amount</th>
-                  <th className="py-2.5 px-4 font-bold text-right">Dispatch PDF / WA</th>
+                  <th className="py-3 pl-5 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={
+                        paginatedDocuments.length > 0 &&
+                        paginatedDocuments.every((d) => selectedDocIds.includes(d.txn_id))
+                      }
+                      onChange={(e) => {
+                        const pageIds = paginatedDocuments.map((d) => d.txn_id);
+                        setSelectedDocIds((prev) =>
+                          e.target.checked
+                            ? Array.from(new Set([...prev, ...pageIds]))
+                            : prev.filter((id) => !pageIds.includes(id))
+                        );
+                      }}
+                    />
+                  </th>
+                  <th className="py-3 px-3 font-bold">Doc # &amp; Type</th>
+                  <th className="py-3 px-3 font-bold">Date</th>
+                  <th className="py-3 px-3 font-bold">Customer / Party</th>
+                  <th className="py-3 px-3 font-bold">
+                    {docKind === 'payments' ? 'Payment Mode' : 'Payment Status'}
+                  </th>
+                  <th className="py-3 px-3 font-bold">WhatsApp Number</th>
+                  <th className="py-3 px-3 font-bold text-right">Amount (₹)</th>
+                  <th className="py-3 pl-3 pr-5 font-bold text-right">Dispatch PDF / WA</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
-                {visibleDocuments.length === 0 ? (
+              <tbody className="divide-y divide-border bg-card">
+                {paginatedDocuments.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-text-muted">
-                      No matching vouchers recorded in SQLite.
+                    <td colSpan={8} className="py-14 text-center text-muted-foreground">
+                      No matching documents found for the selected filter.
                     </td>
                   </tr>
                 ) : docKind === 'payments' ? (
-                  (visibleDocuments as PaymentReceiptDispatchRow[]).map((pay) => {
+                  (paginatedDocuments as PaymentReceiptDispatchRow[]).map((pay) => {
                     const effectivePhone = phoneOverrideMap[pay.txn_id] ?? pay.party_phone;
+                    const hasValidPhone = effectivePhone.replace(/\D/g, '').length >= 10;
+                    const checked = selectedDocIds.includes(pay.txn_id);
+                    const wasSent = Boolean(sentDocIds[pay.txn_id]);
                     return (
-                      <tr key={pay.txn_id} className="hover:bg-surface-hover/50">
-                        <td className="py-2.5 px-4 whitespace-nowrap">
-                          <div className="font-bold text-text-primary">
-                            {pay.txn_ref_number_char}
-                          </div>
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600">
-                            {pay.txn_type === 3 ? 'PAYMENT-IN' : 'PAYMENT-OUT'} ({pay.payment_mode})
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap text-text-muted">
-                          {pay.txn_date}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-text-primary">
-                          {pay.party_name}
-                        </td>
-                        <td className="py-2.5 px-3">
+                      <tr key={pay.txn_id} className="hover:bg-muted/40 transition-colors">
+                        <td className="py-3 pl-5 pr-2">
                           <input
-                            type="text"
-                            value={effectivePhone}
-                            onChange={(e) =>
-                              setPhoneOverrideMap((m) => ({
-                                ...m,
-                                [pay.txn_id]: e.target.value,
-                              }))
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedDocIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== pay.txn_id)
+                                  : [...prev, pay.txn_id]
+                              )
                             }
-                            placeholder="Enter 10-digit phone"
-                            className="px-2 py-1 text-xs bg-surface border border-border rounded font-mono w-36"
                           />
                         </td>
-                        <td className="py-2.5 px-3 text-right font-bold text-text-primary">
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="font-bold text-foreground font-mono">
+                            {pay.txn_ref_number_char}
+                          </div>
+                          <span className="inline-flex mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            {pay.txn_type === 3 ? 'PAYMENT-IN' : 'PAYMENT-OUT'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap text-muted-foreground font-mono text-[11px]">
+                          {pay.txn_date}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-foreground">{pay.party_name}</div>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span className="inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                            {pay.payment_mode}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="relative inline-flex items-center">
+                            <Phone
+                              className={`w-3.5 h-3.5 absolute left-2.5 ${
+                                hasValidPhone ? 'text-emerald-600' : 'text-amber-500'
+                              }`}
+                            />
+                            <input
+                              type="text"
+                              value={effectivePhone}
+                              onChange={(e) =>
+                                setPhoneOverrideMap((m) => ({
+                                  ...m,
+                                  [pay.txn_id]: e.target.value,
+                                }))
+                              }
+                              placeholder="10-digit WhatsApp #"
+                              className="pl-8 pr-2.5 py-1.5 text-xs bg-background border border-input rounded-lg font-mono w-44 focus:outline-none focus:border-primary"
+                            />
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-extrabold tabular-nums text-foreground whitespace-nowrap">
                           ₹
                           {pay.total_amount.toLocaleString('en-IN', {
                             minimumFractionDigits: 2,
                           })}
                         </td>
-                        <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-2">
-                          <Button
-                            size="sm"
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            disabled={rowBusyId === `pay-${pay.txn_id}`}
-                            onClick={() => void handleSendPaymentReceiptPdf(pay, false)}
-                          >
-                            {rowBusyId === `pay-${pay.txn_id}` ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5 mr-1" />
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {wasSent && (
+                              <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                                Sent ✓
+                              </span>
                             )}
-                            Send Receipt PDF
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void handleSendPaymentReceiptPdf(pay, true)}
-                          >
-                            wa.me
-                          </Button>
+                            <Button
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                              disabled={rowBusyId === `pay-${pay.txn_id}`}
+                              onClick={() => void handleSendPaymentReceiptPdf(pay, false)}
+                            >
+                              {rowBusyId === `pay-${pay.txn_id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5 mr-1.5" />
+                              )}
+                              Send PDF
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleSendPaymentReceiptPdf(pay, true)}
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 mr-1" />
+                              wa.me
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
                   })
                 ) : (
-                  (visibleDocuments as InvoiceDispatchRow[]).map((inv) => {
+                  (paginatedDocuments as InvoiceDispatchRow[]).map((inv) => {
                     const effectivePhone = phoneOverrideMap[inv.txn_id] ?? inv.party_phone;
+                    const hasValidPhone = effectivePhone.replace(/\D/g, '').length >= 10;
+                    const checked = selectedDocIds.includes(inv.txn_id);
+                    const wasSent = Boolean(sentDocIds[inv.txn_id]);
+                    const isPaid = inv.txn_status === 3 || inv.txn_balance_amount <= 0.01;
+                    const isPartial =
+                      !isPaid && inv.txn_cash_amount > 0 && inv.txn_balance_amount > 0.01;
+
                     return (
-                      <tr key={inv.txn_id} className="hover:bg-surface-hover/50">
-                        <td className="py-2.5 px-4 whitespace-nowrap">
-                          <div className="font-bold text-text-primary">
+                      <tr key={inv.txn_id} className="hover:bg-muted/40 transition-colors">
+                        <td className="py-3 pl-5 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedDocIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== inv.txn_id)
+                                  : [...prev, inv.txn_id]
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="font-bold text-foreground font-mono">
                             {inv.txn_ref_number_char}
                           </div>
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            className={`inline-flex mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md ${
                               inv.txn_type === 101
-                                ? 'bg-amber-500/15 text-amber-600'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                 : inv.txn_type === 27
-                                  ? 'bg-indigo-500/15 text-indigo-600'
-                                  : 'bg-blue-500/15 text-blue-600'
+                                  ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                                  : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
                             }`}
                           >
                             {inv.txn_type === 101
@@ -1390,60 +1608,105 @@ export const BroadcastingDeskView: React.FC = () => {
                                 : 'SALE INVOICE'}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap text-text-muted">
+                        <td className="py-3 px-3 whitespace-nowrap text-muted-foreground font-mono text-[11px]">
                           {inv.txn_date}
                         </td>
-                        <td className="py-2.5 px-3 font-semibold text-text-primary">
-                          {inv.party_name}
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-foreground">{inv.party_name}</div>
+                          {inv.party_gstin && (
+                            <div className="text-[10px] font-mono text-muted-foreground">
+                              GSTIN: {inv.party_gstin}
+                            </div>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="text"
-                            value={effectivePhone}
-                            onChange={(e) =>
-                              setPhoneOverrideMap((m) => ({
-                                ...m,
-                                [inv.txn_id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Enter 10-digit phone"
-                            className="px-2 py-1 text-xs bg-surface border border-border rounded font-mono w-36"
-                          />
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {isPaid ? (
+                            <span className="inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                              Paid
+                            </span>
+                          ) : isPartial ? (
+                            <div>
+                              <span className="inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+                                Partial
+                              </span>
+                              <div className="text-[10px] font-semibold text-rose-600 mt-0.5 tabular-nums">
+                                Due ₹{inv.txn_balance_amount.toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">
+                                Unpaid
+                              </span>
+                              <div className="text-[10px] font-semibold text-rose-600 mt-0.5 tabular-nums">
+                                Due ₹{inv.txn_balance_amount.toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="font-extrabold text-text-primary">
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="relative inline-flex items-center">
+                            <Phone
+                              className={`w-3.5 h-3.5 absolute left-2.5 ${
+                                hasValidPhone ? 'text-emerald-600' : 'text-amber-500'
+                              }`}
+                            />
+                            <input
+                              type="text"
+                              value={effectivePhone}
+                              onChange={(e) =>
+                                setPhoneOverrideMap((m) => ({
+                                  ...m,
+                                  [inv.txn_id]: e.target.value,
+                                }))
+                              }
+                              placeholder="10-digit WhatsApp #"
+                              className="pl-8 pr-2.5 py-1.5 text-xs bg-background border border-input rounded-lg font-mono w-44 focus:outline-none focus:border-primary"
+                            />
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <div className="font-extrabold tabular-nums text-foreground">
                             ₹
                             {inv.txn_total_amount.toLocaleString('en-IN', {
                               minimumFractionDigits: 2,
                             })}
                           </div>
-                          {inv.txn_balance_amount > 0.01 && (
-                            <div className="text-[10px] text-rose-500 font-semibold">
-                              Due: ₹{inv.txn_balance_amount.toLocaleString('en-IN')}
+                          {inv.txn_cash_amount > 0 && inv.txn_balance_amount > 0.01 && (
+                            <div className="text-[10px] text-emerald-600 font-semibold tabular-nums">
+                              Paid: ₹{inv.txn_cash_amount.toLocaleString('en-IN')}
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-2">
-                          <Button
-                            size="sm"
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            disabled={rowBusyId === `inv-${inv.txn_id}`}
-                            onClick={() => void handleSendInvoicePdf(inv, false)}
-                          >
-                            {rowBusyId === `inv-${inv.txn_id}` ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5 mr-1" />
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {wasSent && (
+                              <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                                Sent ✓
+                              </span>
                             )}
-                            Send PDF
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void handleSendInvoicePdf(inv, true)}
-                          >
-                            wa.me
-                          </Button>
+                            <Button
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                              disabled={rowBusyId === `inv-${inv.txn_id}`}
+                              onClick={() => void handleSendInvoicePdf(inv, false)}
+                            >
+                              {rowBusyId === `inv-${inv.txn_id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5 mr-1.5" />
+                              )}
+                              Send PDF
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleSendInvoicePdf(inv, true)}
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 mr-1" />
+                              wa.me
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1452,6 +1715,41 @@ export const BroadcastingDeskView: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Clean Pagination Footer */}
+          {visibleDocuments.length > 0 && (
+            <div className="px-5 py-3 bg-muted/30 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-muted-foreground">
+                Showing{' '}
+                <strong className="text-foreground">
+                  {(docPage - 1) * DOC_PAGE_SIZE + 1}–
+                  {Math.min(docPage * DOC_PAGE_SIZE, visibleDocuments.length)}
+                </strong>{' '}
+                of <strong className="text-foreground">{visibleDocuments.length}</strong> records
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={docPage <= 1}
+                  onClick={() => setDocPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5 mr-1" /> Prev
+                </Button>
+                <span className="px-2.5 font-bold text-foreground">
+                  Page {docPage} / {totalDocPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={docPage >= totalDocPages}
+                  onClick={() => setDocPage((p) => Math.min(totalDocPages, p + 1))}
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1461,23 +1759,23 @@ export const BroadcastingDeskView: React.FC = () => {
       {activeTab === 'logs' && (
         <div className="space-y-4">
           {campaigns.length > 0 && (
-            <div className="bg-surface-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
-              <div className="text-xs font-extrabold text-text-primary">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-2.5">
+              <div className="text-xs font-extrabold text-foreground">
                 Recent Bulk Campaigns ({campaigns.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {campaigns.slice(0, 6).map((c) => (
                   <div
                     key={c.campaign_id}
-                    className="p-3 rounded-lg bg-surface border border-border text-xs space-y-1"
+                    className="p-3 rounded-lg bg-muted/30 border border-border text-xs space-y-1"
                   >
-                    <div className="font-bold text-text-primary truncate">{c.title}</div>
-                    <div className="text-[10px] text-text-muted">{c.created_at}</div>
+                    <div className="font-bold text-foreground truncate">{c.title}</div>
+                    <div className="text-[10px] text-muted-foreground">{c.created_at}</div>
                     <div className="flex items-center justify-between text-[11px] font-bold pt-1">
                       <span className="text-emerald-600">
                         Sent: {c.sent_count}/{c.total_recipients}
                       </span>
-                      <span className="text-text-secondary">{c.status}</span>
+                      <span className="text-slate-600 dark:text-slate-300">{c.status}</span>
                     </div>
                   </div>
                 ))}
