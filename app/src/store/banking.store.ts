@@ -24,6 +24,17 @@ function emitDataChanged() {
   }
 }
 
+const STALE_ELECTRON_BRIDGE_MSG =
+  'Desktop backend bridge needs a restart to load new Business UPI APIs. Close the Electron window and restart npm run dev (or relaunch the app).';
+
+function hasBridgeMethod(methodName: keyof Window['api']): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as any).api) &&
+    typeof (window as any).api[methodName] === 'function'
+  );
+}
+
 interface BankingState {
   accounts: BankAccount[];
   cashSummary: CashRegisterSummary | null;
@@ -489,10 +500,14 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   },
 
   loadUpiIds: async () => {
+    if (!hasBridgeMethod('listBusinessUpiIds')) {
+      set({ error: STALE_ELECTRON_BRIDGE_MSG });
+      return;
+    }
     try {
       const res = await window.api.listBusinessUpiIds();
       if (res.success && res.upiIds) {
-        set({ upiIds: res.upiIds });
+        set({ upiIds: res.upiIds, error: null });
       }
     } catch (err: any) {
       console.error('[BankingStore] loadUpiIds error:', err);
@@ -522,6 +537,10 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   },
 
   createUpiId: async (data: CreateBusinessUpiInput) => {
+    if (!hasBridgeMethod('createBusinessUpiId')) {
+      set({ error: STALE_ELECTRON_BRIDGE_MSG });
+      return null;
+    }
     try {
       const res = await window.api.createBusinessUpiId(data);
       if (res.success && res.upi) {
@@ -538,6 +557,10 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   },
 
   updateUpiId: async (id: number, data: UpdateBusinessUpiInput) => {
+    if (!hasBridgeMethod('updateBusinessUpiId')) {
+      set({ error: STALE_ELECTRON_BRIDGE_MSG });
+      return null;
+    }
     try {
       const res = await window.api.updateBusinessUpiId(id, data);
       if (res.success && res.upi) {
@@ -554,6 +577,10 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   },
 
   setPrimaryUpiId: async (id: number) => {
+    if (!hasBridgeMethod('setPrimaryBusinessUpiId')) {
+      set({ error: STALE_ELECTRON_BRIDGE_MSG });
+      return false;
+    }
     try {
       const res = await window.api.setPrimaryBusinessUpiId(id);
       if (res.success) {
@@ -570,6 +597,10 @@ export const useBankingStore = create<BankingState>((set, get) => ({
   },
 
   deleteUpiId: async (id: number) => {
+    if (!hasBridgeMethod('deleteBusinessUpiId')) {
+      set({ error: STALE_ELECTRON_BRIDGE_MSG });
+      return false;
+    }
     try {
       const res = await window.api.deleteBusinessUpiId(id);
       if (res.success) {

@@ -156,6 +156,11 @@ export const BusinessUpiView: React.FC = () => {
   const [qrNote, setQrNote] = useState<string>('');
   const [qrExporting, setQrExporting] = useState(false);
 
+  const isUpiBridgeReady =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).api) &&
+    typeof (window as any).api.createBusinessUpiId === 'function';
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
@@ -532,6 +537,20 @@ export const BusinessUpiView: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {!isUpiBridgeReady && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+          <div>
+            <p className="font-semibold">Desktop Restart Required for New Business UPI APIs</p>
+            <p className="mt-0.5 text-muted-foreground">
+              The UI updated via hot reload, but the background Electron window was started before Business UPI APIs
+              were added. Please close this app window and restart <code className="font-mono font-semibold">npm run dev</code>{' '}
+              (or relaunch the packaged app) to save and manage UPI IDs.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
