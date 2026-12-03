@@ -34,6 +34,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { Item } from '../../types/item';
 import { Party } from '../../types/party';
@@ -99,6 +100,13 @@ export const POSBillingView: React.FC = () => {
   const { parties, loadParties, openCreateModal: openPartyCreateModal, lastCreatedParty } = usePartyStore();
   const { activeCompany } = useCompanyStore();
   const { stores, loadStores } = useInventoryStore();
+  const posSettings = useAppSettingsStore((s) => s.settings);
+
+  const allowPosPriceEdit = posSettings.pos_allow_price_edit !== '0';
+  const maxPosDiscountPct = Math.min(100, Math.max(0, Number(posSettings.pos_max_discount_pct ?? 100)));
+  const showQuickTenders = posSettings.pos_show_quick_tenders !== '0';
+  const autoPrintOnCheckout = posSettings.pos_auto_print_receipt === '1';
+  const autoOpenWhatsAppOnCheckout = posSettings.pos_auto_open_whatsapp === '1';
 
   // Refs for rapid counter keyboard focus & dropdown scrolling
   const barcodeInputRef = useRef<HTMLInputElement>(null);
@@ -271,11 +279,26 @@ export const POSBillingView: React.FC = () => {
 
   const triggerCheckout = async (andPrint: boolean) => {
     if (cartItems.length === 0 || isProcessing) return;
-    const txn = await completePOSCheckout({ openReceipt: andPrint });
+    const effectivePrint = andPrint || autoPrintOnCheckout;
+    const txn = await completePOSCheckout({ openReceipt: effectivePrint });
     if (txn) {
-      if (!andPrint) {
+      if (!effectivePrint) {
         setLastSavedToast(`POS Bill ${txn.txn_ref_number_char} saved! Ready for next customer.`);
         setTimeout(() => setLastSavedToast(null), 3500);
+      }
+      if (autoOpenWhatsAppOnCheckout) {
+        useWhatsAppShareStore.getState().openWhatsAppShare({
+          documentType: 'POS_RECEIPT',
+          title: `Share POS Receipt ${txn.txn_ref_number_char}`,
+          refNumber: txn.txn_ref_number_char,
+          defaultPartyId: txn.txn_name_id || null,
+          defaultPartyName: txn.customer_name || 'Walk-in Customer',
+          defaultPhone: txn.customer_phone || '',
+          amount: txn.txn_total_amount,
+          balanceDue: txn.txn_balance_amount,
+          date: txn.txn_date,
+          defaultMessage: `Thank you for shopping! Receipt ${txn.txn_ref_number_char} | Total: ₹${txn.txn_total_amount.toFixed(2)}`,
+        });
       }
       setTimeout(() => barcodeInputRef.current?.focus(), 80);
     }
@@ -868,22 +891,33 @@ export const POSBillingView: React.FC = () => {
                               type="number"
                               min="0"
                               step="any"
+                              readOnly={!allowPosPriceEdit}
+                              title={!allowPosPriceEdit ? 'Price editing disabled in Settings -> POS & Hardware' : undefined}
                               value={ci.priceperunit}
-                              onChange={(e) => updateItemPrice(idx, parseFloat(e.target.value) || 0)}
+                              onChange={(e) => {
+                                if (!allowPosPriceEdit) return;
+                                updateItemPrice(idx, parseFloat(e.target.value) || 0);
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') barcodeInputRef.current?.focus();
                               }}
-                              className="w-20 h-7 text-right px-1.5 bg-background border border-border rounded text-xs font-mono text-foreground outline-none focus:border-primary"
+                              className={cn(
+                                'w-20 h-7 text-right px-1.5 bg-background border border-border rounded text-xs font-mono text-foreground outline-none focus:border-primary',
+                                !allowPosPriceEdit && 'opacity-70 cursor-not-allowed bg-secondary/40',
+                              )}
                             />
                           </td>
                           <td className="py-2 px-2 text-right">
                             <input
                               type="number"
                               min="0"
-                              max="100"
+                              max={maxPosDiscountPct}
                               step="any"
                               value={ci.discount_percent}
-                              onChange={(e) => updateItemDiscount(idx, parseFloat(e.target.value) || 0)}
+                              onChange={(e) => {
+                                const raw = parseFloat(e.target.value) || 0;
+                                updateItemDiscount(idx, Math.min(maxPosDiscountPct, Math.max(0, raw)));
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') barcodeInputRef.current?.focus();
                               }}
@@ -1093,14 +1127,18 @@ export const POSBillingView: React.FC = () => {
               <input
                 type="number"
                 min="0"
+                max={discountMode === 'pct' ? maxPosDiscountPct : undefined}
                 step="any"
                 value={discountMode === 'pct' ? billDiscountPercent || '' : billDiscountAmount || ''}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value) || 0;
-                  if (discountMode === 'pct') setBillDiscount(v, 0);
-                  else setBillDiscount(0, v);
+                  if (discountMode === 'pct') {
+                    setBillDiscount(Math.min(maxPosDiscountPct, Math.max(0, v)), 0);
+                  } else {
+                    setBillDiscount(0, v);
+                  }
                 }}
-                placeholder={discountMode === 'pct' ? 'Discount % (e.g. 5)' : 'Flat Discount ₹'}
+                placeholder={discountMode === 'pct' ? `Discount % (max ${maxPosDiscountPct}%)` : 'Flat Discount ₹'}
                 className="w-full h-9 px-3 bg-background border border-border rounded-lg text-xs font-mono text-foreground outline-none focus:border-primary"
               />
             </div>
@@ -1198,27 +1236,29 @@ export const POSBillingView: React.FC = () => {
                   placeholder="Enter cash received..."
                   className="w-full h-10 px-3 bg-background border border-border focus:border-primary rounded-lg text-base font-mono font-bold text-foreground outline-none"
                 />
-                <div className="flex flex-wrap gap-1.5">
-                  {denominationOptions.map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setTenderedCash(tenderedCash + amt)}
-                      className="px-2 py-1 rounded-md border border-border bg-secondary/40 hover:bg-secondary text-[11px] font-mono font-semibold text-foreground"
-                    >
-                      +₹{amt}
-                    </button>
-                  ))}
-                  {tenderedCash > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTenderedCash(0)}
-                      className="px-2 py-1 rounded-md border border-border text-[11px] text-muted-foreground hover:text-foreground ml-auto"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
+                {showQuickTenders && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {denominationOptions.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setTenderedCash(tenderedCash + amt)}
+                        className="px-2 py-1 rounded-md border border-border bg-secondary/40 hover:bg-secondary text-[11px] font-mono font-semibold text-foreground"
+                      >
+                        +₹{amt}
+                      </button>
+                    ))}
+                    {tenderedCash > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTenderedCash(0)}
+                        className="px-2 py-1 rounded-md border border-border text-[11px] text-muted-foreground hover:text-foreground ml-auto"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                )}
                 {tenderedCash > 0 && (
                   <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
                     <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">

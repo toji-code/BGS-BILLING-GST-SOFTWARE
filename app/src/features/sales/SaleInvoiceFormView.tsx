@@ -31,6 +31,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   CreateLineItemInput,
@@ -166,40 +167,80 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [salesmen, setSalesmen] = useState<Array<{ salesman_id: number; name: string }>>([]);
+  const appSettings = useAppSettingsStore((s) => s.settings);
+
+  const showFreeQty = appSettings.txn_item_free_qty !== '0';
+  const showDiscountCols = appSettings.txn_show_discount_column !== '0';
+  const showMrpHint = appSettings.txn_show_mrp_column === '1';
+  const showProfitHint = appSettings.txn_item_show_profit === '1';
+  const showSalesmanSelector = appSettings.txn_show_salesman !== '0';
+  const mergeDuplicateItems = appSettings.txn_merge_duplicate_items === '1';
+  const blockAdhocItems = appSettings.item_block_adhoc_creation === '1';
+  const allowZeroValue = appSettings.txn_allow_zero_value !== '0';
+  const negativeStockBehavior = (
+    appSettings.item_negative_stock_behavior ||
+    (appSettings.app_stop_negative_stock === '1' ? 'block' : 'warn')
+  ) as 'allow' | 'warn' | 'block';
+
+  const getSettingDefaults = () => {
+    const s = useAppSettingsStore.getState().settings;
+    const dueDays = Math.max(0, Number(s.txn_default_due_days || 0));
+    const dueDt = new Date(Date.now() + dueDays * 86400000).toISOString().split('T')[0];
+    const mode = s.txn_default_payment_mode || 'CREDIT';
+    const paymentTypeId = mode === 'UPI' ? 4 : mode === 'BANK' ? 3 : 1;
+    const isCashDefault = s.txn_cash_sale_default === '1';
+    const isPaidDefault = docType === TXN_TYPE_SALE_INVOICE && mode !== 'CREDIT';
+    const defaultTerms =
+      docType === TXN_TYPE_ESTIMATE
+        ? s.txn_default_estimate_terms || s.txn_default_sale_terms || 'Thank you for your business!'
+        : s.txn_default_sale_terms || 'Thank you for your business!';
+    return {
+      dueDate: dueDt,
+      storeId: Number(s.app_default_warehouse_id || 1) || 1,
+      paymentTypeId,
+      isCashSale: isCashDefault,
+      autoRoundOff: s.txn_round_off !== '0',
+      isMarkedAsPaid: isPaidDefault,
+      terms: defaultTerms,
+      hasTerms: Boolean(defaultTerms.trim()),
+    };
+  };
+
+  const initialSettingDefaults = getSettingDefaults();
 
   // Multi-tab draft state
   const [drafts, setDrafts] = useState<DraftSaleInvoice[]>([
     {
       id: 'draft-1',
-      tabTitle: 'Sale #1',
+      tabTitle: initialSettingDefaults.isCashSale ? 'Cash Sale' : 'Sale #1',
       selectedPartyId: null,
       customerName: 'Cash Sale',
       customerPhone: '',
       customerAddress: '',
       customerGstin: '',
       placeOfSupply: activeCompany?.state || '29-Karnataka',
-      storeId: 1,
+      storeId: initialSettingDefaults.storeId,
       salesmanId: null,
       voucherNumber: '',
       txnDate: new Date().toISOString().split('T')[0],
-      dueDate: new Date().toISOString().split('T')[0],
+      dueDate: initialSettingDefaults.dueDate,
       paymentTerms: 'Due On Receipt',
-      paymentTypeId: 1,
+      paymentTypeId: initialSettingDefaults.paymentTypeId,
       reverseCharge: 0,
-      isCashSale: false,
+      isCashSale: initialSettingDefaults.isCashSale,
       priceIncludesTax: false,
       lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
       shippingCharge: '0',
       packagingCharge: '0',
       billDiscountPercent: '0',
       billDiscountAmount: '0',
-      autoRoundOff: true,
+      autoRoundOff: initialSettingDefaults.autoRoundOff,
       amountReceived: '0',
-      isMarkedAsPaid: false, // Default unpaid per Point 11
+      isMarkedAsPaid: initialSettingDefaults.isMarkedAsPaid,
       notes: '',
-      terms: 'Thank you for your business!',
+      terms: initialSettingDefaults.terms,
       hasDescription: false,
-      hasTerms: false,
+      hasTerms: initialSettingDefaults.hasTerms,
       attachments: [],
     },
   ]);
@@ -332,9 +373,12 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
 
   // Read autoFocusItemsAfterParty setting (default true)
   const shouldAutoFocusItems = useMemo(() => {
+    if (appSettings.autoFocusItemsAfterParty !== undefined) {
+      return appSettings.autoFocusItemsAfterParty !== '0' && appSettings.autoFocusItemsAfterParty !== 'false';
+    }
     const val = localStorage.getItem('setting_autoFocusItemsAfterParty');
     return val !== '0' && val !== 'false';
-  }, []);
+  }, [appSettings.autoFocusItemsAfterParty]);
 
   // Selected party object for balance display
   const selectedPartyObj = useMemo(() => {
@@ -360,38 +404,39 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   const handleAddDraftTab = () => {
     const nextIdx = drafts.length + 1;
     const newId = `draft-${Date.now()}`;
+    const d = getSettingDefaults();
     window.api.getNextVoucherNumber(docType).then((res) => {
       const newDraft: DraftSaleInvoice = {
         id: newId,
-        tabTitle: `Sale #${nextIdx}`,
+        tabTitle: d.isCashSale ? `Cash #${nextIdx}` : `Sale #${nextIdx}`,
         selectedPartyId: null,
-        customerName: '',
+        customerName: d.isCashSale ? 'Cash Sale' : '',
         customerPhone: '',
         customerAddress: '',
         customerGstin: '',
         placeOfSupply: activeCompany?.state || '29-Karnataka',
-        storeId: stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1,
+        storeId: d.storeId || stores.find((s) => s.is_default)?.store_id || stores[0]?.store_id || 1,
         salesmanId: null,
         voucherNumber: res.refNumber,
         txnDate: new Date().toISOString().split('T')[0],
-        dueDate: new Date().toISOString().split('T')[0],
+        dueDate: d.dueDate,
         paymentTerms: 'Due On Receipt',
-        paymentTypeId: 1,
+        paymentTypeId: d.paymentTypeId,
         reverseCharge: 0,
-        isCashSale: false,
+        isCashSale: d.isCashSale,
         priceIncludesTax: false,
         lineItems: [createDefaultLine(), createDefaultLine(), createDefaultLine(), createDefaultLine()],
         shippingCharge: '0',
         packagingCharge: '0',
         billDiscountPercent: '0',
         billDiscountAmount: '0',
-        autoRoundOff: true,
+        autoRoundOff: d.autoRoundOff,
         amountReceived: '0',
-        isMarkedAsPaid: false,
+        isMarkedAsPaid: d.isMarkedAsPaid,
         notes: '',
-        terms: 'Thank you for your business!',
+        terms: d.terms,
         hasDescription: false,
-        hasTerms: false,
+        hasTerms: d.hasTerms,
         attachments: [],
       };
       setDrafts((prev) => [...prev, newDraft]);
@@ -554,15 +599,32 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   const handleSelectInlineItem = (idx: number, item: Item) => {
     const taxObj = taxCodes.find((t) => t.tax_code_id === (item.item_tax_id || 1));
     const rate = taxObj ? taxObj.tax_rate : 0;
+    const itemId = item.item_id || item.id;
 
+    let mergedRowIdx: number | null = null;
     updateActiveDraft((prev) => {
       const updated = [...prev.lineItems];
+      if (mergeDuplicateItems) {
+        const dupIdx = updated.findIndex(
+          (row, rIdx) => rIdx !== idx && row.item_id && row.item_id === itemId,
+        );
+        if (dupIdx >= 0) {
+          mergedRowIdx = dupIdx;
+          updated[dupIdx] = {
+            ...updated[dupIdx],
+            quantity: (updated[dupIdx].quantity || 0) + (updated[idx].quantity || 1),
+          };
+          updated[idx] = createDefaultLine();
+          return { ...prev, lineItems: updated };
+        }
+      }
       updated[idx] = {
         ...updated[idx],
         item_name: item.item_name,
-        item_id: item.item_id || item.id,
+        item_id: itemId,
         hsn_sac_code: item.item_hsn_sac_code || '',
         priceperunit: item.item_sale_unit_price || item.item_mrp || 0,
+        mrp: item.item_mrp || 0,
         tax_rate: rate,
         lineitem_tax_id: item.item_tax_id || 1,
         lineitem_tax_type: prev.priceIncludesTax ? 2 : 1,
@@ -581,7 +643,8 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
 
     // Auto-focus QTY input and select text
     setTimeout(() => {
-      const qtyInput = qtyInputRefs.current[idx];
+      const targetFocusIdx = mergedRowIdx !== null ? mergedRowIdx : idx;
+      const qtyInput = qtyInputRefs.current[targetFocusIdx];
       if (qtyInput) {
         qtyInput.focus();
         qtyInput.select();
@@ -592,6 +655,12 @@ export const SaleInvoiceFormView: React.FC<SaleInvoiceFormViewProps> = ({
   // Open create new item modal pre-filled with typed name
   const handlePromptCreateNewItem = (idx: number, name: string) => {
     setActiveItemDropdownIdx(null);
+    if (blockAdhocItems) {
+      setFormError(
+        `Item "${name || 'new'}" is not in catalog and ad-hoc item creation during billing is disabled in Settings.`,
+      );
+      return;
+    }
     pendingItemRowRef.current = idx;
     openItemModal({ item_name: name });
   };
@@ -951,6 +1020,44 @@ Thank you for your business!`;
     if (validLines.length === 0) {
       setFormError('Please enter at least one line item with valid description.');
       return;
+    }
+
+    if (!allowZeroValue && calculationResult.finalTotal <= 0) {
+      setFormError('Zero-value invoices are blocked in Settings -> Transaction.');
+      return;
+    }
+
+    const effectiveDocType = editingTxn ? editingTxn.txn_type : docType;
+    if (
+      (effectiveDocType === TXN_TYPE_SALE_INVOICE || effectiveDocType === TXN_TYPE_DELIVERY_CHALLAN) &&
+      negativeStockBehavior !== 'allow'
+    ) {
+      const requestedByItem = new Map<number, number>();
+      for (const li of validLines) {
+        if (li.item_id) {
+          requestedByItem.set(
+            li.item_id,
+            (requestedByItem.get(li.item_id) || 0) + (li.quantity || 0) + (li.lineitem_free_quantity || 0),
+          );
+        }
+      }
+      const shortages: string[] = [];
+      for (const [itemId, reqQty] of requestedByItem.entries()) {
+        const catalogItem = items.find((it) => (it.item_id || it.id) === itemId);
+        if (catalogItem && catalogItem.item_type !== 2 && reqQty > (catalogItem.item_stock_quantity || 0)) {
+          shortages.push(`${catalogItem.item_name} (Stock: ${catalogItem.item_stock_quantity}, Req: ${reqQty})`);
+        }
+      }
+      if (shortages.length > 0) {
+        if (negativeStockBehavior === 'block') {
+          setFormError(`Insufficient stock (blocked by Settings): ${shortages.join(', ')}`);
+          return;
+        }
+        const proceed = window.confirm(
+          `Negative stock warning for:\n${shortages.join('\n')}\n\nProceed with saving anyway?`,
+        );
+        if (!proceed) return;
+      }
     }
 
     setIsSubmitting(true);
@@ -1432,7 +1539,7 @@ Thank you for your business!`;
                 </select>
               </div>
 
-              {salesmen.length > 0 && (
+              {showSalesmanSelector && salesmen.length > 0 && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 text-xs font-semibold shrink-0">Salesman / Billed By</span>
                   <select
@@ -1467,7 +1574,9 @@ Thank you for your business!`;
                   <th className="py-3 px-2 w-10 text-center border-r border-slate-200 dark:border-slate-700">#</th>
                   <th className="py-3 px-3 min-w-[220px] border-r border-slate-200 dark:border-slate-700">ITEM</th>
                   <th className="py-3 px-2 w-24 text-center border-r border-slate-200 dark:border-slate-700">QTY</th>
-                  <th className="py-3 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">FREE QTY</th>
+                  {showFreeQty && (
+                    <th className="py-3 px-2 w-20 text-center border-r border-slate-200 dark:border-slate-700">FREE QTY</th>
+                  )}
                   <th className="py-3 px-2 w-28 text-center border-r border-slate-200 dark:border-slate-700">UNIT</th>
                   <th className="py-3 px-2.5 w-40 text-right border-r border-slate-200 dark:border-slate-700">
                     <div className="flex items-center justify-between gap-1">
@@ -1487,13 +1596,15 @@ Thank you for your business!`;
                       </select>
                     </div>
                   </th>
-                  <th className="py-2.5 px-2 w-36 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
-                    <div>DISCOUNT</div>
-                    <div className="flex justify-around text-[10px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5 mt-0.5">
-                      <span>%</span>
-                      <span>AMOUNT</span>
-                    </div>
-                  </th>
+                  {showDiscountCols && (
+                    <th className="py-2.5 px-2 w-36 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
+                      <div>DISCOUNT</div>
+                      <div className="flex justify-around text-[10px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5 mt-0.5">
+                        <span>%</span>
+                        <span>AMOUNT</span>
+                      </div>
+                    </th>
+                  )}
                   <th className="py-2.5 px-2 w-40 text-center border-r border-slate-200 dark:border-slate-700" colSpan={2}>
                     <div>TAX</div>
                     <div className="flex justify-around text-[10px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-0.5 mt-0.5">
@@ -1547,6 +1658,21 @@ Thank you for your business!`;
                             onCreateNewItem={(prefillName) => handlePromptCreateNewItem(idx, prefillName)}
                           />
                         )}
+                        {(showMrpHint || showProfitHint) && li.item_id && (
+                          <div className="flex items-center gap-2 px-1.5 pt-0.5 text-[10px] text-slate-500 font-mono">
+                            {showMrpHint && (li.mrp || 0) > 0 && <span>MRP ₹{(li.mrp || 0).toFixed(2)}</span>}
+                            {showProfitHint && (() => {
+                              const cat = items.find((it) => (it.item_id || it.id) === li.item_id);
+                              if (!cat) return null;
+                              const margin = (li.priceperunit || 0) - (cat.item_purchase_unit_price || 0);
+                              return (
+                                <span className={margin >= 0 ? 'text-emerald-600' : 'text-rose-500'}>
+                                  Margin: {margin >= 0 ? '+' : ''}₹{margin.toFixed(2)}/unit
+                                </span>
+                              );
+                            })()}
+                          </div>
+                        )}
                       </td>
 
                       {/* QTY */}
@@ -1568,18 +1694,20 @@ Thank you for your business!`;
                       </td>
 
                       {/* FREE QTY */}
-                      <td className="py-2 px-2 border-r border-slate-200 dark:border-slate-800">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={li.lineitem_free_quantity || 0}
-                          onChange={(e) =>
-                            handleUpdateLine(idx, 'lineitem_free_quantity', parseFloat(e.target.value) || 0)
-                          }
-                          className="w-full bg-transparent px-1 py-1 text-sm text-right font-mono text-emerald-600 dark:text-emerald-400 outline-none focus:bg-blue-50/40 rounded"
-                        />
-                      </td>
+                      {showFreeQty && (
+                        <td className="py-2 px-2 border-r border-slate-200 dark:border-slate-800">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={li.lineitem_free_quantity || 0}
+                            onChange={(e) =>
+                              handleUpdateLine(idx, 'lineitem_free_quantity', parseFloat(e.target.value) || 0)
+                            }
+                            className="w-full bg-transparent px-1 py-1 text-sm text-right font-mono text-emerald-600 dark:text-emerald-400 outline-none focus:bg-blue-50/40 rounded"
+                          />
+                        </td>
+                      )}
 
                       {/* UNIT */}
                       <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800">
@@ -1615,25 +1743,27 @@ Thank you for your business!`;
                         />
                       </td>
 
-                      {/* DISCOUNT % */}
-                      <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800 w-16">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          max="100"
-                          value={li.discount_percent || 0}
-                          onChange={(e) =>
-                            handleUpdateLine(idx, 'discount_percent', parseFloat(e.target.value) || 0)
-                          }
-                          className="w-full bg-transparent px-1 py-1 text-sm text-right font-mono text-slate-800 dark:text-slate-200 outline-none"
-                        />
-                      </td>
-
-                      {/* DISCOUNT AMOUNT */}
-                      <td className="py-2 px-2 border-r border-slate-200 dark:border-slate-800 w-20 text-right font-mono text-sm text-slate-600 dark:text-slate-400">
-                        {(computed?.discountAmount || 0).toFixed(2)}
-                      </td>
+                      {/* DISCOUNT % & AMOUNT */}
+                      {showDiscountCols && (
+                        <>
+                          <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800 w-16">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              max="100"
+                              value={li.discount_percent || 0}
+                              onChange={(e) =>
+                                handleUpdateLine(idx, 'discount_percent', parseFloat(e.target.value) || 0)
+                              }
+                              className="w-full bg-transparent px-1 py-1 text-sm text-right font-mono text-slate-800 dark:text-slate-200 outline-none"
+                            />
+                          </td>
+                          <td className="py-2 px-2 border-r border-slate-200 dark:border-slate-800 w-20 text-right font-mono text-sm text-slate-600 dark:text-slate-400">
+                            {(computed?.discountAmount || 0).toFixed(2)}
+                          </td>
+                        </>
+                      )}
 
                       {/* TAX % (Dropdown) */}
                       <td className="py-2 px-1.5 border-r border-slate-200 dark:border-slate-800 w-28">

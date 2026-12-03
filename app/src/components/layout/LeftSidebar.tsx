@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useUIStore, AppRoute } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { canRoleViewActivityLogs, normalizeRole } from '../../utils/role-permissions';
 import { useCompanyStore } from '../../store/company.store';
 import { useSalesStore } from '../../store/sales.store';
@@ -77,8 +78,22 @@ export const LeftSidebar: React.FC = () => {
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
   const { openCreateModal: openPartyModal } = usePartyStore();
   const { openCreateModal: openItemModal } = useItemStore();
+  const appSettings = useAppSettingsStore((s) => s.settings);
+
+  const enableEstimate = appSettings.txn_enable_estimate !== '0';
+  const enableOrders = appSettings.txn_enable_orders !== '0';
+  const enableChallan = appSettings.txn_enable_delivery_challan !== '0';
+  const enableGodowns = appSettings.app_godowns_enabled !== '0';
+  const enableAccounting = appSettings.acc_enabled !== '0';
 
   const getInitialSubmenuState = () => {
+    const liveSetting = useAppSettingsStore.getState().settings;
+    if (
+      liveSetting.app_keep_sidebar_expanded === '1' ||
+      liveSetting.sidebarSubmenusExpandedByDefault === '1'
+    ) {
+      return true;
+    }
     if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
     const pref = localStorage.getItem('sidebarSubmenusExpandedByDefault') || localStorage.getItem('setting_sidebarSubmenusExpandedByDefault');
     return pref === 'true' || pref === '1';
@@ -101,15 +116,19 @@ export const LeftSidebar: React.FC = () => {
   React.useEffect(() => {
     const handlePrefChange = () => {
       const state = getInitialSubmenuState();
-      setSaleExpanded(state);
+      setSaleExpanded(state || normalizedRole === 'COUNTER_BILLER');
       setPurchaseExpanded(state);
       setBankingExpanded(state);
       setInventoryExpanded(state);
       setUtilitiesExpanded(state);
     };
     window.addEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
-    return () => window.removeEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
-  }, []);
+    window.addEventListener('bgs:settings-changed', handlePrefChange);
+    return () => {
+      window.removeEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
+      window.removeEventListener('bgs:settings-changed', handlePrefChange);
+    };
+  }, [normalizedRole]);
 
   const navigate = (route: AppRoute) => {
     if (canAccessRoute(route)) {
@@ -341,24 +360,26 @@ export const LeftSidebar: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('sales-estimates')}
-                  className={cn(
-                    'flex-1 text-xs text-left font-medium truncate',
-                    currentRoute === 'sales-estimates' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  Estimate / Quotation
-                </button>
-                <button
-                  onClick={(e) => handleQuickSale(TXN_TYPE_ESTIMATE, e)}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Create Estimate"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
+              {enableEstimate && (
+                <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                  <button
+                    onClick={() => navigate('sales-estimates')}
+                    className={cn(
+                      'flex-1 text-xs text-left font-medium truncate',
+                      currentRoute === 'sales-estimates' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    Estimate / Quotation
+                  </button>
+                  <button
+                    onClick={(e) => handleQuickSale(TXN_TYPE_ESTIMATE, e)}
+                    className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                    title="Create Estimate"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
@@ -379,43 +400,47 @@ export const LeftSidebar: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('sales-orders')}
-                  className={cn(
-                    'flex-1 text-xs text-left font-medium truncate',
-                    currentRoute === 'sales-orders' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  Sale Order
-                </button>
-                <button
-                  onClick={(e) => handleQuickSale(TXN_TYPE_SALE_ORDER, e)}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Create Sale Order"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
+              {enableOrders && (
+                <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                  <button
+                    onClick={() => navigate('sales-orders')}
+                    className={cn(
+                      'flex-1 text-xs text-left font-medium truncate',
+                      currentRoute === 'sales-orders' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    Sale Order
+                  </button>
+                  <button
+                    onClick={(e) => handleQuickSale(TXN_TYPE_SALE_ORDER, e)}
+                    className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                    title="Create Sale Order"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
 
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('sales-challans')}
-                  className={cn(
-                    'flex-1 text-xs text-left font-medium truncate',
-                    currentRoute === 'sales-challans' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  Delivery Challan
-                </button>
-                <button
-                  onClick={(e) => handleQuickSale(TXN_TYPE_DELIVERY_CHALLAN, e)}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Create Delivery Challan"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
+              {enableChallan && (
+                <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                  <button
+                    onClick={() => navigate('sales-challans')}
+                    className={cn(
+                      'flex-1 text-xs text-left font-medium truncate',
+                      currentRoute === 'sales-challans' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    Delivery Challan
+                  </button>
+                  <button
+                    onClick={(e) => handleQuickSale(TXN_TYPE_DELIVERY_CHALLAN, e)}
+                    className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                    title="Create Delivery Challan"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
@@ -541,24 +566,26 @@ export const LeftSidebar: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('purchase-orders')}
-                  className={cn(
-                    'flex-1 text-xs text-left font-medium truncate',
-                    currentRoute === 'purchase-orders' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  Purchase Orders
-                </button>
-                <button
-                  onClick={(e) => handleQuickPurchase(TXN_TYPE_PURCHASE_ORDER, e)}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Create Purchase Order"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
+              {enableOrders && (
+                <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                  <button
+                    onClick={() => navigate('purchase-orders')}
+                    className={cn(
+                      'flex-1 text-xs text-left font-medium truncate',
+                      currentRoute === 'purchase-orders' ? 'text-blue-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                    )}
+                  >
+                    Purchase Orders
+                  </button>
+                  <button
+                    onClick={(e) => handleQuickPurchase(TXN_TYPE_PURCHASE_ORDER, e)}
+                    className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                    title="Create Purchase Order"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
@@ -723,15 +750,17 @@ export const LeftSidebar: React.FC = () => {
 
           {!sidebarCollapsed && inventoryExpanded && (
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
-              <button
-                onClick={() => navigate('warehouses')}
-                className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
-                  currentRoute === 'warehouses' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                Godowns & Stores
-              </button>
+              {enableGodowns && (
+                <button
+                  onClick={() => navigate('warehouses')}
+                  className={cn(
+                    'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                    currentRoute === 'warehouses' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  Godowns & Stores
+                </button>
+              )}
               <button
                 onClick={() => navigate('batch-serial')}
                 className={cn(
@@ -756,7 +785,7 @@ export const LeftSidebar: React.FC = () => {
         )}
 
         {/* 8. Accounting & Ledger */}
-        {canAccessRoute('accounting') && (
+        {canAccessRoute('accounting') && enableAccounting && (
         <button
           onClick={() => navigate('accounting')}
           className={cn(

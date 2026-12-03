@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { LoginScreen } from './features/auth/LoginScreen';
 import { DashboardView } from './features/dashboard/DashboardView';
@@ -30,16 +30,21 @@ import { ActivityLogsView } from './features/activity-logs/ActivityLogsView';
 import { UtilitiesView } from './features/utilities/UtilitiesView';
 import { MarketingView } from './features/marketing/MarketingView';
 import { MyCompanyView } from './features/company/MyCompanyView';
-import { useUIStore } from './store/ui.store';
+import { useUIStore, AppRoute } from './store/ui.store';
 import { useAuthStore } from './store/auth.store';
+import { useAppSettingsStore } from './store/settings.store';
 import { getDefaultRouteForRole } from './utils/role-permissions';
 
 export const App: React.FC = () => {
   const { currentRoute, setCurrentRoute } = useUIStore();
   const { authInitialized, isAuthenticated, currentUser, canAccessRoute, checkAuthStatus } = useAuthStore();
+  const settingsLoaded = useAppSettingsStore((s) => s.loaded);
+  const startupPageSetting = useAppSettingsStore((s) => s.settings.app_startup_page);
+  const startupAppliedRef = useRef(false);
 
   useEffect(() => {
     checkAuthStatus();
+    void useAppSettingsStore.getState().loadAllSettings();
   }, [checkAuthStatus]);
 
   const routeAllowed = canAccessRoute(currentRoute);
@@ -49,6 +54,25 @@ export const App: React.FC = () => {
       setCurrentRoute(getDefaultRouteForRole(currentUser.role));
     }
   }, [isAuthenticated, currentUser, routeAllowed, setCurrentRoute]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      startupAppliedRef.current = false;
+      return;
+    }
+    if (!currentUser || !settingsLoaded || startupAppliedRef.current) return;
+    startupAppliedRef.current = true;
+    const startupRouteMap: Record<string, AppRoute> = {
+      dashboard: 'dashboard',
+      pos: 'pos',
+      sales: 'sales-invoices',
+      accounting: 'accounting',
+    };
+    const desired = startupRouteMap[startupPageSetting || 'dashboard'];
+    if (desired && desired !== currentRoute && currentRoute === 'dashboard' && canAccessRoute(desired)) {
+      setCurrentRoute(desired);
+    }
+  }, [isAuthenticated, currentUser, settingsLoaded, startupPageSetting, currentRoute, canAccessRoute, setCurrentRoute]);
 
   if (!authInitialized) {
     return (

@@ -7,6 +7,7 @@ import {
   TXN_TYPE_SALE_INVOICE,
 } from '../types/transaction';
 import { calculateInvoice, calculateLineItem, round2 } from '../utils/gst-calculator';
+import { useAppSettingsStore } from './settings.store';
 
 export interface POSCartItem {
   id: string; // unique client key
@@ -134,15 +135,55 @@ export const usePOSStore = create<POSState>((set, get) => ({
   setSearchQuery: (query) => set({ searchQuery: query }),
 
   addItemByBarcodeOrItem: (item: Item, qty = 1) => {
-    const stopNegative = localStorage.getItem('setting_app_stop_negative_stock') === '1' || localStorage.getItem('setting_app_stop_negative_stock') === 'true';
+    const appSettings = useAppSettingsStore.getState().settings;
+    const negBehavior =
+      appSettings.item_negative_stock_behavior ||
+      (appSettings.app_stop_negative_stock === '1' ||
+      localStorage.getItem('setting_app_stop_negative_stock') === '1' ||
+      localStorage.getItem('setting_app_stop_negative_stock') === 'true'
+        ? 'block'
+        : 'allow');
     const cart = [...get().cartItems];
     const existingIndex = cart.findIndex((c) => c.item_id === (item.item_id || item.id));
 
-    if (stopNegative && item.item_type !== 2) {
+    if (negBehavior !== 'allow' && item.item_type !== 2) {
       const currentCartQty = existingIndex >= 0 ? cart[existingIndex].quantity : 0;
       if (currentCartQty + qty > item.item_stock_quantity) {
-        alert(`Cannot add "${item.item_name}": Available stock is ${item.item_stock_quantity}, requested ${currentCartQty + qty}. Negative stock is blocked in Settings.`);
-        return;
+        if (negBehavior === 'block') {
+          alert(
+            `Cannot add "${item.item_name}": Available stock is ${item.item_stock_quantity}, requested ${currentCartQty + qty}. Negative stock is blocked in Settings.`,
+          );
+          return;
+        }
+        if (negBehavior === 'warn') {
+          set({
+            error: `Low stock warning: "${item.item_name}" has ${item.item_stock_quantity} left in stock.`,
+          });
+        }
+      }
+    }
+
+    if (appSettings.pos_beep_on_scan !== '0' && typeof window !== 'undefined') {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1046, ctx.currentTime);
+          gain.gain.setValueAtTime(0.05, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.08);
+          setTimeout(() => {
+            void ctx.close().catch(() => undefined);
+          }, 120);
+        }
+      } catch {
+        // Ignore audio errors if browser audio policy blocks short beep
       }
     }
 

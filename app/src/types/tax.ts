@@ -9,6 +9,7 @@ export interface TaxCode {
   tax_type?: number;
   tax_rate_type: number | null; // 1=SGST, 2=CGST, 3=IGST, 4=CESS
   description?: string;
+  is_active?: number;
   tax_code_date_created?: string;
   tax_code_date_modified?: string;
 }

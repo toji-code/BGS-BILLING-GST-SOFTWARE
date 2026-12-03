@@ -32,6 +32,7 @@ import {
 } from '../../../src/types/transaction';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import { SettingsRepository } from './settings.repo';
 
 const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -378,6 +379,7 @@ export class LedgerRepository {
     const voucherType = (input.voucher_type || 'JV') as AccountingVoucherKind;
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.entry_date);
       const entryNumber = this.getNextVoucherNumber(voucherType);
 
       const res = conn
@@ -431,6 +433,7 @@ export class LedgerRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.entry_date);
       const before = this.getJournalEntryById(entryId);
       if (!before) throw new Error(`Voucher #${entryId} not found`);
       if (before.txn_id) throw new Error('System-linked bill vouchers cannot be edited here. Edit the source bill instead.');
@@ -498,6 +501,7 @@ export class LedgerRepository {
     return conn.transaction(() => {
       const before = this.getJournalEntryById(entryId);
       if (!before) return false;
+      new SettingsRepository(conn).assertDateNotLocked(before.entry_date);
       if (before.txn_id) {
         throw new Error('Linked operational voucher cannot be deleted directly from General Ledger.');
       }

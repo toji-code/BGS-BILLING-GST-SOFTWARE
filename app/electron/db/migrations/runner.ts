@@ -283,6 +283,22 @@ export class MigrationRunner {
     } else {
       console.log('[Migration] 017_multi_device_sync is already applied.');
     }
+
+    // 18. Check if 018_settings_tax_enhancements is applied
+    const applied018 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('018_settings_tax_enhancements');
+
+    if (!applied018) {
+      console.log('[Migration] Applying 018_settings_tax_enhancements...');
+      this.db.transaction(() => {
+        this.ensureColumn('kb_tax_code', 'is_active', 'INTEGER DEFAULT 1');
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('018_settings_tax_enhancements');
+      console.log('[Migration] 018_settings_tax_enhancements applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

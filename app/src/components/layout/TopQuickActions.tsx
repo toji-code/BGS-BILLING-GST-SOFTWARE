@@ -19,6 +19,7 @@ import {
 import { Button } from '../ui/button';
 import { useUIStore } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { useSalesStore } from '../../store/sales.store';
 import { usePurchaseStore } from '../../store/purchase.store';
 import {
@@ -39,6 +40,7 @@ export const TopQuickActions: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const { currentRoute, setCurrentRoute } = useUIStore();
   const { canAccessRoute } = useAuthStore();
+  const showShortcutHints = useAppSettingsStore((s) => s.settings.shortcuts_show_button_hints !== '0');
   const { openCreateEditor: openSaleEditor } = useSalesStore();
   const { openCreateEditor: openPurchaseEditor } = usePurchaseStore();
 
@@ -89,7 +91,9 @@ export const TopQuickActions: React.FC = () => {
           >
             <ShoppingCart className="w-3.5 h-3.5" />
             <span>+ Add Sale</span>
-            <kbd className="ml-1 text-[10px] bg-red-800/80 px-1 py-0.5 rounded font-mono">Alt+S</kbd>
+            {showShortcutHints && (
+              <kbd className="ml-1 text-[10px] bg-red-800/80 px-1 py-0.5 rounded font-mono">Alt+S</kbd>
+            )}
           </Button>
         )}
 
@@ -103,7 +107,9 @@ export const TopQuickActions: React.FC = () => {
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>+ Add Purchase</span>
-            <kbd className="ml-1 text-[10px] bg-blue-800/80 px-1 py-0.5 rounded font-mono">Alt+P</kbd>
+            {showShortcutHints && (
+              <kbd className="ml-1 text-[10px] bg-blue-800/80 px-1 py-0.5 rounded font-mono">Alt+P</kbd>
+            )}
           </Button>
         )}
 

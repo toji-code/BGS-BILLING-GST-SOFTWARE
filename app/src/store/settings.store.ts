@@ -1,0 +1,550 @@
+import { create } from 'zustand';
+import {
+  DocumentPrefixConfig,
+  ForeignCurrencyConfig,
+  SettingsMap,
+} from '../types/settings';
+import { TextSizeOption, SidebarSizeOption, useUIStore } from './ui.store';
+
+export const ACCENT_PALETTES: Array<{
+  id: string;
+  label: string;
+  swatchHex: string;
+  primaryHslLight: string;
+  primaryHslDark: string;
+}> = [
+  {
+    id: 'royal_blue',
+    label: 'Royal Blue',
+    swatchHex: '#1D4ED8',
+    primaryHslLight: '221.2 83.2% 53.3%',
+    primaryHslDark: '217.2 91.2% 59.8%',
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald',
+    swatchHex: '#059669',
+    primaryHslLight: '160.1 84.1% 39.4%',
+    primaryHslDark: '158.1 64.4% 51.6%',
+  },
+  {
+    id: 'indigo',
+    label: 'Indigo',
+    swatchHex: '#4F46E5',
+    primaryHslLight: '243.4 75.4% 58.6%',
+    primaryHslDark: '238.7 83.5% 66.7%',
+  },
+  {
+    id: 'slate',
+    label: 'Slate',
+    swatchHex: '#334155',
+    primaryHslLight: '215.3 25% 26.7%',
+    primaryHslDark: '215.4 16.3% 56.9%',
+  },
+  {
+    id: 'crimson',
+    label: 'Crimson',
+    swatchHex: '#DC2626',
+    primaryHslLight: '0 72.2% 50.6%',
+    primaryHslDark: '0 84.2% 60.2%',
+  },
+  {
+    id: 'amber',
+    label: 'Amber',
+    swatchHex: '#D97706',
+    primaryHslLight: '32.1 94.6% 43.7%',
+    primaryHslDark: '37.7 92.1% 50.2%',
+  },
+];
+
+export const DEFAULT_FOREIGN_CURRENCIES: ForeignCurrencyConfig[] = [
+  { code: 'USD', name: 'US Dollar', symbol: '$', rateToInr: 84.5, decimals: 2, isActive: true },
+  { code: 'EUR', name: 'Euro', symbol: '€', rateToInr: 91.2, decimals: 2, isActive: true },
+  { code: 'GBP', name: 'British Pound', symbol: '£', rateToInr: 107.4, decimals: 2, isActive: true },
+  { code: 'AED', name: 'UAE Dirham', symbol: 'د.إ', rateToInr: 23.0, decimals: 2, isActive: true },
+  { code: 'SGD', name: 'Singapore Dollar', symbol: 'S$', rateToInr: 63.1, decimals: 2, isActive: false },
+];
+
+export const DEFAULT_SETTINGS_MAP: SettingsMap = {
+  // 1. GENERAL
+  app_theme_mode: 'light',
+  app_accent_palette: 'royal_blue',
+  app_text_size: 'comfortable',
+  app_screen_scale: '100%',
+  app_sidebar_size: 'large',
+  app_keep_sidebar_expanded: '0',
+  sidebarSubmenusExpandedByDefault: '0',
+  app_startup_page: 'dashboard',
+  app_number_system: 'indian', // 'indian' | 'international'
+  app_date_format: 'DD-MM-YYYY', // 'DD-MM-YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'DD MMM YYYY'
+  app_amount_decimals: '2',
+  app_qty_decimals: '2',
+  app_currency_symbol: '₹',
+  app_multi_firm_enabled: '1',
+  app_godowns_enabled: '1',
+  app_inactivity_lock_mins: '0', // '0' = Never
+  app_passcode_enabled: '0',
+  app_auto_backup: '1',
+  app_audit_trail: '1',
+  app_gstin_validation_enabled: '1',
+
+  // 2. TRANSACTION
+  txn_header_invoice_no: '1',
+  txn_reset_seq_yearly: '0',
+  txn_default_payment_mode: 'CASH', // 'CASH' | 'UPI' | 'BANK' | 'CREDIT'
+  txn_default_due_days: '0',
+  txn_cash_sale_default: '0',
+  autoFocusItemsAfterParty: '1',
+  confirmCloseVoucher: '1',
+  txn_allow_zero_value: '0',
+  txn_merge_duplicate_items: '0',
+  txn_header_add_time: '1',
+  txn_po_details: '1',
+  txn_eway_bill: '1',
+  txn_show_shipping_address: '1',
+  txn_show_salesman: '1',
+  txn_show_mrp_column: '1',
+  txn_show_discount_column: '1',
+  txn_item_free_qty: '0',
+  txn_show_last_sale_price: '1',
+  txn_item_show_profit: '1',
+  txn_show_purchase_price: '1',
+  txn_item_tax_inclusive: '1',
+  txn_round_off: '1',
+  txn_round_off_method: 'nearest_1', // 'nearest_1' | 'ceil_1' | 'floor_1' | 'nearest_050' | 'nearest_5'
+  txn_billing_mode: 'full',
+  txn_enable_estimate: '1',
+  txn_enable_proforma: '1',
+  txn_enable_orders: '1',
+  txn_enable_delivery_challan: '1',
+  txn_default_sale_terms:
+    '1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction.\n3. Interest @ 18% p.a. will be charged on overdue bills.',
+  txn_default_estimate_terms:
+    '1. Quotation valid for 15 days from date of issue.\n2. GST extra as applicable at time of dispatch.',
+
+  // 3. POS & HARDWARE
+  pos_auto_print_receipt: '0',
+  pos_auto_open_whatsapp: '0',
+  pos_beep_on_scan: '1',
+  pos_default_view_mode: 'grid', // 'grid' | 'table'
+  pos_show_quick_tenders: '1',
+  pos_allow_price_edit: '1',
+  pos_max_discount_pct: '25',
+  pos_scanner_mode: 'keyboard_wedge', // 'keyboard_wedge' | 'manual'
+  pos_scanner_suffix: 'Enter', // 'Enter' | 'Tab'
+  pos_scanner_debounce_ms: '60',
+  pos_cash_drawer_kick: 'disabled', // 'disabled' | 'before_print' | 'after_print'
+  pos_weighing_scale_enabled: '0',
+  pos_weighing_scale_prefix: '20',
+
+  // 5. TAXES & GST
+  tax_enable_gst: '1',
+  tax_gst_registration_type: 'regular', // 'regular' | 'composition' | 'unregistered'
+  tax_composition_scheme: '0',
+  tax_default_item_tax_type: '1', // '1' = Exclusive, '2' = Inclusive
+  tax_place_of_supply: '1',
+  tax_enable_hsn: '1',
+  tax_hsn_min_digits: '4', // '4' | '6' | '8'
+  tax_reverse_charge: '0',
+  tax_enable_cess: '1',
+  tax_enable_tds: '0',
+  tax_default_tds_rate: '1',
+  tax_enable_tcs: '0',
+  tax_default_tcs_rate: '0.1',
+  tax_eway_threshold_amount: '50000',
+  tax_eway_warn_exceed: '1',
+  tax_einvoice_irn_enabled: '1',
+
+  // 6. TRANSACTION MESSAGE
+  msg_preferred_channel: 'whatsapp', // 'whatsapp' | 'email'
+  msg_auto_attach_pdf: '1',
+  msg_trigger_sale_invoice: '1',
+  msg_trigger_pos_receipt: '0',
+  msg_trigger_payment_in: '1',
+  msg_trigger_payment_out: '0',
+  msg_trigger_sale_order: '1',
+  msg_trigger_challan: '1',
+  msg_trigger_overdue_reminder: '1',
+  msg_tpl_sale:
+    'Hello {party_name},\nThank you for shopping with {company_name}!\n• Invoice #: {invoice_no}\n• Date: {date}\n• Total Amount: ₹{amount}\n• Received: ₹{received}\n• Balance Due: ₹{balance}\nPay via UPI: {upi_id}',
+  msg_tpl_payment_in:
+    'Hello {party_name},\nWe have received your payment for {company_name}:\n• Receipt #: {invoice_no}\n• Date: {date}\n• Amount Received: ₹{received}\n• Remaining Balance: ₹{balance}\nThank you!',
+  msg_tpl_estimate:
+    'Hello {party_name},\nHere is your quotation / estimate from {company_name}:\n• Ref #: {invoice_no}\n• Date: {date}\n• Estimated Total: ₹{amount}\nLet us know to confirm your order!',
+  msg_tpl_reminder:
+    'Dear {party_name},\nFriendly payment reminder from {company_name}.\n• Outstanding Balance: ₹{balance}\n• Reference: {invoice_no} ({date})\nPlease remit at your earliest convenience. UPI ID: {upi_id}',
+
+  // 7. PARTY
+  party_grouping: '1',
+  party_shipping_address: '1',
+  party_unique_phone: '0',
+  party_unique_gstin: '1',
+  party_validate_gstin_checksum: '1',
+  party_custom_fields_enabled: '1',
+  party_default_credit_limit: '0',
+  party_default_credit_days: '15',
+  party_credit_limit_action: 'warn', // 'warn' | 'block'
+  party_payment_reminder: '1',
+  party_reminder_overdue_days: '7',
+  party_loyalty_points: '0',
+  party_loyalty_spend_per_point: '100',
+  party_loyalty_rupees_per_point: '1',
+  party_loyalty_min_redeem: '50',
+
+  // 8. ITEM & INVENTORY
+  item_wholesale_price_enabled: '1',
+  item_mrp_enabled: '1',
+  item_secondary_units_enabled: '1',
+  item_category_brand_enabled: '1',
+  item_description_enabled: '1',
+  item_block_adhoc_creation: '0',
+  item_negative_stock_behavior: 'warn', // 'allow' | 'warn' | 'block'
+  app_stop_negative_stock: '0',
+  app_default_warehouse_id: '1',
+  item_batch_tracking: '1',
+  item_expiry_lead_days: '30',
+  item_serial_tracking: '1',
+  item_low_stock_dialog: '1',
+  item_barcode_scanning: '1',
+  item_valuation_method: 'weighted_avg', // 'weighted_avg' | 'fifo' | 'last_purchase'
+
+  // 9. ACCOUNTING
+  acc_enabled: '1',
+  acc_fiscal_year_start_month: '4', // '4' (April) | '1' (January)
+  acc_lock_before_date: '',
+  acc_auto_post_journals: '1',
+  acc_cost_centers_enabled: '0',
+  acc_require_jv_narration: '1',
+  acc_show_gstr1_errors: '1',
+  acc_default_cash_account_id: '1',
+  acc_default_bank_account_id: '1',
+
+  // 10. MULTI CURRENCY
+  currency_multi_enabled: '0',
+  currency_base_code: 'INR',
+  currency_live_exchange: '0',
+  currency_auto_forex_gain_loss: '1',
+  currency_rates_json: JSON.stringify(DEFAULT_FOREIGN_CURRENCIES),
+
+  // 12. KEYBOARD SHORTCUTS
+  shortcuts_show_button_hints: '1',
+  shortcuts_enable_function_keys: '1',
+};
+
+export function applySettingsToDocument(settings: SettingsMap): void {
+  if (typeof document === 'undefined') return;
+
+  // Theme
+  const rawTheme = settings.app_theme_mode;
+  const isDark =
+    rawTheme === 'dark'
+      ? true
+      : rawTheme === 'light'
+        ? false
+        : typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+
+  if (rawTheme === 'dark' || rawTheme === 'light' || rawTheme === 'system') {
+    useUIStore.getState().setTheme(isDark ? 'dark' : 'light');
+  }
+
+  // Brand accent palette
+  const paletteId = settings.app_accent_palette || 'royal_blue';
+  const pal = ACCENT_PALETTES.find((p) => p.id === paletteId) || ACCENT_PALETTES[0];
+  const rootStyle = document.documentElement.style;
+  const currentDark = document.documentElement.classList.contains('dark');
+  const hsl = currentDark ? pal.primaryHslDark : pal.primaryHslLight;
+  rootStyle.setProperty('--primary', hsl);
+  rootStyle.setProperty('--ring', hsl);
+
+  // Screen zoom scale
+  const scale = settings.app_screen_scale || '100%';
+  (rootStyle as any).zoom = scale;
+
+  // Text size & sidebar size sync cleanly
+  const txtSize = settings.app_text_size as TextSizeOption | undefined;
+  if (
+    txtSize &&
+    ['compact', 'comfortable', 'large', 'extra-large'].includes(txtSize) &&
+    useUIStore.getState().textSize !== txtSize
+  ) {
+    useUIStore.getState().setTextSize(txtSize);
+  }
+  const sbSize = settings.app_sidebar_size as SidebarSizeOption | undefined;
+  if (
+    sbSize &&
+    ['standard', 'large', 'extra-large'].includes(sbSize) &&
+    useUIStore.getState().sidebarSize !== sbSize
+  ) {
+    useUIStore.getState().setSidebarSize(sbSize);
+  }
+}
+
+interface AppSettingsState {
+  settings: SettingsMap;
+  prefixes: DocumentPrefixConfig[];
+  loaded: boolean;
+  isSaving: boolean;
+  lastSavedKey: string | null;
+  lastSavedAt: number | null;
+
+  loadAllSettings: () => Promise<void>;
+  setSetting: (key: string, value: string | boolean | number) => Promise<void>;
+  setManySettings: (entries: Record<string, string>) => Promise<void>;
+  updatePrefix: (voucherType: number, prefixVal: string, sequenceNum?: number) => Promise<boolean>;
+  resetKeysToDefaults: (keys: string[]) => Promise<void>;
+  exportSettingsProfileJson: () => string;
+  importSettingsProfileJson: (jsonText: string) => Promise<{ success: boolean; count: number; error?: string }>;
+
+  getBool: (key: string, fallback?: boolean) => boolean;
+  getVal: (key: string, fallback?: string) => string;
+  getNum: (key: string, fallback?: number) => number;
+}
+
+export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
+  settings: { ...DEFAULT_SETTINGS_MAP },
+  prefixes: [],
+  loaded: false,
+  isSaving: false,
+  lastSavedKey: null,
+  lastSavedAt: null,
+
+  loadAllSettings: async () => {
+    try {
+      const api = typeof window !== 'undefined' ? window.api : undefined;
+      const [rawMap, prefixList] = await Promise.all([
+        api?.getAllSettings ? api.getAllSettings() : api?.getSettings?.() || Promise.resolve({}),
+        api?.listDocumentPrefixes ? api.listDocumentPrefixes() : Promise.resolve([]),
+      ]);
+
+      const typedRaw = (rawMap || {}) as SettingsMap;
+      const merged: SettingsMap = {
+        ...DEFAULT_SETTINGS_MAP,
+        ...typedRaw,
+      };
+
+      // Legacy migration sync between item_negative_stock_behavior and app_stop_negative_stock
+      if (typedRaw.app_stop_negative_stock === '1' && !typedRaw.item_negative_stock_behavior) {
+        merged.item_negative_stock_behavior = 'block';
+      }
+
+      if (typeof localStorage !== 'undefined') {
+        Object.entries(merged).forEach(([k, v]) => {
+          localStorage.setItem('setting_' + k, String(v ?? ''));
+        });
+      }
+
+      applySettingsToDocument(merged);
+
+      set({
+        settings: merged,
+        prefixes: Array.isArray(prefixList) ? prefixList : [],
+        loaded: true,
+      });
+    } catch (err) {
+      console.error('[SettingsStore] loadAllSettings error:', err);
+      set({ loaded: true });
+    }
+  },
+
+  setSetting: async (key, value) => {
+    const strVal =
+      typeof value === 'boolean' ? (value ? '1' : '0') : String(value ?? '');
+
+    const prevSettings = get().settings;
+    const nextSettings: SettingsMap = { ...prevSettings, [key]: strVal };
+
+    // Keep paired keys synchronized
+    const extraUpdates: Record<string, string> = { [key]: strVal };
+    if (key === 'item_negative_stock_behavior') {
+      const stopVal = strVal === 'block' ? '1' : '0';
+      nextSettings.app_stop_negative_stock = stopVal;
+      extraUpdates.app_stop_negative_stock = stopVal;
+    } else if (key === 'app_stop_negative_stock') {
+      const behVal = strVal === '1' ? 'block' : 'warn';
+      nextSettings.item_negative_stock_behavior = behVal;
+      extraUpdates.item_negative_stock_behavior = behVal;
+    } else if (key === 'app_keep_sidebar_expanded') {
+      nextSettings.sidebarSubmenusExpandedByDefault = strVal;
+      extraUpdates.sidebarSubmenusExpandedByDefault = strVal;
+    } else if (key === 'tax_gst_registration_type') {
+      const compVal = strVal === 'composition' ? '1' : '0';
+      nextSettings.tax_composition_scheme = compVal;
+      extraUpdates.tax_composition_scheme = compVal;
+    }
+
+    if (typeof localStorage !== 'undefined') {
+      Object.entries(extraUpdates).forEach(([k, v]) => {
+        localStorage.setItem('setting_' + k, v);
+      });
+      if (key === 'app_keep_sidebar_expanded') {
+        localStorage.setItem('sidebarSubmenusExpandedByDefault', strVal === '1' ? 'true' : 'false');
+      }
+    }
+
+    applySettingsToDocument(nextSettings);
+    set({ settings: nextSettings, isSaving: true });
+
+    try {
+      const api = typeof window !== 'undefined' ? window.api : undefined;
+      if (Object.keys(extraUpdates).length > 1 && api?.setManySettings) {
+        await api.setManySettings(extraUpdates);
+      } else {
+        for (const [k, v] of Object.entries(extraUpdates)) {
+          await api?.setSetting?.(k, v);
+        }
+      }
+
+      if (key === 'app_keep_sidebar_expanded') {
+        window.dispatchEvent(new Event('sidebarSubmenusPreferenceChanged'));
+      }
+      window.dispatchEvent(
+        new CustomEvent('bgs:settings-changed', {
+          detail: { keys: Object.keys(extraUpdates), settings: nextSettings },
+        })
+      );
+
+      set({
+        isSaving: false,
+        lastSavedKey: key,
+        lastSavedAt: Date.now(),
+      });
+    } catch (err) {
+      console.error('[SettingsStore] setSetting error:', err);
+      set({ isSaving: false });
+    }
+  },
+
+  setManySettings: async (entries) => {
+    const nextSettings: SettingsMap = { ...get().settings, ...entries };
+    if (typeof localStorage !== 'undefined') {
+      Object.entries(entries).forEach(([k, v]) => {
+        localStorage.setItem('setting_' + k, String(v ?? ''));
+      });
+    }
+    applySettingsToDocument(nextSettings);
+    set({ settings: nextSettings, isSaving: true });
+
+    try {
+      await window.api?.setManySettings?.(entries);
+      window.dispatchEvent(
+        new CustomEvent('bgs:settings-changed', {
+          detail: { keys: Object.keys(entries), settings: nextSettings },
+        })
+      );
+      set({
+        isSaving: false,
+        lastSavedKey: 'batch',
+        lastSavedAt: Date.now(),
+      });
+    } catch (err) {
+      console.error('[SettingsStore] setManySettings error:', err);
+      set({ isSaving: false });
+    }
+  },
+
+  updatePrefix: async (voucherType, prefixVal, sequenceNum) => {
+    try {
+      const res = await window.api?.updateDocumentPrefix?.(voucherType, prefixVal, sequenceNum);
+      if (res?.success && res.prefixes) {
+        const updated = res.prefixes.find((p) => p.voucher_type === voucherType);
+        if (updated) {
+          const next = { ...get().settings, [updated.setting_key]: updated.prefix_val };
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('setting_' + updated.setting_key, updated.prefix_val);
+          }
+          set({
+            prefixes: res.prefixes,
+            settings: next,
+            lastSavedKey: updated.setting_key,
+            lastSavedAt: Date.now(),
+          });
+        } else {
+          set({ prefixes: res.prefixes, lastSavedAt: Date.now() });
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('[SettingsStore] updatePrefix error:', err);
+      return false;
+    }
+  },
+
+  resetKeysToDefaults: async (keys) => {
+    const batch: Record<string, string> = {};
+    for (const k of keys) {
+      if (k in DEFAULT_SETTINGS_MAP) {
+        batch[k] = DEFAULT_SETTINGS_MAP[k];
+      }
+    }
+    if (Object.keys(batch).length > 0) {
+      await get().setManySettings(batch);
+    }
+  },
+
+  exportSettingsProfileJson: () => {
+    const { settings, prefixes } = get();
+    return JSON.stringify(
+      {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        settings,
+        prefixes,
+      },
+      null,
+      2
+    );
+  },
+
+  importSettingsProfileJson: async (jsonText) => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || !parsed.settings || typeof parsed.settings !== 'object') {
+        return { success: false, count: 0, error: 'Invalid settings profile JSON structure.' };
+      }
+      const cleanEntries: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed.settings)) {
+        if (typeof k === 'string' && k.length > 0 && k.length <= 200) {
+          cleanEntries[k] = String(v ?? '');
+        }
+      }
+      await get().setManySettings(cleanEntries);
+
+      if (Array.isArray(parsed.prefixes)) {
+        for (const p of parsed.prefixes) {
+          if (typeof p?.voucher_type === 'number' && typeof p?.prefix_val === 'string') {
+            await get().updatePrefix(p.voucher_type, p.prefix_val, p.sequence_num);
+          }
+        }
+      }
+
+      return { success: true, count: Object.keys(cleanEntries).length };
+    } catch (err: any) {
+      return { success: false, count: 0, error: err?.message || 'Failed to parse JSON profile.' };
+    }
+  },
+
+  getBool: (key, fallback = false) => {
+    const raw = get().settings[key];
+    if (raw === undefined) {
+      const def = DEFAULT_SETTINGS_MAP[key];
+      if (def !== undefined) return def === '1' || def === 'true';
+      return fallback;
+    }
+    return raw === '1' || raw === 'true';
+  },
+
+  getVal: (key, fallback = '') => {
+    const raw = get().settings[key];
+    if (raw !== undefined) return raw;
+    if (DEFAULT_SETTINGS_MAP[key] !== undefined) return DEFAULT_SETTINGS_MAP[key];
+    return fallback;
+  },
+
+  getNum: (key, fallback = 0) => {
+    const raw = get().getVal(key, String(fallback));
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  },
+}));

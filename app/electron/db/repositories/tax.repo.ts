@@ -22,6 +22,77 @@ export class TaxRepository {
     return conn.prepare('SELECT * FROM kb_tax_mapping ORDER BY tax_mapping_group_id ASC').all() as TaxMapping[];
   }
 
+  public createCustomTaxCode(params: {
+    name: string;
+    rate: number;
+    isCess?: boolean;
+  }): TaxCode {
+    const conn = this.getConn();
+    const cleanName = params.name.trim();
+    const rate = Math.max(0, Number(params.rate) || 0);
+    if (!cleanName) {
+      throw new Error('Tax slab name is required.');
+    }
+
+    return conn.transaction(() => {
+      if (params.isCess) {
+        const res = conn
+          .prepare(
+            `INSERT INTO kb_tax_code (tax_code_name, tax_rate, tax_code_type, tax_rate_type, is_active)
+             VALUES (?, ?, 0, 4, 1)`
+          )
+          .run(cleanName, rate);
+        return conn
+          .prepare('SELECT * FROM kb_tax_code WHERE tax_code_id = ?')
+          .get(res.lastInsertRowid) as TaxCode;
+      }
+
+      const half = Math.round((rate / 2) * 1000) / 1000;
+      const cgstRes = conn
+        .prepare(
+          `INSERT INTO kb_tax_code (tax_code_name, tax_rate, tax_code_type, tax_rate_type, is_active)
+           VALUES (?, ?, 0, 2, 1)`
+        )
+        .run(`CGST@${half}%`, half);
+      const sgstRes = conn
+        .prepare(
+          `INSERT INTO kb_tax_code (tax_code_name, tax_rate, tax_code_type, tax_rate_type, is_active)
+           VALUES (?, ?, 0, 1, 1)`
+        )
+        .run(`SGST@${half}%`, half);
+      const groupRes = conn
+        .prepare(
+          `INSERT INTO kb_tax_code (tax_code_name, tax_rate, tax_code_type, tax_rate_type, is_active)
+           VALUES (?, ?, 1, NULL, 1)`
+        )
+        .run(cleanName, rate);
+
+      const groupId = groupRes.lastInsertRowid;
+      conn
+        .prepare('INSERT INTO kb_tax_mapping (tax_mapping_group_id, tax_mapping_code_id) VALUES (?, ?)')
+        .run(groupId, cgstRes.lastInsertRowid);
+      conn
+        .prepare('INSERT INTO kb_tax_mapping (tax_mapping_group_id, tax_mapping_code_id) VALUES (?, ?)')
+        .run(groupId, sgstRes.lastInsertRowid);
+
+      return conn
+        .prepare('SELECT * FROM kb_tax_code WHERE tax_code_id = ?')
+        .get(groupId) as TaxCode;
+    });
+  }
+
+  public toggleTaxCodeStatus(taxCodeId: number, isActive: boolean): boolean {
+    const conn = this.getConn();
+    const res = conn
+      .prepare(
+        `UPDATE kb_tax_code
+         SET is_active = ?, tax_code_date_modified = CURRENT_TIMESTAMP
+         WHERE tax_code_id = ?`
+      )
+      .run(isActive ? 1 : 0, taxCodeId);
+    return res.changes > 0;
+  }
+
   public getTaxBreakdown(taxId: number, isInterState = false): TaxBreakdown {
     const conn = this.getConn();
     const tax = conn.prepare('SELECT * FROM kb_tax_code WHERE tax_code_id = ?').get(taxId) as TaxCode | undefined;

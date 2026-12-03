@@ -12,6 +12,8 @@ interface TaxState {
   loadTaxMappings: () => Promise<void>;
   fetchTaxMappings: () => Promise<void>;
   getBreakdown: (taxId: number, isInterState?: boolean) => Promise<TaxBreakdown | null>;
+  createCustomSlab: (payload: { name: string; rate: number; isCess?: boolean }) => Promise<boolean>;
+  toggleSlabStatus: (taxCodeId: number, isActive: boolean) => Promise<boolean>;
 }
 
 export const useTaxStore = create<TaxState>((set, get) => ({
@@ -63,6 +65,35 @@ export const useTaxStore = create<TaxState>((set, get) => ({
     } catch (err) {
       console.error('[TaxStore] getBreakdown error:', err);
       return null;
+    }
+  },
+
+  createCustomSlab: async (payload) => {
+    try {
+      const res = await window.api.createTaxCode(payload);
+      if (res.success) {
+        await get().loadTaxCodes();
+        await get().loadTaxMappings();
+        return true;
+      }
+      set({ error: res.error || 'Failed creating tax slab' });
+      return false;
+    } catch (err: any) {
+      set({ error: err?.message || 'Failed creating tax slab' });
+      return false;
+    }
+  },
+
+  toggleSlabStatus: async (taxCodeId, isActive) => {
+    try {
+      const res = await window.api.toggleTaxCode(taxCodeId, isActive);
+      if (res.success) {
+        await get().loadTaxCodes();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
   },
 }));

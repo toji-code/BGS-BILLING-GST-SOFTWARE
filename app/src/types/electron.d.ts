@@ -1,6 +1,6 @@
 import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile } from './company';
 import { DatabaseHealth } from './database';
-import { SettingsMap } from './settings';
+import { SettingsMap, DocumentPrefixConfig } from './settings';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from './party';
 import {
   InventorySummaryStats,
@@ -136,8 +136,16 @@ export interface ElectronAPI {
 
   // Settings IPC
   getSettings: () => Promise<SettingsMap>;
+  getAllSettings: () => Promise<SettingsMap>;
   getSetting: (key: string, defaultValue?: string) => Promise<string>;
   setSetting: (key: string, value: string) => Promise<boolean>;
+  setManySettings: (entries: Record<string, string>) => Promise<{ success: boolean; count: number; error?: string }>;
+  listDocumentPrefixes: () => Promise<DocumentPrefixConfig[]>;
+  updateDocumentPrefix: (
+    voucherType: number,
+    prefixVal: string,
+    sequenceNum?: number
+  ) => Promise<{ success: boolean; prefixes?: DocumentPrefixConfig[]; error?: string }>;
 
   // Database IPC
   getDbHealth: () => Promise<DatabaseHealth>;
@@ -176,6 +184,12 @@ export interface ElectronAPI {
   listTaxCodes: () => Promise<TaxCode[]>;
   listTaxMappings: () => Promise<TaxMapping[]>;
   getTaxBreakdown: (taxId: number, isInterState?: boolean) => Promise<TaxBreakdown | null>;
+  createTaxCode: (payload: { name: string; rate: number; isCess?: boolean }) => Promise<{
+    success: boolean;
+    taxCode?: TaxCode;
+    error?: string;
+  }>;
+  toggleTaxCode: (taxCodeId: number, isActive: boolean) => Promise<{ success: boolean; error?: string }>;
 
   // Sales IPC
   createSalesTransaction: (data: CreateSalesTransactionInput) => Promise<{ success: boolean; transaction?: SalesTransaction; error?: string }>;

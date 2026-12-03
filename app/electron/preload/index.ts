@@ -21,8 +21,13 @@ contextBridge.exposeInMainWorld('api', {
 
   // Settings APIs
   getSettings: () => ipcRenderer.invoke('settings:getAll'),
+  getAllSettings: () => ipcRenderer.invoke('settings:getAll'),
   getSetting: (key: string, defaultValue?: string) => ipcRenderer.invoke('settings:get', key, defaultValue),
   setSetting: (key: string, value: string) => ipcRenderer.invoke('settings:set', key, value),
+  setManySettings: (entries: Record<string, string>) => ipcRenderer.invoke('settings:setMany', entries),
+  listDocumentPrefixes: () => ipcRenderer.invoke('settings:listPrefixes'),
+  updateDocumentPrefix: (voucherType: number, prefixVal: string, sequenceNum?: number) =>
+    ipcRenderer.invoke('settings:updatePrefix', voucherType, prefixVal, sequenceNum),
 
   // Database APIs
   getDbHealth: () => ipcRenderer.invoke('db:getHealth'),
@@ -63,6 +68,10 @@ contextBridge.exposeInMainWorld('api', {
   listTaxCodes: () => ipcRenderer.invoke('tax:listCodes'),
   listTaxMappings: () => ipcRenderer.invoke('tax:listMappings'),
   getTaxBreakdown: (taxId: number, isInterState = false) => ipcRenderer.invoke('tax:getBreakdown', taxId, isInterState),
+  createTaxCode: (payload: { name: string; rate: number; isCess?: boolean }) =>
+    ipcRenderer.invoke('tax:createCode', payload),
+  toggleTaxCode: (taxCodeId: number, isActive: boolean) =>
+    ipcRenderer.invoke('tax:toggleCode', taxCodeId, isActive),
 
   // Sales APIs
   createSalesTransaction: (data: any) => ipcRenderer.invoke('sales:create', data),

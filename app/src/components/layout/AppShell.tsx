@@ -34,6 +34,7 @@ import { AddEditItemModal } from '../../features/items/AddEditItemModal';
 import { GlobalTransactionEditorModal } from '../common/GlobalTransactionEditorModal';
 import { UniversalWhatsAppShareModal } from '../common/UniversalWhatsAppShareModal';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { applySettingsToDocument, useAppSettingsStore } from '../../store/settings.store';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -63,6 +64,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   useEffect(() => {
     fetchCompanies();
     fetchDbHealth();
+    void useAppSettingsStore.getState().loadAllSettings();
 
     // Global keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -299,6 +301,46 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       unsubWaStatus?.();
     };
   }, [fetchCompanies, fetchDbHealth, setSearchOpen, setCreateModalOpen, setCurrentRoute]);
+
+  // Live theme sync (for "system" mode) and Inactivity Auto-Lock enforcement
+  const settingsMap = useAppSettingsStore((s) => s.settings);
+  useEffect(() => {
+    applySettingsToDocument(settingsMap);
+
+    const mediaQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const handleMediaChange = () => {
+      if ((useAppSettingsStore.getState().settings.app_theme_mode || 'dark') === 'system') {
+        applySettingsToDocument(useAppSettingsStore.getState().settings);
+      }
+    };
+    mediaQuery?.addEventListener?.('change', handleMediaChange);
+
+    const lockMins = Number(settingsMap.app_inactivity_lock_mins || 0);
+    let idleTimer: number | null = null;
+    const resetIdleTimer = () => {
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      if (lockMins > 0) {
+        idleTimer = window.setTimeout(() => {
+          const authState = useAuthStore.getState();
+          if (authState.isAuthenticated && !authState.isLocked) {
+            authState.lockScreen();
+          }
+        }, lockMins * 60 * 1000);
+      }
+    };
+
+    const activityEvents = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    if (lockMins > 0) {
+      resetIdleTimer();
+      activityEvents.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+    }
+
+    return () => {
+      mediaQuery?.removeEventListener?.('change', handleMediaChange);
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+      activityEvents.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+    };
+  }, [settingsMap]);
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">

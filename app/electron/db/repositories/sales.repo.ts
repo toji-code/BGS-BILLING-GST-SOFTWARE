@@ -22,6 +22,7 @@ import {
 } from '../../../src/types/transaction';
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { SettingsRepository } from './settings.repo';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
 
@@ -86,6 +87,7 @@ export class SalesRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.txn_date);
       const companyState = this.getCompanyState();
       const placeOfSupply = input.txn_place_of_supply || input.customer_state || companyState;
       const isInterState =
@@ -428,6 +430,7 @@ export class SalesRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.txn_date);
       const existing = this.getSalesTransactionById(txnId);
       if (!existing) {
         throw new Error(`Transaction #${txnId} not found.`);

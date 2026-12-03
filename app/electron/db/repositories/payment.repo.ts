@@ -24,6 +24,7 @@ import {
 import { CHEQUE_STATUS_PENDING } from '../../../src/types/banking';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import { SettingsRepository } from './settings.repo';
 
 export class PaymentRepository {
   private db?: SQLiteConnection;
@@ -81,6 +82,7 @@ export class PaymentRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.payment_date);
       // 1. Voucher sequence
       const prefixType = input.txn_type;
       let prefixRow = conn
@@ -629,6 +631,7 @@ export class PaymentRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.expense_date);
       // 1. Voucher sequence for EXP-
       let prefixRow = conn
         .prepare('SELECT prefix_val, sequence_num FROM kb_prefix WHERE voucher_type = 7')

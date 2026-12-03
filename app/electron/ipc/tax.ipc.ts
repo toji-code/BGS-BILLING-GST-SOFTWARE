@@ -30,4 +30,25 @@ export function registerTaxIPC(): void {
       return null;
     }
   });
+
+  ipcMain.handle(
+    'tax:createCode',
+    async (_, payload: { name: string; rate: number; isCess?: boolean }) => {
+      try {
+        const taxCode = repo.createCustomTaxCode(payload);
+        return { success: true, taxCode };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle('tax:toggleCode', async (_, taxCodeId: number, isActive: boolean) => {
+    try {
+      const updated = repo.toggleTaxCodeStatus(taxCodeId, isActive);
+      return { success: updated };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
 }

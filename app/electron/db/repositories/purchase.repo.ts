@@ -18,6 +18,7 @@ import {
 import { calculateInvoice, round2 } from '../../../src/utils/gst-calculator';
 import { SERIAL_STATUS_IN_STOCK, SERIAL_STATUS_RETURNED } from '../../../src/types/inventory';
 import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } from './stock-sync';
+import { SettingsRepository } from './settings.repo';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
 
@@ -88,6 +89,7 @@ export class PurchaseRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.txn_date);
       // Validate unique Purchase Bill Number per Supplier
       if (input.txn_type === TXN_TYPE_PURCHASE_BILL && input.txn_name_id) {
         const billNumToCheck = (input.supplier_invoice_number || input.txn_ref_number_char || '').trim();
@@ -558,6 +560,7 @@ export class PurchaseRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.txn_date);
       const existing = this.getPurchaseTransactionById(txnId);
       if (!existing) {
         throw new Error(`Purchase transaction #${txnId} not found.`);
