@@ -553,7 +553,7 @@ export const POSBillingView: React.FC = () => {
         setTenderMode('card');
       } else if (e.key === 'F11') {
         e.preventDefault();
-        if (selectedCustomerId) setTenderMode('credit');
+        setTenderMode('credit');
       } else if (e.key === 'F12') {
         e.preventDefault();
         setTenderMode('split');
@@ -580,7 +580,7 @@ export const POSBillingView: React.FC = () => {
   const denominationOptions = [100, 200, 500, 2000];
 
   return (
-    <div className="h-screen w-full flex flex-col overflow-hidden bg-background text-foreground select-none">
+    <div className="fixed inset-0 z-50 h-screen w-screen flex flex-col overflow-hidden bg-background text-foreground select-none">
       {/* 1. TOP POS COMMAND HEADER */}
       <header className="px-3.5 py-2 border-b border-border bg-card flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-30 shadow-xs">
         {/* Left: Exit + Active Store + User + Live Shift Status */}
