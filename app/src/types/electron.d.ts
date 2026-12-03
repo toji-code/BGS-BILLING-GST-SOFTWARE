@@ -680,6 +680,7 @@ export interface ElectronAPI {
   updateOnlineStoreItemConfig: (input: {
     itemId: number;
     isVisible?: boolean;
+    isFeatured?: boolean;
     storePriceOverride?: number | null;
     storeDescription?: string;
     badgeText?: string;
@@ -697,6 +698,7 @@ export interface ElectronAPI {
     compactLinkUrl?: string;
     qrDataUrl?: string;
     itemsCount?: number;
+    driveSynced?: boolean;
     error?: string;
   }>;
   getOnlineStoreShareUrls: () => Promise<{
@@ -705,10 +707,12 @@ export interface ElectronAPI {
     hostedUrl?: string;
     compactLinkUrl?: string;
     driveDirectUrl?: string;
+    defaultPagesBaseUrl?: string;
     qrDataUrl?: string;
     error?: string;
   }>;
   openOnlineStorePreview: () => Promise<{ success: boolean; url?: string; error?: string }>;
+  openPublicOnlineStore: () => Promise<{ success: boolean; url?: string; error?: string }>;
   listOnlineStoreOrders: (filter?: {
     status?: string;
     search?: string;

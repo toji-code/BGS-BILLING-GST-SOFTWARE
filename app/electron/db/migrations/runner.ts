@@ -546,6 +546,24 @@ export class MigrationRunner {
         .run('021_online_store');
       console.log('[Migration] 021_online_store applied successfully.');
     }
+
+    // 22. Check if 022_online_store_pro is applied
+    const applied022 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('022_online_store_pro');
+
+    if (!applied022) {
+      console.log('[Migration] Applying 022_online_store_pro...');
+      this.db.transaction(() => {
+        this.ensureColumn('online_store_config', 'delivery_eta', "TEXT DEFAULT 'Same-Day Delivery'");
+        this.ensureColumn('online_store_config', 'accept_pickup', 'INTEGER NOT NULL DEFAULT 1');
+        this.ensureColumn('online_store_items', 'is_featured', 'INTEGER NOT NULL DEFAULT 0');
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('022_online_store_pro');
+      console.log('[Migration] 022_online_store_pro applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

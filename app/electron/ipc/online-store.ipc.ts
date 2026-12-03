@@ -48,6 +48,7 @@ export function registerOnlineStoreIPC(): void {
       input: {
         itemId: number;
         isVisible?: boolean;
+        isFeatured?: boolean;
         storePriceOverride?: number | null;
         storeDescription?: string;
         badgeText?: string;
@@ -83,10 +84,10 @@ export function registerOnlineStoreIPC(): void {
     try {
       await DriveStoreService.ensureLocalPreviewServer();
       const urls = DriveStoreService.buildShareUrls();
-      const qrTarget = urls.hostedUrl || urls.compactLinkUrl || urls.previewUrl;
+      const qrTarget = urls.hostedUrl || urls.compactLinkUrl;
       const qrDataUrl = qrTarget
         ? await QRCode.toDataURL(qrTarget, {
-            width: 260,
+            width: 320,
             margin: 1,
             color: { dark: '#0f172a', light: '#ffffff' },
           })
@@ -106,6 +107,17 @@ export function registerOnlineStoreIPC(): void {
       const previewFullUrl = `${srv.url}?local=1`;
       await shell.openExternal(previewFullUrl);
       return { success: true, url: previewFullUrl };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('onlineStore:openPublicBrowser', async () => {
+    try {
+      const urls = DriveStoreService.buildShareUrls();
+      const target = urls.hostedUrl || urls.compactLinkUrl;
+      await shell.openExternal(target);
+      return { success: true, url: target };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err) };
     }

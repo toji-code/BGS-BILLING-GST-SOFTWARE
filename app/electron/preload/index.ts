@@ -418,6 +418,7 @@ contextBridge.exposeInMainWorld('api', {
   publishOnlineStoreToDrive: () => ipcRenderer.invoke('onlineStore:publishToDrive'),
   getOnlineStoreShareUrls: () => ipcRenderer.invoke('onlineStore:getShareUrls'),
   openOnlineStorePreview: () => ipcRenderer.invoke('onlineStore:openPreviewBrowser'),
+  openPublicOnlineStore: () => ipcRenderer.invoke('onlineStore:openPublicBrowser'),
   listOnlineStoreOrders: (filter?: any) => ipcRenderer.invoke('onlineStore:listOrders', filter),
   importOnlineStoreOrderText: (payload: {
     rawMessage: string;

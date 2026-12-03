@@ -307,6 +307,8 @@ export interface OnlineStoreConfig {
   banner_message: string;
   accept_cod: boolean;
   accept_upi: boolean;
+  accept_pickup: boolean;
+  delivery_eta: string;
   min_order_amount: number;
   delivery_charge: number;
   free_delivery_above: number;
@@ -332,6 +334,7 @@ export interface OnlineStoreItemRow {
   stock_qty: number;
   tax_rate: number;
   is_visible: boolean;
+  is_featured: boolean;
   store_price_override: number | null;
   store_description: string;
   badge_text: string;

@@ -6,7 +6,11 @@ import { app } from 'electron';
 import QRCode from 'qrcode';
 import { SecureVaultService } from './secure-vault.service';
 import { buildDriveMultipartBody } from './google-drive-backup.service';
-import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
+import {
+  OnlineStoreRepository,
+  resolveDefaultGitHubPagesUrl,
+  sanitizePublicBaseUrl,
+} from '../db/repositories/online-store.repo';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -44,11 +48,16 @@ export class DriveStoreService {
     return JSON.parse(inflated.toString('utf-8'));
   }
 
+  /**
+   * Builds public HTTPS links (never 127.0.0.1!) combining optional Google Drive file ID
+   * with a CORS-free compressed catalog payload (`?d=...`).
+   */
   public static buildShareUrls(): {
     previewUrl: string;
     hostedUrl: string;
     compactLinkUrl: string;
     driveDirectUrl: string;
+    defaultPagesBaseUrl: string;
     qrDataUrl?: string;
   } {
     const repo = new OnlineStoreRepository();
@@ -56,20 +65,18 @@ export class DriveStoreService {
     const compactPayload = repo.buildStoreCatalogPayload(true);
     const compressed = this.encodeCompactPayload(compactPayload);
 
-    const baseHosted = (cfg.custom_store_base_url || '').trim().replace(/\/+$/, '');
-    const idParam = cfg.drive_file_id ? `?id=${encodeURIComponent(cfg.drive_file_id)}` : '';
-    const compactParam = `?d=${compressed}`;
+    const defaultPagesBaseUrl = resolveDefaultGitHubPagesUrl();
+    const publicBase = sanitizePublicBaseUrl(cfg.custom_store_base_url || defaultPagesBaseUrl);
+    const compressedParam = `d=${compressed}`;
+    const idParam = cfg.drive_file_id ? `id=${encodeURIComponent(cfg.drive_file_id)}` : '';
 
-    const hostedUrl = baseHosted
-      ? `${baseHosted}${idParam || compactParam}`
-      : cfg.drive_public_url || '';
+    // Always include CORS-free ?d= fallback alongside ?id= so external customer phones load reliably
+    const hostedUrl = idParam
+      ? `${publicBase}?${idParam}&${compressedParam}`
+      : `${publicBase}?${compressedParam}`;
 
-    const compactLinkUrl = baseHosted
-      ? `${baseHosted}${compactParam}`
-      : `http://127.0.0.1:${this.previewPort || 49152}/${compactParam}`;
-
+    const compactLinkUrl = `${publicBase}?${compressedParam}`;
     const previewUrl = `http://127.0.0.1:${this.previewPort || 49152}/`;
-
     const driveDirectUrl = cfg.drive_file_id
       ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(cfg.drive_file_id)}`
       : '';
@@ -79,6 +86,7 @@ export class DriveStoreService {
       hostedUrl,
       compactLinkUrl,
       driveDirectUrl,
+      defaultPagesBaseUrl,
     };
   }
 
@@ -199,6 +207,7 @@ export class DriveStoreService {
     compactLinkUrl?: string;
     qrDataUrl?: string;
     itemsCount?: number;
+    driveSynced?: boolean;
     error?: string;
   }> {
     const repo = new OnlineStoreRepository();
@@ -208,96 +217,82 @@ export class DriveStoreService {
 
     try {
       const accessToken = await SecureVaultService.getValidGoogleAccessToken();
-      if (!accessToken) {
-        const msg =
-          'Google Drive is not connected yet. Connect your Google Account in Sync & Backup first, or use Offline Compact Store Link.';
-        repo.addSyncLog({
-          action: 'PUBLISH_DRIVE',
-          status: 'FAILED',
-          itemsCount,
-          details: msg,
-        });
-        return { success: false, error: msg };
-      }
-
-      const folderId = cfg.drive_folder_id || (await this.findOrCreateStoreFolder(accessToken));
-      const jsonBuffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
-
       let fileId = cfg.drive_file_id;
-      let uploaded: any = null;
+      let folderId = cfg.drive_folder_id;
+      let drivePublicUrl = cfg.drive_public_url;
+      let driveSynced = false;
 
-      // Update existing file if present, otherwise create a new file
-      if (fileId) {
-        const { body, boundary } = buildDriveMultipartBody(
-          { name: CATALOG_FILENAME, mimeType: 'application/json' },
-          jsonBuffer,
-          'application/json'
-        );
-        const patchRes = await fetch(
-          `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
-          {
-            method: 'PATCH',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': `multipart/related; boundary=${boundary}`,
-            },
-            body,
+      if (accessToken) {
+        folderId = cfg.drive_folder_id || (await this.findOrCreateStoreFolder(accessToken));
+        const jsonBuffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
+
+        let uploaded: any = null;
+        if (fileId) {
+          const { body, boundary } = buildDriveMultipartBody(
+            { name: CATALOG_FILENAME, mimeType: 'application/json' },
+            jsonBuffer,
+            'application/json'
+          );
+          const patchRes = await fetch(
+            `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': `multipart/related; boundary=${boundary}`,
+              },
+              body,
+            }
+          );
+          if (patchRes.ok) {
+            uploaded = await patchRes.json();
+          } else {
+            fileId = '';
           }
-        );
-        if (patchRes.ok) {
-          uploaded = await patchRes.json();
-        } else {
-          fileId = '';
         }
-      }
 
-      if (!uploaded) {
-        const { body, boundary } = buildDriveMultipartBody(
-          {
-            name: CATALOG_FILENAME,
-            mimeType: 'application/json',
-            parents: [folderId],
-          },
-          jsonBuffer,
-          'application/json'
-        );
-        const createRes = await fetch(
-          `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': `multipart/related; boundary=${boundary}`,
+        if (!uploaded) {
+          const { body, boundary } = buildDriveMultipartBody(
+            {
+              name: CATALOG_FILENAME,
+              mimeType: 'application/json',
+              parents: [folderId],
             },
-            body,
+            jsonBuffer,
+            'application/json'
+          );
+          const createRes = await fetch(
+            `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': `multipart/related; boundary=${boundary}`,
+              },
+              body,
+            }
+          );
+          if (!createRes.ok) {
+            throw new Error(`Drive upload failed (${createRes.status}): ${await createRes.text()}`);
           }
-        );
-        if (!createRes.ok) {
-          throw new Error(`Drive upload failed (${createRes.status}): ${await createRes.text()}`);
+          uploaded = await createRes.json();
+          fileId = uploaded.id;
         }
-        uploaded = await createRes.json();
-        fileId = uploaded.id;
-      }
 
-      // Ensure public read permission so static storefront-web can fetch store_catalog.json
-      const permRes = await fetch(
-        `${DRIVE_API}/${encodeURIComponent(fileId)}/permissions`,
-        {
+        await fetch(`${DRIVE_API}/${encodeURIComponent(fileId)}/permissions`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({ role: 'reader', type: 'anyone' }),
-        }
-      );
-      if (!permRes.ok) {
-        console.warn('[DriveStore] Permission update warning:', await permRes.text());
+        }).catch(() => {});
+
+        drivePublicUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+        driveSynced = true;
       }
 
-      const drivePublicUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
       const nowIso = new Date().toISOString();
-
       repo.saveConfig(
         {
           drive_folder_id: folderId,
@@ -310,20 +305,22 @@ export class DriveStoreService {
 
       await this.ensureLocalPreviewServer();
       const urls = this.buildShareUrls();
-      const targetForQr = urls.hostedUrl || urls.compactLinkUrl || drivePublicUrl;
+      const targetForQr = urls.hostedUrl || urls.compactLinkUrl;
       const qrDataUrl = await QRCode.toDataURL(targetForQr, {
-        width: 280,
+        width: 340,
         margin: 1,
         color: { dark: '#0f172a', light: '#ffffff' },
       });
 
       repo.addSyncLog({
-        action: 'PUBLISH_DRIVE',
+        action: driveSynced ? 'PUBLISH_DRIVE' : 'PUBLISH_PUBLIC_LINK',
         status: 'SUCCESS',
         itemsCount,
         driveFileId: fileId,
         shareUrl: targetForQr,
-        details: `Published ${itemsCount} catalog items to Google Drive (${CATALOG_FILENAME})`,
+        details: driveSynced
+          ? `Published ${itemsCount} catalog items to Google Drive & GitHub Pages public storefront`
+          : `Generated public HTTPS storefront link (${itemsCount} items). Connect Google Account in Sync & Backup to enable Drive JSON mirror.`,
       });
 
       return {
@@ -334,6 +331,7 @@ export class DriveStoreService {
         compactLinkUrl: urls.compactLinkUrl,
         qrDataUrl,
         itemsCount,
+        driveSynced,
       };
     } catch (err: any) {
       const msg = err?.message || String(err);

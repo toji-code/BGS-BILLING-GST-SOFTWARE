@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { SalesRepository } from './sales.repo';
 import { PartyRepository } from './party.repo';
@@ -10,6 +12,37 @@ import {
   OnlineStoreSyncLog,
 } from '../../../src/types/marketing';
 import { TXN_TYPE_SALE_INVOICE } from '../../../src/types/transaction';
+
+export function resolveDefaultGitHubPagesUrl(): string {
+  const candidates = [
+    path.resolve(process.cwd(), '.git', 'config'),
+    path.resolve(process.cwd(), '..', '.git', 'config'),
+    path.resolve(__dirname, '../../../../.git/config'),
+    path.resolve(__dirname, '../../../../../.git/config'),
+  ];
+  for (const cfgPath of candidates) {
+    try {
+      if (!fs.existsSync(cfgPath)) continue;
+      const raw = fs.readFileSync(cfgPath, 'utf-8');
+      const m = raw.match(/url\s*=\s*.*github\.com[:/]([^/\r\n]+)\/([^/.\r\n]+)/i);
+      if (m && m[1] && m[2]) {
+        return `https://${m[1].toLowerCase()}.github.io/${m[2].replace(/\.git$/i, '')}/`;
+      }
+    } catch {
+      // ignore unreadable .git/config
+    }
+  }
+  return 'https://toji-code.github.io/BGS-BILLING-SOFTWARE/';
+}
+
+export function sanitizePublicBaseUrl(raw?: string | null): string {
+  const val = String(raw || '').trim();
+  if (!val || /127\.0\.0\.1|localhost/i.test(val)) {
+    return resolveDefaultGitHubPagesUrl();
+  }
+  const normalized = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+  return normalized.endsWith('/') ? normalized : `${normalized}/`;
+}
 
 export interface ParsedWhatsAppOrder {
   orderCode: string;
@@ -69,18 +102,19 @@ export class OnlineStoreRepository {
           : `data:image/png;base64,${firm.firm_logo_base64}`
         : '';
 
+    const defaultBaseUrl = resolveDefaultGitHubPagesUrl();
     conn
       .prepare(
         `
         INSERT INTO online_store_config (
           config_id, store_name, tagline, whatsapp_number, upi_id, theme_color,
-          logo_data_url, banner_message, accept_cod, accept_upi,
+          logo_data_url, banner_message, accept_cod, accept_upi, accept_pickup, delivery_eta,
           min_order_amount, delivery_charge, free_delivery_above,
           custom_store_base_url, is_live
-        ) VALUES (1, ?, 'Quality Products • Direct WhatsApp Ordering', ?, ?, '#2563EB', ?, 'Fast Dispatch & Direct GST Billing', 1, 1, 0, 0, 0, '', 1)
+        ) VALUES (1, ?, 'Quality Products • Direct WhatsApp Ordering', ?, ?, '#2563EB', ?, 'Fast Dispatch & Direct GST Billing', 1, 1, 1, 'Same-Day Delivery', 0, 0, 0, ?, 1)
       `
       )
-      .run(storeName, waNumber, primaryUpi, logoUrl);
+      .run(storeName, waNumber, primaryUpi, logoUrl, defaultBaseUrl);
   }
 
   public getConfig(): OnlineStoreConfig {
@@ -101,10 +135,12 @@ export class OnlineStoreRepository {
       banner_message: String(r?.banner_message || ''),
       accept_cod: Number(r?.accept_cod ?? 1) === 1,
       accept_upi: Number(r?.accept_upi ?? 1) === 1,
+      accept_pickup: Number(r?.accept_pickup ?? 1) === 1,
+      delivery_eta: String(r?.delivery_eta || 'Same-Day Delivery'),
       min_order_amount: Number(r?.min_order_amount || 0),
       delivery_charge: Number(r?.delivery_charge || 0),
       free_delivery_above: Number(r?.free_delivery_above || 0),
-      custom_store_base_url: String(r?.custom_store_base_url || ''),
+      custom_store_base_url: sanitizePublicBaseUrl(r?.custom_store_base_url),
       drive_file_id: String(r?.drive_file_id || ''),
       drive_folder_id: String(r?.drive_folder_id || ''),
       drive_public_url: String(r?.drive_public_url || ''),
@@ -120,6 +156,11 @@ export class OnlineStoreRepository {
     const next: OnlineStoreConfig = {
       ...cur,
       ...partial,
+      custom_store_base_url: sanitizePublicBaseUrl(
+        partial.custom_store_base_url !== undefined
+          ? partial.custom_store_base_url
+          : cur.custom_store_base_url
+      ),
       config_id: 1,
     };
 
@@ -136,6 +177,8 @@ export class OnlineStoreRepository {
           banner_message = ?,
           accept_cod = ?,
           accept_upi = ?,
+          accept_pickup = ?,
+          delivery_eta = ?,
           min_order_amount = ?,
           delivery_charge = ?,
           free_delivery_above = ?,
@@ -159,6 +202,8 @@ export class OnlineStoreRepository {
         next.banner_message,
         next.accept_cod ? 1 : 0,
         next.accept_upi ? 1 : 0,
+        next.accept_pickup ? 1 : 0,
+        next.delivery_eta || 'Same-Day Delivery',
         Number(next.min_order_amount || 0),
         Number(next.delivery_charge || 0),
         Number(next.free_delivery_above || 0),
@@ -201,6 +246,7 @@ export class OnlineStoreRepository {
         COALESCE(t.tax_rate, 0) AS tax_rate,
         COALESCE((SELECT SUM(ss.quantity) FROM store_stock ss JOIN stores s ON ss.store_id = s.store_id WHERE ss.item_id = i.item_id AND s.is_active = 1), i.item_stock_quantity, 0) AS stock_qty,
         COALESCE(osi.is_visible, 1) AS is_visible,
+        COALESCE(osi.is_featured, 0) AS is_featured,
         osi.store_price_override,
         COALESCE(osi.store_description, '') AS store_description,
         COALESCE(osi.badge_text, '') AS badge_text,
@@ -228,7 +274,7 @@ export class OnlineStoreRepository {
       params.push(term, term, term);
     }
 
-    sql += ' ORDER BY COALESCE(osi.sort_order, 0) ASC, i.item_name ASC';
+    sql += ' ORDER BY COALESCE(osi.is_featured, 0) DESC, COALESCE(osi.sort_order, 0) ASC, i.item_name ASC';
     const rows = conn.prepare(sql).all(...params) as any[];
 
     return rows.map((r) => {
@@ -250,6 +296,7 @@ export class OnlineStoreRepository {
         stock_qty: Number(r.stock_qty || 0),
         tax_rate: Number(r.tax_rate || 0),
         is_visible: Number(r.is_visible ?? 1) === 1,
+        is_featured: Number(r.is_featured ?? 0) === 1,
         store_price_override: override,
         store_description: String(r.store_description || ''),
         badge_text: String(r.badge_text || ''),
@@ -261,6 +308,7 @@ export class OnlineStoreRepository {
   public updateItemConfig(input: {
     itemId: number;
     isVisible?: boolean;
+    isFeatured?: boolean;
     storePriceOverride?: number | null;
     storeDescription?: string;
     badgeText?: string;
@@ -273,6 +321,8 @@ export class OnlineStoreRepository {
 
     const nextVisible =
       input.isVisible !== undefined ? (input.isVisible ? 1 : 0) : Number(cur?.is_visible ?? 1);
+    const nextFeatured =
+      input.isFeatured !== undefined ? (input.isFeatured ? 1 : 0) : Number(cur?.is_featured ?? 0);
     const nextOverride =
       input.storePriceOverride !== undefined
         ? input.storePriceOverride != null && Number(input.storePriceOverride) > 0
@@ -292,10 +342,11 @@ export class OnlineStoreRepository {
       .prepare(
         `
         INSERT INTO online_store_items (
-          item_id, is_visible, store_price_override, store_description, badge_text, sort_order, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          item_id, is_visible, is_featured, store_price_override, store_description, badge_text, sort_order, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(item_id) DO UPDATE SET
           is_visible = excluded.is_visible,
+          is_featured = excluded.is_featured,
           store_price_override = excluded.store_price_override,
           store_description = excluded.store_description,
           badge_text = excluded.badge_text,
@@ -303,7 +354,7 @@ export class OnlineStoreRepository {
           updated_at = CURRENT_TIMESTAMP
       `
       )
-      .run(input.itemId, nextVisible, nextOverride, nextDesc, nextBadge, nextSort);
+      .run(input.itemId, nextVisible, nextFeatured, nextOverride, nextDesc, nextBadge, nextSort);
 
     const rows = this.listCatalogItems({});
     return rows.find((r) => r.item_id === Number(input.itemId)) || null;
@@ -334,8 +385,29 @@ export class OnlineStoreRepository {
     const cfg = this.getConfig();
     const items = this.listCatalogItems({ onlyVisible: true });
 
+    const mappedItems = (compact ? items.slice(0, 120) : items).map((it) => {
+      const obj: Record<string, any> = {
+        id: it.item_id,
+        name: it.item_name,
+        category: it.category_name,
+        unit: it.unit_short_name,
+        price: it.effective_price,
+        inStock: it.stock_qty > 0,
+      };
+      if (it.mrp > it.effective_price) obj.mrp = it.mrp;
+      if (it.is_featured) obj.featured = true;
+      if (it.badge_text) obj.badge = it.badge_text;
+      if (it.item_code) obj.code = it.item_code;
+      if (!compact) {
+        obj.stockQty = it.stock_qty;
+        obj.taxRate = it.tax_rate;
+        if (it.store_description) obj.description = it.store_description;
+      }
+      return obj;
+    });
+
     return {
-      version: 1,
+      version: 2,
       generatedAt: new Date().toISOString(),
       store: {
         name: cfg.store_name,
@@ -347,25 +419,14 @@ export class OnlineStoreRepository {
         logoDataUrl: compact ? '' : cfg.logo_data_url,
         acceptCod: cfg.accept_cod,
         acceptUpi: cfg.accept_upi,
+        acceptPickup: cfg.accept_pickup,
+        deliveryEta: cfg.delivery_eta,
         minOrderAmount: cfg.min_order_amount,
         deliveryCharge: cfg.delivery_charge,
         freeDeliveryAbove: cfg.free_delivery_above,
         isLive: cfg.is_live,
       },
-      items: items.map((it) => ({
-        id: it.item_id,
-        name: it.item_name,
-        code: it.item_code,
-        category: it.category_name,
-        unit: it.unit_short_name,
-        mrp: it.mrp,
-        price: it.effective_price,
-        inStock: it.stock_qty > 0,
-        stockQty: it.stock_qty,
-        taxRate: it.tax_rate,
-        description: it.store_description,
-        badge: it.badge_text,
-      })),
+      items: mappedItems,
     };
   }
 
