@@ -270,11 +270,17 @@ export interface ElectronAPI {
   deleteBusinessUpiId: (id: number) => Promise<{ success: boolean; error?: string }>;
   getCashRegisterSummary: () => Promise<{ success: boolean; summary?: CashRegisterSummary; error?: string }>;
   adjustCash: (data: AdjustCashInput) => Promise<{ success: boolean; adjustment?: CashAdjustment; error?: string }>;
+  updateCashAdjustment: (adjId: number, data: AdjustCashInput) => Promise<{ success: boolean; adjustment?: CashAdjustment; error?: string }>;
+  deleteCashAdjustment: (adjId: number) => Promise<{ success: boolean; error?: string }>;
   adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<{ success: boolean; result?: any; error?: string }>;
+  toggleBankEntryReconciled: (txnId: number) => Promise<{ success: boolean; reconciled?: boolean; error?: string }>;
+  deleteBankTransactionEntry: (txnId: number) => Promise<{ success: boolean; error?: string }>;
   transferBankToBank: (data: BankTransferInput) => Promise<{ success: boolean; txn_id?: number; ref_number?: string; result?: any; error?: string }>;
   getAccountStatement: (accountId: number, filter?: { startDate?: string; endDate?: string }) => Promise<{ success: boolean; statement?: AccountStatementResult; error?: string }>;
   listCheques: (filter?: any) => Promise<{ success: boolean; cheques?: ChequeRecord[]; error?: string }>;
   createCheque: (data: CreateChequeInput) => Promise<{ success: boolean; cheque?: ChequeRecord; error?: string }>;
+  updateChequeEntry: (chequeId: number, data: Partial<CreateChequeInput>) => Promise<{ success: boolean; cheque?: ChequeRecord; error?: string }>;
+  deleteChequeEntry: (chequeId: number) => Promise<{ success: boolean; error?: string }>;
   updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<{ success: boolean; error?: string }>;
   listLoans: () => Promise<{ success: boolean; loans?: LoanAccount[]; error?: string }>;
   getLoan: (loanId: number) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
@@ -283,6 +289,7 @@ export interface ElectronAPI {
   topUpLoan: (data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
   recordLoanPayment: (data: any) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
   deleteLoan: (loanId: number) => Promise<{ success: boolean; error?: string }>;
+  deleteLoanTransaction: (txnId: number) => Promise<{ success: boolean; loan?: LoanAccount; error?: string }>;
   listFixedAssets: () => Promise<{ success: boolean; assets?: FixedAsset[]; error?: string }>;
   createFixedAsset: (data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;
   updateFixedAsset: (assetId: number, data: any) => Promise<{ success: boolean; asset?: FixedAsset; error?: string }>;

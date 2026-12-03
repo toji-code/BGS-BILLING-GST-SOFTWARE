@@ -1,4 +1,5 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import { BankingRepository } from './banking.repo';
 
 export interface LoanInput {
   account_name: string;
@@ -444,6 +445,41 @@ export class LoanRepository {
       conn.prepare('DELETE FROM kb_loan_transactions WHERE loan_id = ?').run(loanId);
       conn.prepare('DELETE FROM kb_loans WHERE loan_id = ?').run(loanId);
       return true;
+    });
+  }
+
+  public deleteLoanTransaction(txnId: number): any {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      const row = conn
+        .prepare('SELECT * FROM kb_loan_transactions WHERE txn_id = ?')
+        .get(txnId) as any;
+      if (!row) throw new Error(`Loan entry #${txnId} not found`);
+
+      const loan = conn
+        .prepare('SELECT * FROM kb_loans WHERE loan_id = ?')
+        .get(row.loan_id) as any;
+      if (!loan) throw new Error('Parent loan not found');
+
+      const principal = Number(row.principal_paid || 0);
+      const curBal = Number(loan.current_balance || 0);
+      const nextBal =
+        row.txn_kind === 'TOP_UP' || row.txn_kind === 'DISBURSAL'
+          ? Math.max(0, curBal - principal)
+          : curBal + principal;
+
+      conn
+        .prepare('UPDATE kb_loans SET current_balance = ?, is_closed = 0 WHERE loan_id = ?')
+        .run(nextBal, row.loan_id);
+
+      conn.prepare('DELETE FROM kb_loan_transactions WHERE txn_id = ?').run(txnId);
+
+      if (row.bank_account_id) {
+        const bankingRepo = new BankingRepository(conn);
+        bankingRepo.syncAccountBalanceFromLedger(Number(row.bank_account_id));
+      }
+
+      return this.getLoan(row.loan_id);
     });
   }
 

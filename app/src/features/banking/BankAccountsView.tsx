@@ -16,10 +16,15 @@ import {
   Building2,
   Trash2,
   AlertTriangle,
+  Star,
+  CheckCircle2,
+  MessageCircle,
+  Eye,
 } from 'lucide-react';
-import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { AccountStatementEntry, BankAccount } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { UpiQrCode } from '../../components/common/UpiQrCode';
@@ -57,8 +62,11 @@ export const BankAccountsView: React.FC = () => {
     deleteAccount,
     transferBankToBank,
     adjustBankBalance,
+    toggleBankEntryReconciled,
+    deleteBankTransactionEntry,
   } = useBankingStore();
   const { openEditableTransaction, navigateToBusinessUpiForBank } = useUIStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const bankAccounts = useMemo(
     () => accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH'),
@@ -231,6 +239,39 @@ export const BankAccountsView: React.FC = () => {
       is_default: bankAccounts.length === 0,
     });
     setIsBankModalOpen(true);
+  };
+
+  const handleShareStatementWhatsApp = (bank: BankAccount) => {
+    openWhatsAppShare({
+      documentType: 'REPORT',
+      title: `Bank Statement — ${bank.account_name}`,
+      refNumber: bank.account_number || bank.account_name,
+      date: endDate,
+      amount: bank.current_balance,
+      defaultPartyName: bank.account_name,
+      defaultMessage: `Bank Statement Summary: ${bank.account_name} (${bank.bank_name || 'Bank'})\nPeriod: ${startDate} to ${endDate}\nCurrent Balance: ₹${bank.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+    });
+  };
+
+  const handleDeleteBankStatementEntry = async (entry: AccountStatementEntry) => {
+    if (!entry.txn_id) return;
+    if (!window.confirm(`Delete / Cancel "${entry.ref_number}" (${entry.type_label}) from bank statement?`)) return;
+    let ok = false;
+    if (entry.txn_type === 1 || entry.txn_type === 101 || entry.txn_type === 21) {
+      const res = await window.api.cancelSalesTransaction(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else if (entry.txn_type === 2 || entry.txn_type === 23) {
+      const res = await window.api.cancelPurchaseTransaction(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else if (entry.txn_type === 3 || entry.txn_type === 4 || entry.txn_type === 7) {
+      const res = await window.api.deletePayment(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else {
+      ok = await deleteBankTransactionEntry(entry.txn_id);
+    }
+    if (ok && selectedBankId) {
+      await Promise.all([loadAccounts(), loadAccountStatement(selectedBankId, { startDate, endDate })]);
+    }
   };
 
   const openEditBank = (acc: BankAccount) => {
@@ -445,11 +486,18 @@ export const BankAccountsView: React.FC = () => {
               filteredRailBanks.map((acc) => {
                 const isSelected = activeBank?.account_id === acc.account_id;
                 return (
-                  <button
+                  <div
                     key={acc.account_id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedBankId(acc.account_id)}
-                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedBankId(acc.account_id);
+                      }
+                    }}
+                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-sky-50 dark:bg-sky-950/35 border-l-4 border-sky-600'
                         : 'hover:bg-secondary/40 border-l-4 border-transparent'
@@ -472,21 +520,79 @@ export const BankAccountsView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <span
-                        className={`text-xs font-mono font-bold block ${
-                          acc.current_balance >= 0
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-rose-500'
-                        }`}
-                      >
-                        ₹{acc.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </span>
-                      {acc.upi_id && (
-                        <span className="text-[9.5px] text-indigo-500 font-semibold">UPI Ready</span>
-                      )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <span
+                          className={`text-xs font-mono font-bold block ${
+                            acc.current_balance >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-500'
+                          }`}
+                        >
+                          ₹{acc.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                        {acc.upi_id && (
+                          <span className="text-[9.5px] text-indigo-500 font-semibold">UPI Ready</span>
+                        )}
+                      </div>
+                      <RowActionMenu
+                        title="Bank Account Actions"
+                        buttonClassName="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+                        items={[
+                          {
+                            id: 'edit-bank',
+                            label: 'Edit Bank Account',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => openEditBank(acc),
+                          },
+                          {
+                            id: 'set-primary',
+                            label: 'Set as Primary Account',
+                            icon: <Star className="w-3.5 h-3.5 text-emerald-500" />,
+                            hidden: acc.is_default === 1,
+                            onClick: () => void updateAccount(acc.account_id, { is_default: true }),
+                          },
+                          {
+                            id: 'contra',
+                            label: 'Deposit / Withdraw',
+                            icon: <ArrowRightLeft className="w-3.5 h-3.5 text-sky-500" />,
+                            onClick: () => {
+                              setSelectedBankId(acc.account_id);
+                              openContraMode('CASH_TO_BANK');
+                            },
+                          },
+                          {
+                            id: 'print-stmt',
+                            label: 'Print Bank Statement',
+                            icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: () => {
+                              setSelectedBankId(acc.account_id);
+                              setTimeout(handlePrintStatement, 80);
+                            },
+                          },
+                          {
+                            id: 'wa-stmt',
+                            label: 'Share Statement on WhatsApp',
+                            icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            onClick: () => handleShareStatementWhatsApp(acc),
+                          },
+                          {
+                            id: 'del-bank',
+                            label: 'Delete Bank Account',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            hidden: acc.account_id <= 1,
+                            onClick: () => {
+                              setReassignBankId('');
+                              setDeleteBankTarget(acc);
+                            },
+                          },
+                        ]}
+                      />
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -701,9 +807,19 @@ export const BankAccountsView: React.FC = () => {
                             }`}
                           >
                             <td className="py-2.5 px-3">
-                              <span className="px-2 py-0.5 rounded bg-secondary text-foreground text-[10.5px] font-semibold">
-                                {entry.type_label}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded bg-secondary text-foreground text-[10.5px] font-semibold">
+                                  {entry.type_label}
+                                </span>
+                                {entry.is_reconciled && (
+                                  <span
+                                    title="Reconciled with Bank Statement"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9.5px] font-bold"
+                                  >
+                                    <CheckCircle2 className="w-2.5 h-2.5" /> Reconciled
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
                               {entry.ref_number}
@@ -731,39 +847,79 @@ export const BankAccountsView: React.FC = () => {
                               className="py-2.5 px-3 text-right"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <FloatingRowMenu
+                              <RowActionMenu
                                 title="Bank Entry Actions"
-                                menuClassName="w-44"
-                              >
-                                {(close) => (
-                                  <>
-                                    {entry.txn_id && entry.txn_type && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          close();
-                                          openEditableTransaction(entry.txn_id!, entry.txn_type!);
-                                        }}
-                                        className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                                      >
-                                        <ExternalLink className="w-3.5 h-3.5" />
-                                        <span>Open / Edit Voucher</span>
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        close();
-                                        handlePrintStatement();
-                                      }}
-                                      className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                                    >
-                                      <Printer className="w-3.5 h-3.5" />
-                                      <span>Print Statement</span>
-                                    </button>
-                                  </>
-                                )}
-                              </FloatingRowMenu>
+                                items={[
+                                  {
+                                    id: 'view-edit',
+                                    label: 'View / Edit Linked Voucher',
+                                    icon: <Eye className="w-3.5 h-3.5 text-indigo-500" />,
+                                    hidden: !(entry.txn_id && entry.txn_type),
+                                    onClick: () => openEditableTransaction(entry.txn_id!, entry.txn_type!),
+                                  },
+                                  {
+                                    id: 'reconcile',
+                                    label: entry.is_reconciled ? 'Mark Unreconciled' : 'Mark Reconciled',
+                                    icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />,
+                                    hidden: !entry.txn_id,
+                                    onClick: async () => {
+                                      if (!entry.txn_id) return;
+                                      await toggleBankEntryReconciled(entry.txn_id);
+                                      if (selectedBankId) {
+                                        await loadAccountStatement(selectedBankId, { startDate, endDate });
+                                      }
+                                    },
+                                  },
+                                  {
+                                    id: 'print',
+                                    label: 'Print Receipt / Statement',
+                                    icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                                    onClick: async () => {
+                                      if (entry.txn_id && (entry.txn_type === 1 || entry.txn_type === 101 || entry.txn_type === 21)) {
+                                        const txn = await window.api.getSalesTransaction(entry.txn_id);
+                                        if (txn) {
+                                          setPrintTarget({ kind: 'sale', transaction: txn });
+                                          return;
+                                        }
+                                      } else if (entry.txn_id && (entry.txn_type === 2 || entry.txn_type === 23)) {
+                                        const txn = await window.api.getPurchaseTransaction(entry.txn_id);
+                                        if (txn) {
+                                          setPrintTarget({ kind: 'purchase', transaction: txn });
+                                          return;
+                                        }
+                                      }
+                                      handlePrintStatement();
+                                    },
+                                  },
+                                  {
+                                    id: 'wa-share',
+                                    label: 'Share on WhatsApp',
+                                    icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                                    variant: 'success',
+                                    onClick: () => {
+                                      const amt = entry.deposit_amount > 0 ? entry.deposit_amount : entry.withdrawal_amount;
+                                      openWhatsAppShare({
+                                        documentType: 'ACCOUNTING_VOUCHER',
+                                        title: `${entry.type_label} — ${entry.ref_number}`,
+                                        refNumber: entry.ref_number,
+                                        date: entry.entry_date,
+                                        amount: amt,
+                                        defaultPartyName: entry.party_or_desc,
+                                        defaultMessage: `Bank Entry (${activeBank.account_name}): ${entry.type_label} ${entry.ref_number}\nDate: ${entry.entry_date}\nAmount: ₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\nDetails: ${entry.party_or_desc}`,
+                                      });
+                                    },
+                                  },
+                                  {
+                                    id: 'delete-entry',
+                                    label: 'Delete Entry',
+                                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                                    variant: 'danger',
+                                    dividerBefore: true,
+                                    hidden: !entry.txn_id,
+                                    onClick: () => void handleDeleteBankStatementEntry(entry),
+                                  },
+                                ]}
+                              />
                             </td>
                           </tr>
                         ))

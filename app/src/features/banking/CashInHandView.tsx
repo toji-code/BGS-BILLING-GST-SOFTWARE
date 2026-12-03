@@ -11,10 +11,15 @@ import {
   XCircle,
   ArrowRightLeft,
   CheckCircle2,
+  Edit2,
+  Trash2,
+  MessageCircle,
+  Eye,
 } from 'lucide-react';
-import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
+import { RowActionMenu, RowActionMenuItem } from '../../components/common/RowActionMenu';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { AccountStatementEntry } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -39,9 +44,13 @@ export const CashInHandView: React.FC = () => {
     loadCashSummary,
     loadAccountStatement,
     adjustCash,
+    updateCashAdjustment,
+    deleteCashAdjustment,
+    deleteBankTransactionEntry,
     transferBankToBank,
   } = useBankingStore();
   const { openEditableTransaction } = useUIStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +60,7 @@ export const CashInHandView: React.FC = () => {
   const [flowFilter, setFlowFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
 
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
+  const [editingAdjId, setEditingAdjId] = useState<number | null>(null);
   const [adjustForm, setAdjustForm] = useState({
     adj_type: 19 as 19 | 20,
     amount: 0,
@@ -145,11 +155,196 @@ export const CashInHandView: React.FC = () => {
 
   const handleAdjustCashSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = await adjustCash(adjustForm);
+    const ok = editingAdjId
+      ? await updateCashAdjustment(editingAdjId, adjustForm)
+      : await adjustCash(adjustForm);
     if (ok) {
       setIsAdjustOpen(false);
-      await loadAccountStatement(1, { startDate, endDate });
+      setEditingAdjId(null);
+      await Promise.all([loadCashSummary(), loadAccountStatement(1, { startDate, endDate })]);
     }
+  };
+
+  const openEditAdjustment = (entry: AccountStatementEntry) => {
+    if (!entry.adj_id) return;
+    setEditingAdjId(entry.adj_id);
+    setAdjustForm({
+      adj_type: (entry.adj_type === 20 || entry.withdrawal_amount > 0 ? 20 : 19) as 19 | 20,
+      amount: entry.deposit_amount > 0 ? entry.deposit_amount : entry.withdrawal_amount,
+      adj_date: entry.entry_date || toLocalYMD(new Date()),
+      description: entry.party_or_desc || '',
+    });
+    setIsAdjustOpen(true);
+  };
+
+  const handlePrintEntryVoucher = async (entry: AccountStatementEntry) => {
+    const isIn = entry.deposit_amount > 0;
+    const amt = isIn ? entry.deposit_amount : entry.withdrawal_amount;
+    if (entry.txn_id && (entry.txn_type === 1 || entry.txn_type === 101 || entry.txn_type === 21)) {
+      const txn = await window.api.getSalesTransaction(entry.txn_id);
+      if (txn) {
+        setPrintTarget({ kind: 'sale', transaction: txn });
+        return;
+      }
+    }
+    if (entry.txn_id && (entry.txn_type === 2 || entry.txn_type === 23)) {
+      const txn = await window.api.getPurchaseTransaction(entry.txn_id);
+      if (txn) {
+        setPrintTarget({ kind: 'purchase', transaction: txn });
+        return;
+      }
+    }
+    setPrintTarget({
+      kind: 'report',
+      report: {
+        title: entry.adj_id ? 'CASH ADJUSTMENT VOUCHER' : `CASH ${isIn ? 'RECEIPT' : 'PAYMENT'} VOUCHER`,
+        subtitle: `Voucher Ref: ${entry.ref_number} • ${entry.type_label}`,
+        dateRange: entry.entry_date,
+        summaryCards: [
+          { label: 'Voucher Ref #', value: entry.ref_number },
+          { label: 'Entry Date', value: entry.entry_date },
+          {
+            label: isIn ? 'Cash In (+)' : 'Cash Out (-)',
+            value: `₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+          {
+            label: 'Drawer Balance After',
+            value: `₹${entry.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+        ],
+        columns: [
+          { key: 'date', label: 'Date', isMono: true },
+          { key: 'ref', label: 'Voucher Ref', isMono: true },
+          { key: 'type', label: 'Voucher Type' },
+          { key: 'desc', label: 'Party / Narration / Reason' },
+          { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+        ],
+        rows: [
+          {
+            date: entry.entry_date,
+            ref: entry.ref_number,
+            type: entry.type_label,
+            desc: entry.party_or_desc,
+            amount: `${isIn ? '+' : '-'}₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+        ],
+      },
+    });
+  };
+
+  const handleShareEntryWhatsApp = (entry: AccountStatementEntry) => {
+    const isIn = entry.deposit_amount > 0;
+    const amt = isIn ? entry.deposit_amount : entry.withdrawal_amount;
+    openWhatsAppShare({
+      documentType: entry.txn_type === 1 || entry.txn_type === 101 ? 'SALE_INVOICE' : 'ACCOUNTING_VOUCHER',
+      title: `${entry.type_label} — ${entry.ref_number}`,
+      refNumber: entry.ref_number,
+      date: entry.entry_date,
+      amount: amt,
+      defaultPartyName: entry.party_or_desc,
+      defaultMessage: `${entry.type_label} (${entry.ref_number})\nDate: ${entry.entry_date}\nAmount: ${isIn ? '+' : '-'}₹${amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\nDetails: ${entry.party_or_desc}`,
+    });
+  };
+
+  const handleDeleteEntry = async (entry: AccountStatementEntry) => {
+    if (entry.adj_id) {
+      if (!window.confirm(`Delete Cash Adjustment ${entry.ref_number} (₹${(entry.deposit_amount || entry.withdrawal_amount).toLocaleString('en-IN')})?`)) {
+        return;
+      }
+      await deleteCashAdjustment(entry.adj_id);
+      await Promise.all([loadCashSummary(), loadAccountStatement(1, { startDate, endDate })]);
+      return;
+    }
+
+    if (!entry.txn_id) return;
+    if (!window.confirm(`Delete / Cancel ${entry.type_label} "${entry.ref_number}"? This updates Cash in Hand immediately.`)) {
+      return;
+    }
+
+    let ok = false;
+    if (entry.txn_type === 1 || entry.txn_type === 101 || entry.txn_type === 21) {
+      const res = await window.api.cancelSalesTransaction(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else if (entry.txn_type === 2 || entry.txn_type === 23) {
+      const res = await window.api.cancelPurchaseTransaction(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else if (entry.txn_type === 3 || entry.txn_type === 4 || entry.txn_type === 7) {
+      const res = await window.api.deletePayment(entry.txn_id);
+      ok = Boolean(res?.success);
+    } else {
+      ok = await deleteBankTransactionEntry(entry.txn_id);
+    }
+
+    if (ok) {
+      await Promise.all([loadAccounts(), loadCashSummary(), loadAccountStatement(1, { startDate, endDate })]);
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+    }
+  };
+
+  const buildRowActions = (entry: AccountStatementEntry): RowActionMenuItem[] => {
+    if (entry.adj_id) {
+      return [
+        {
+          id: 'edit-adj',
+          label: 'Edit Adjustment',
+          icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+          onClick: () => openEditAdjustment(entry),
+        },
+        {
+          id: 'print-voucher',
+          label: 'Print Cash Voucher',
+          icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+          onClick: () => void handlePrintEntryVoucher(entry),
+        },
+        {
+          id: 'wa-share',
+          label: 'Share on WhatsApp',
+          icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+          variant: 'success',
+          onClick: () => handleShareEntryWhatsApp(entry),
+        },
+        {
+          id: 'delete-adj',
+          label: 'Delete Adjustment',
+          icon: <Trash2 className="w-3.5 h-3.5" />,
+          variant: 'danger',
+          dividerBefore: true,
+          onClick: () => void handleDeleteEntry(entry),
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 'view-edit',
+        label: 'View / Edit Voucher',
+        icon: <Eye className="w-3.5 h-3.5 text-indigo-500" />,
+        hidden: !(entry.txn_id && entry.txn_type),
+        onClick: () => openEditableTransaction(entry.txn_id!, entry.txn_type!),
+      },
+      {
+        id: 'print-voucher',
+        label: 'Print Voucher',
+        icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+        onClick: () => void handlePrintEntryVoucher(entry),
+      },
+      {
+        id: 'wa-share',
+        label: 'Share on WhatsApp',
+        icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+        variant: 'success',
+        onClick: () => handleShareEntryWhatsApp(entry),
+      },
+      {
+        id: 'delete-txn',
+        label: 'Delete Transaction',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        variant: 'danger',
+        dividerBefore: true,
+        hidden: !entry.txn_id,
+        onClick: () => void handleDeleteEntry(entry),
+      },
+    ];
   };
 
   const handleSaveContra = async (e: React.FormEvent) => {
@@ -278,6 +473,7 @@ export const CashInHandView: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setEditingAdjId(null);
               setAdjustForm({
                 adj_type: 19,
                 amount: 0,
@@ -360,6 +556,62 @@ export const CashInHandView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Live Accounting Formula Breakdown Strip */}
+      {cashSummary && (
+        <div className="bg-card/70 border border-border/70 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-bold text-foreground uppercase tracking-wider text-[10px]">
+              Cash Reconciliation:
+            </span>
+            <span className="text-muted-foreground">
+              Opening Cash:{' '}
+              <strong className="font-mono text-foreground">
+                ₹{(cashSummary.openingCash || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-emerald-600 dark:text-emerald-400">
+              + Cash Sales/POS:{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashSalesAndPos || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-emerald-600 dark:text-emerald-400">
+              + Cash Payment-In:{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashPaymentIn || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-emerald-600 dark:text-emerald-400">
+              + Cash Adj(+):{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashAdjustmentsIn || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-rose-500">
+              − Purchases/Exp:{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashPurchasesAndExpenses || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-rose-500">
+              − Payment-Out:{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashPaymentOut || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+            <span className="text-rose-500">
+              − Cash Adj(-):{' '}
+              <strong className="font-mono">
+                ₹{(cashSummary.totalCashAdjustmentsOut || 0).toLocaleString('en-IN')}
+              </strong>
+            </span>
+          </div>
+          <span className="font-mono font-black text-xs text-foreground">
+            = ₹{cashBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </span>
+        </div>
+      )}
 
       {/* Unified Filter Bar + Flow Pills */}
       <TransactionFilterBar
@@ -490,39 +742,10 @@ export const CashInHandView: React.FC = () => {
                         className="py-2.5 px-4 text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <FloatingRowMenu
+                        <RowActionMenu
                           title="Cash Entry Actions"
-                          menuClassName="w-44"
-                        >
-                          {(close) => (
-                            <>
-                              {entry.txn_id && entry.txn_type && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    close();
-                                    openEditableTransaction(entry.txn_id!, entry.txn_type!);
-                                  }}
-                                  className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                  <span>Open / Edit Voucher</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  close();
-                                  handlePrint();
-                                }}
-                                className="w-full px-3 py-1.5 text-left hover:bg-secondary flex items-center gap-2"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                                <span>Print Cash Register</span>
-                              </button>
-                            </>
-                          )}
-                        </FloatingRowMenu>
+                          items={buildRowActions(entry)}
+                        />
                       </td>
                     </tr>
                   );
@@ -538,13 +761,24 @@ export const CashInHandView: React.FC = () => {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAdjustOpen(false);
+            if (e.target === e.currentTarget) {
+              setIsAdjustOpen(false);
+              setEditingAdjId(null);
+            }
           }}
         >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
-              <h3 className="font-bold text-base">Adjust Cash Drawer</h3>
-              <button onClick={() => setIsAdjustOpen(false)} className="text-muted-foreground">
+              <h3 className="font-bold text-base">
+                {editingAdjId ? `Edit Cash Adjustment CADJ-${String(editingAdjId).padStart(4, '0')}` : 'Adjust Cash Drawer'}
+              </h3>
+              <button
+                onClick={() => {
+                  setIsAdjustOpen(false);
+                  setEditingAdjId(null);
+                }}
+                className="text-muted-foreground"
+              >
                 <XCircle className="w-5 h-5" />
               </button>
             </div>
@@ -617,7 +851,7 @@ export const CashInHandView: React.FC = () => {
                   type="submit"
                   className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
                 >
-                  Save Cash Adjustment
+                  {editingAdjId ? 'Update Cash Adjustment' : 'Save Cash Adjustment'}
                 </button>
               </div>
             </form>

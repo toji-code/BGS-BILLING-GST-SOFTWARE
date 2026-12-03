@@ -1,4 +1,5 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
+import { BankingRepository } from './banking.repo';
 import { LedgerRepository } from './ledger.repo';
 import {
   cleanYMD,
@@ -686,27 +687,26 @@ export class ReportsRepository {
     const activeCustomersCount = Number(partyBalances?.cust_cnt || 0);
     const activeSuppliersCount = Number(partyBalances?.supp_cnt || 0);
 
-    // 4. Cash & Bank
+    // 4. Cash & Bank (synced via BankingRepository single source of truth)
+    const bankingRepo = new BankingRepository(this.getConn());
+    const cashInHand = Math.round(bankingRepo.getCashInHandSummary().cashInHandBalance * 100) / 100;
     const bankRows = this.getConn()
-      .prepare(`SELECT account_id, account_display_name, current_balance, bank_name FROM kb_bank_accounts`)
+      .prepare(`SELECT account_id, account_display_name, current_balance, bank_name FROM kb_bank_accounts WHERE is_active = 1`)
       .all() as any[];
-    let cashInHand = 0.0;
     let bankBalances = 0.0;
     const bankAccountsList: any[] = [];
     for (const b of bankRows) {
-      if (b.account_id === 1) {
-        cashInHand += b.current_balance;
-      } else {
-        bankBalances += b.current_balance;
+      if (b.account_id > 1) {
+        const synced = bankingRepo.syncAccountBalanceFromLedger(Number(b.account_id));
+        bankBalances += synced;
         bankAccountsList.push({
           account_id: b.account_id,
           account_display_name: b.account_display_name,
-          current_balance: Math.round(b.current_balance * 100) / 100,
+          current_balance: synced,
           bank_name: b.bank_name,
         });
       }
     }
-    cashInHand = Math.round(cashInHand * 100) / 100;
     bankBalances = Math.round(bankBalances * 100) / 100;
 
     // Stock Valuation

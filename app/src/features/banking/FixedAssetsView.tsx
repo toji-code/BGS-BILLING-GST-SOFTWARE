@@ -9,8 +9,13 @@ import {
   Trash2,
   XCircle,
   RefreshCw,
+  Printer,
+  MessageCircle,
+  ArrowRightLeft,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useBankingStore } from '../../store/banking.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { FixedAsset } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -47,6 +52,7 @@ export const FixedAssetsView: React.FC = () => {
     disposeFixedAsset,
     deleteFixedAsset,
   } = useBankingStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -454,62 +460,120 @@ export const FixedAssetsView: React.FC = () => {
                           {a.status || 'ACTIVE'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          {!isDisposed && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await recordAssetDepreciation({
-                                    asset_id: a.asset_id,
-                                    dep_date: toLocalYMD(new Date()),
-                                  });
-                                  notify(`Recorded depreciation for ${a.asset_name}`);
-                                }}
-                                className="px-2 py-1 rounded bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 text-[10.5px] font-bold"
-                                title="Record 1-period depreciation"
-                              >
-                                Depreciate
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDisposeForm({
-                                    disposal_amount: a.current_value,
-                                    disposed_date: toLocalYMD(new Date()),
-                                    bank_account_id: accounts.find((acc) => acc.account_id > 1)?.account_id || 1,
-                                    notes: '',
-                                  });
-                                  setDisposeAsset(a);
-                                }}
-                                className="px-2 py-1 rounded bg-secondary hover:bg-secondary/80 text-[10.5px] font-semibold"
-                              >
-                                Dispose
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(a)}
-                            className="p-1.5 rounded hover:bg-secondary text-muted-foreground"
-                            title="Edit Asset"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (window.confirm(`Delete asset "${a.asset_name}"?`)) {
-                                await deleteFixedAsset(a.asset_id);
-                              }
-                            }}
-                            className="p-1.5 rounded hover:bg-rose-500/10 text-rose-500"
-                            title="Delete Asset"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                      <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <RowActionMenu
+                          title="Fixed Asset Actions"
+                          items={[
+                            {
+                              id: 'depreciate',
+                              label: 'Post Period Depreciation',
+                              icon: <TrendingDown className="w-3.5 h-3.5 text-amber-500" />,
+                              variant: 'warning',
+                              hidden: isDisposed,
+                              onClick: async () => {
+                                await recordAssetDepreciation({
+                                  asset_id: a.asset_id,
+                                  dep_date: toLocalYMD(new Date()),
+                                });
+                                notify(`Recorded depreciation for ${a.asset_name}`);
+                              },
+                            },
+                            {
+                              id: 'dispose',
+                              label: 'Record Asset Sale / Disposal',
+                              icon: <ArrowRightLeft className="w-3.5 h-3.5 text-sky-500" />,
+                              hidden: isDisposed,
+                              onClick: () => {
+                                setDisposeForm({
+                                  disposal_amount: a.current_value,
+                                  disposed_date: toLocalYMD(new Date()),
+                                  bank_account_id: accounts.find((acc) => acc.account_id > 1)?.account_id || 1,
+                                  notes: '',
+                                });
+                                setDisposeAsset(a);
+                              },
+                            },
+                            {
+                              id: 'edit-asset',
+                              label: 'Edit Asset Details',
+                              icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                              dividerBefore: !isDisposed,
+                              onClick: () => openEditModal(a),
+                            },
+                            {
+                              id: 'print-card',
+                              label: 'Print Asset Register Card',
+                              icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                              onClick: () =>
+                                setPrintTarget({
+                                  kind: 'report',
+                                  report: {
+                                    title: `FIXED ASSET CARD — ${a.asset_name}`,
+                                    subtitle: `${a.category}${a.serial_number ? ` • SN: ${a.serial_number}` : ''}`,
+                                    dateRange: `Purchased ${a.purchase_date}`,
+                                    summaryCards: [
+                                      {
+                                        label: 'Purchase Cost',
+                                        value: `₹${a.purchase_cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                      },
+                                      {
+                                        label: 'Accumulated Dep.',
+                                        value: `₹${a.accumulated_depreciation.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                      },
+                                      {
+                                        label: 'Net Book Value',
+                                        value: `₹${a.current_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                      },
+                                      { label: 'Status', value: a.status || 'ACTIVE' },
+                                    ],
+                                    columns: [
+                                      { key: 'name', label: 'Asset' },
+                                      { key: 'category', label: 'Category' },
+                                      { key: 'rate', label: 'Dep Rate' },
+                                      { key: 'cost', label: 'Cost (₹)', align: 'right', isCurrency: true },
+                                      { key: 'book', label: 'Book Value (₹)', align: 'right', isCurrency: true },
+                                    ],
+                                    rows: [
+                                      {
+                                        name: a.asset_name,
+                                        category: a.category,
+                                        rate: `${a.depreciation_rate}% ${a.depreciation_method}`,
+                                        cost: `₹${a.purchase_cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                        book: `₹${a.current_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                      },
+                                    ],
+                                  },
+                                }),
+                            },
+                            {
+                              id: 'wa-asset',
+                              label: 'Share on WhatsApp',
+                              icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                              variant: 'success',
+                              onClick: () =>
+                                openWhatsAppShare({
+                                  documentType: 'REPORT',
+                                  title: `Fixed Asset — ${a.asset_name}`,
+                                  refNumber: a.serial_number || `AST-${a.asset_id}`,
+                                  date: a.purchase_date,
+                                  amount: a.current_value,
+                                  defaultMessage: `Fixed Asset: ${a.asset_name} (${a.category})\nPurchase Cost: ₹${a.purchase_cost.toLocaleString('en-IN')}\nNet Book Value: ₹${a.current_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                }),
+                            },
+                            {
+                              id: 'delete-asset',
+                              label: 'Delete Asset',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              variant: 'danger',
+                              dividerBefore: true,
+                              onClick: async () => {
+                                if (window.confirm(`Delete asset "${a.asset_name}"?`)) {
+                                  await deleteFixedAsset(a.asset_id);
+                                }
+                              },
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );

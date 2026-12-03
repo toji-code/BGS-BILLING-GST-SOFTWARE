@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useItemStore } from '../../store/item.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useTaxStore } from '../../store/tax.store';
@@ -577,28 +578,73 @@ export const ItemsView: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="text-right shrink-0">
-                      {item.item_type === 1 ? (
-                        <>
-                          <span
-                            className={`text-xs font-mono font-bold block ${isLow
-                              ? 'text-amber-500'
-                              : displayQty > 0
-                                ? 'text-emerald-500'
-                                : 'text-rose-500'
-                              }`}
-                          >
-                            {displayQty} {item.base_unit_short_name || item.base_unit_name || 'PCS'}
-                          </span>
-                          {item.item_code && (
-                            <span className="text-[10px] font-mono text-muted-foreground/70 block">
-                              #{item.item_code}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        {item.item_type === 1 ? (
+                          <>
+                            <span
+                              className={`text-xs font-mono font-bold block ${isLow
+                                ? 'text-amber-500'
+                                : displayQty > 0
+                                  ? 'text-emerald-500'
+                                  : 'text-rose-500'
+                                }`}
+                            >
+                              {displayQty} {item.base_unit_short_name || item.base_unit_name || 'PCS'}
                             </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-[10px] font-mono text-muted-foreground">Service</span>
-                      )}
+                            {item.item_code && (
+                              <span className="text-[10px] font-mono text-muted-foreground/70 block">
+                                #{item.item_code}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[10px] font-mono text-muted-foreground">Service</span>
+                        )}
+                      </div>
+
+                      <RowActionMenu
+                        title="Item Actions"
+                        buttonClassName="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+                        items={[
+                          {
+                            id: 'edit-item',
+                            label: 'Edit Item',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => openEditModal(item),
+                          },
+                          {
+                            id: 'adjust-stock',
+                            label: 'Adjust Stock (+/-)',
+                            icon: <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-500" />,
+                            hidden: item.item_type !== 1,
+                            onClick: () => openAdjustStockModal(item),
+                          },
+                          {
+                            id: 'print-barcode',
+                            label: 'Print Barcode Label',
+                            icon: <Barcode className="w-3.5 h-3.5 text-sky-500" />,
+                            onClick: () => setBarcodeModalItem(item),
+                          },
+                          {
+                            id: 'view-ledger',
+                            label: 'View Item Stock Ledger',
+                            icon: <History className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: () => {
+                              selectItem(item);
+                              setDetailTab('transactions');
+                            },
+                          },
+                          {
+                            id: 'del-item',
+                            label: 'Delete Item',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            onClick: () => void handleArchive(item),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 );

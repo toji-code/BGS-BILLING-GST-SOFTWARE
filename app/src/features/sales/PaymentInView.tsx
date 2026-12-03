@@ -10,7 +10,10 @@ import {
   Link2,
   Printer,
   MessageSquare,
+  Edit2,
+  Download,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { usePaymentStore } from '../../store/payment.store';
 import { PaymentTransaction } from '../../types/payment';
 import { usePartyStore } from '../../store/party.store';
@@ -565,69 +568,110 @@ export const PaymentInView: React.FC = () => {
                       ₹ {r.total_amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          onClick={() =>
-                            openWhatsAppShare({
-                              documentType: 'PAYMENT_IN',
-                              title: `Share Payment Receipt ${r.txn_ref_number_char}`,
-                              refNumber: r.txn_ref_number_char,
-                              date: r.txn_date,
-                              amount: r.total_amount,
-                              defaultPartyId: r.party_id,
-                              defaultPartyName: r.party_name,
-                              defaultPhone: r.party_phone || '',
-                              defaultMessage: `Hello ${r.party_name},\n\nPayment received! Here is your receipt from ${activeCompany?.name || 'Our Business'}:\n• Receipt #: ${r.txn_ref_number_char}\n• Date: ${r.txn_date}\n• Amount Received: ₹${Number(r.total_amount || 0).toFixed(2)}\n• Payment Mode: ${r.payment_mode}\n\nThank you for your payment!`,
-                              pdfHtmlBuilder: () =>
-                                buildPaymentReceiptAttachmentHtml({
-                                  payment: {
-                                    txn_id: r.txn_id,
-                                    txn_ref_number_char: r.txn_ref_number_char,
-                                    txn_type: TXN_TYPE_PAYMENT_IN,
-                                    txn_date: r.txn_date,
-                                    party_id: r.party_id,
-                                    party_name: r.party_name,
-                                    party_phone: r.party_phone || '',
-                                    total_amount: r.total_amount,
-                                    payment_mode: r.payment_mode,
-                                    reference_number: r.reference_number || r.cheque_number || '',
-                                    party_balance: Number(
-                                      parties.find((p) => p.name_id === r.party_id)?.amount || 0
-                                    ),
-                                  },
-                                  companyName: activeCompany?.name || 'My Business',
-                                  companyPhone: (activeCompany as any)?.phone || '',
-                                  companyGstin: (activeCompany as any)?.gstin || '',
-                                  companyAddress: (activeCompany as any)?.address || '',
-                                }),
-                              pdfFileName: r.txn_ref_number_char,
-                            })
-                          }
-                          className="p-1.5 hover:bg-emerald-500/15 text-emerald-600 rounded-lg transition"
-                          title="Share Payment Receipt via WhatsApp"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() =>
-                            setPrintTarget({
-                              kind: 'voucher',
-                              voucher: { kind: 'payment_in', payment: r },
-                            })
-                          }
-                          className="p-1.5 hover:bg-primary/10 text-primary rounded-lg transition"
-                          title="Print Payment Receipt"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r.txn_id)}
-                          className="p-1.5 hover:bg-rose-500/10 text-rose-500 rounded-lg transition"
-                          title="Delete Receipt"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <RowActionMenu
+                        title="Receipt Actions"
+                        items={[
+                          {
+                            id: 'edit-rec',
+                            label: 'View / Edit Receipt',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => openEditPaymentModal(r),
+                          },
+                          {
+                            id: 'print-rec',
+                            label: 'Print Payment Receipt',
+                            icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: () =>
+                              setPrintTarget({
+                                kind: 'voucher',
+                                voucher: { kind: 'payment_in', payment: r },
+                              }),
+                          },
+                          {
+                            id: 'pdf-rec',
+                            label: 'Download PDF',
+                            icon: <Download className="w-3.5 h-3.5 text-rose-500" />,
+                            onClick: async () => {
+                              const html = buildPaymentReceiptAttachmentHtml({
+                                payment: {
+                                  txn_id: r.txn_id,
+                                  txn_ref_number_char: r.txn_ref_number_char,
+                                  txn_type: TXN_TYPE_PAYMENT_IN,
+                                  txn_date: r.txn_date,
+                                  party_id: r.party_id,
+                                  party_name: r.party_name,
+                                  party_phone: r.party_phone || '',
+                                  total_amount: r.total_amount,
+                                  payment_mode: r.payment_mode,
+                                  reference_number: r.reference_number || r.cheque_number || '',
+                                  party_balance: Number(
+                                    parties.find((p) => p.name_id === r.party_id)?.amount || 0
+                                  ),
+                                },
+                                companyName: activeCompany?.name || 'My Business',
+                                companyPhone: (activeCompany as any)?.phone || '',
+                                companyGstin: (activeCompany as any)?.gstin || '',
+                                companyAddress: (activeCompany as any)?.address || '',
+                              });
+                              if (window.api?.exportPdf) {
+                                await window.api.exportPdf(html, {
+                                  paperSize: 'A5',
+                                  defaultFileName: `${r.txn_ref_number_char || 'PaymentIn'}.pdf`,
+                                });
+                              }
+                            },
+                          },
+                          {
+                            id: 'wa-rec',
+                            label: 'Share on WhatsApp',
+                            icon: <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            onClick: () =>
+                              openWhatsAppShare({
+                                documentType: 'PAYMENT_IN',
+                                title: `Share Payment Receipt ${r.txn_ref_number_char}`,
+                                refNumber: r.txn_ref_number_char,
+                                date: r.txn_date,
+                                amount: r.total_amount,
+                                defaultPartyId: r.party_id,
+                                defaultPartyName: r.party_name,
+                                defaultPhone: r.party_phone || '',
+                                defaultMessage: `Hello ${r.party_name},\n\nPayment received! Here is your receipt from ${activeCompany?.name || 'Our Business'}:\n• Receipt #: ${r.txn_ref_number_char}\n• Date: ${r.txn_date}\n• Amount Received: ₹${Number(r.total_amount || 0).toFixed(2)}\n• Payment Mode: ${r.payment_mode}\n\nThank you for your payment!`,
+                                pdfHtmlBuilder: () =>
+                                  buildPaymentReceiptAttachmentHtml({
+                                    payment: {
+                                      txn_id: r.txn_id,
+                                      txn_ref_number_char: r.txn_ref_number_char,
+                                      txn_type: TXN_TYPE_PAYMENT_IN,
+                                      txn_date: r.txn_date,
+                                      party_id: r.party_id,
+                                      party_name: r.party_name,
+                                      party_phone: r.party_phone || '',
+                                      total_amount: r.total_amount,
+                                      payment_mode: r.payment_mode,
+                                      reference_number: r.reference_number || r.cheque_number || '',
+                                      party_balance: Number(
+                                        parties.find((p) => p.name_id === r.party_id)?.amount || 0
+                                      ),
+                                    },
+                                    companyName: activeCompany?.name || 'My Business',
+                                    companyPhone: (activeCompany as any)?.phone || '',
+                                    companyGstin: (activeCompany as any)?.gstin || '',
+                                    companyAddress: (activeCompany as any)?.address || '',
+                                  }),
+                                pdfFileName: r.txn_ref_number_char,
+                              }),
+                          },
+                          {
+                            id: 'del-rec',
+                            label: 'Delete Receipt',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            onClick: () => handleDelete(r.txn_id),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))

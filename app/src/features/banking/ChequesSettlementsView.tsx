@@ -8,9 +8,16 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Edit2,
+  Trash2,
+  Printer,
+  MessageCircle,
+  Landmark,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useBankingStore } from '../../store/banking.store';
 import { usePartyStore } from '../../store/party.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import {
   CHEQUE_STATUS_BOUNCED,
   CHEQUE_STATUS_CLEARED,
@@ -33,9 +40,18 @@ import { toLocalYMD } from '../../utils/date';
 type ChequeSortCol = 'number' | 'direction' | 'party' | 'bank' | 'date' | 'amount' | 'status';
 
 export const ChequesSettlementsView: React.FC = () => {
-  const { accounts, cheques, loadAccounts, loadCheques, createCheque, updateChequeStatus } =
-    useBankingStore();
+  const {
+    accounts,
+    cheques,
+    loadAccounts,
+    loadCheques,
+    createCheque,
+    updateChequeEntry,
+    deleteChequeEntry,
+    updateChequeStatus,
+  } = useBankingStore();
   const { parties, loadParties } = usePartyStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,6 +63,7 @@ export const ChequesSettlementsView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'CLEARED' | 'BOUNCED'>('ALL');
 
   const [isNewChequeOpen, setIsNewChequeOpen] = useState(false);
+  const [editingChequeId, setEditingChequeId] = useState<number | null>(null);
   const [newChequeForm, setNewChequeForm] = useState({
     cheque_number: '',
     cheque_date: toLocalYMD(new Date()),
@@ -170,7 +187,7 @@ export const ChequesSettlementsView: React.FC = () => {
 
   const handleCreateCheque = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = await createCheque({
+    const payload = {
       cheque_number: newChequeForm.cheque_number,
       cheque_date: newChequeForm.cheque_date,
       direction: newChequeForm.direction,
@@ -178,8 +195,65 @@ export const ChequesSettlementsView: React.FC = () => {
       party_id: newChequeForm.party_id || null,
       bank_name: newChequeForm.bank_name,
       target_bank_id: newChequeForm.target_bank_id || null,
+    };
+    const ok = editingChequeId
+      ? await updateChequeEntry(editingChequeId, payload)
+      : await createCheque(payload);
+    if (ok) {
+      setIsNewChequeOpen(false);
+      setEditingChequeId(null);
+    }
+  };
+
+  const openEditCheque = (c: ChequeRecord) => {
+    setEditingChequeId(c.cheque_id);
+    setNewChequeForm({
+      cheque_number: c.cheque_number,
+      cheque_date: c.cheque_date,
+      direction: c.direction,
+      amount: c.amount,
+      party_id: c.party_id || 0,
+      bank_name: c.bank_name || '',
+      target_bank_id: c.target_bank_id || bankAccountsOnly[0]?.account_id || 2,
     });
-    if (ok) setIsNewChequeOpen(false);
+    setIsNewChequeOpen(true);
+  };
+
+  const handlePrintChequeSlip = (c: ChequeRecord) => {
+    setPrintTarget({
+      kind: 'report',
+      report: {
+        title: `CHEQUE SETTLEMENT SLIP — #${c.cheque_number}`,
+        subtitle: `${c.direction === 'INWARD' ? 'Inward Cheque Received' : 'Outward Cheque Issued'} • ${c.party_name || 'Counterparty'}`,
+        dateRange: c.cheque_date,
+        summaryCards: [
+          { label: 'Cheque Number', value: c.cheque_number },
+          { label: 'Cheque Date', value: c.cheque_date },
+          { label: 'Amount', value: `₹${c.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` },
+          {
+            label: 'Status',
+            value:
+              c.status === 3 ? 'CLEARED' : c.status === 4 ? 'BOUNCED' : c.status === 2 ? 'DEPOSITED' : 'OPEN',
+          },
+        ],
+        columns: [
+          { key: 'number', label: 'Cheque #', isMono: true },
+          { key: 'direction', label: 'Direction' },
+          { key: 'party', label: 'Party' },
+          { key: 'bank', label: 'Bank / Target Account' },
+          { key: 'amount', label: 'Amount (₹)', align: 'right', isCurrency: true },
+        ],
+        rows: [
+          {
+            number: c.cheque_number,
+            direction: c.direction,
+            party: c.party_name || '—',
+            bank: c.bank_name || c.target_bank_name || '—',
+            amount: `₹${c.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          },
+        ],
+      },
+    });
   };
 
   const handleConfirmClear = async (e: React.FormEvent) => {
@@ -502,9 +576,9 @@ export const ChequesSettlementsView: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        {isOpen ? (
-                          <div className="inline-flex items-center gap-1.5">
+                      <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {isOpen ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -517,24 +591,100 @@ export const ChequesSettlementsView: React.FC = () => {
                               }}
                               className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
                             >
-                              Clear / Deposit
+                              Clear
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBounceReason('Insufficient Funds');
-                                setBounceModalCheque(c);
-                              }}
-                              className="px-2.5 py-1 rounded-md bg-rose-600/15 hover:bg-rose-600/25 text-rose-500 border border-rose-500/30 text-[11px] font-bold"
-                            >
-                              Bounce
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-muted-foreground font-mono">
-                            {c.cleared_date || c.bounce_reason || 'Settled'}
-                          </span>
-                        )}
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground font-mono">
+                              {c.cleared_date || c.bounce_reason || 'Settled'}
+                            </span>
+                          )}
+
+                          <RowActionMenu
+                            title="Cheque Actions"
+                            items={[
+                              {
+                                id: 'mark-deposited',
+                                label: 'Mark as Deposited',
+                                icon: <Landmark className="w-3.5 h-3.5 text-sky-500" />,
+                                hidden: c.status !== CHEQUE_STATUS_PENDING,
+                                onClick: () =>
+                                  void updateChequeStatus({
+                                    cheque_id: c.cheque_id,
+                                    new_status: CHEQUE_STATUS_DEPOSITED,
+                                    target_bank_id: c.target_bank_id || bankAccountsOnly[0]?.account_id || 1,
+                                  }),
+                              },
+                              {
+                                id: 'mark-cleared',
+                                label: 'Mark as Cleared / Realized',
+                                icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />,
+                                variant: 'success',
+                                hidden: !isOpen,
+                                onClick: () => {
+                                  setClearForm({
+                                    target_bank_id:
+                                      c.target_bank_id || bankAccountsOnly[0]?.account_id || 1,
+                                    cleared_date: toLocalYMD(new Date()),
+                                  });
+                                  setClearModalCheque(c);
+                                },
+                              },
+                              {
+                                id: 'mark-bounced',
+                                label: 'Mark as Bounced',
+                                icon: <XCircle className="w-3.5 h-3.5 text-amber-500" />,
+                                variant: 'warning',
+                                hidden: !isOpen,
+                                onClick: () => {
+                                  setBounceReason('Insufficient Funds');
+                                  setBounceModalCheque(c);
+                                },
+                              },
+                              {
+                                id: 'edit-cheque',
+                                label: 'Edit Cheque Details',
+                                icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                                dividerBefore: isOpen,
+                                onClick: () => openEditCheque(c),
+                              },
+                              {
+                                id: 'print-cheque',
+                                label: 'Print Cheque Slip',
+                                icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                                onClick: () => handlePrintChequeSlip(c),
+                              },
+                              {
+                                id: 'wa-cheque',
+                                label: 'Share on WhatsApp',
+                                icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                                variant: 'success',
+                                onClick: () =>
+                                  openWhatsAppShare({
+                                    documentType: 'ACCOUNTING_VOUCHER',
+                                    title: `Cheque #${c.cheque_number}`,
+                                    refNumber: c.cheque_number,
+                                    date: c.cheque_date,
+                                    amount: c.amount,
+                                    defaultPartyId: c.party_id || null,
+                                    defaultPartyName: c.party_name || '',
+                                    defaultMessage: `Cheque Update #${c.cheque_number} (${c.direction})\nAmount: ₹${c.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\nDate: ${c.cheque_date}\nBank: ${c.bank_name || c.target_bank_name || 'Bank'}`,
+                                  }),
+                              },
+                              {
+                                id: 'delete-cheque',
+                                label: 'Delete Cheque',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                variant: 'danger',
+                                dividerBefore: true,
+                                onClick: async () => {
+                                  if (window.confirm(`Delete cheque #${c.cheque_number}?`)) {
+                                    await deleteChequeEntry(c.cheque_id);
+                                  }
+                                },
+                              },
+                            ]}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -555,8 +705,16 @@ export const ChequesSettlementsView: React.FC = () => {
         >
           <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/40">
-              <h3 className="font-bold text-base">Record Cheque Entry (PDC / Clearing)</h3>
-              <button onClick={() => setIsNewChequeOpen(false)} className="text-muted-foreground">
+              <h3 className="font-bold text-base">
+                {editingChequeId ? 'Edit Cheque Entry' : 'Record Cheque Entry (PDC / Clearing)'}
+              </h3>
+              <button
+                onClick={() => {
+                  setIsNewChequeOpen(false);
+                  setEditingChequeId(null);
+                }}
+                className="text-muted-foreground"
+              >
                 <XCircle className="w-5 h-5" />
               </button>
             </div>
@@ -660,7 +818,7 @@ export const ChequesSettlementsView: React.FC = () => {
                   type="submit"
                   className="px-5 py-2 rounded-lg bg-primary text-primary-foreground font-bold"
                 >
-                  Save Cheque
+                  {editingChequeId ? 'Update Cheque' : 'Save Cheque'}
                 </button>
               </div>
             </form>

@@ -132,6 +132,153 @@ export class BankingRepository {
       .run(entryId, params.creditCoaId, params.amount, params.creditNarration);
   }
 
+  private getTxnCashMeta(conn: SQLiteConnection): {
+    hasFromCol: boolean;
+    hasIsDeleted: boolean;
+    hasIsReconciled: boolean;
+    linkedSubquerySql: string;
+  } {
+    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
+    const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+    const hasIsDeleted = cols.some((c) => c.name === 'is_deleted');
+    const hasIsReconciled = cols.some((c) => c.name === 'is_reconciled');
+
+    const ltCols = conn.prepare('PRAGMA table_info(kb_linked_transactions)').all() as any[];
+    const hasLinkedTable = ltCols.length > 0;
+    const hasLinkedInvoice = ltCols.some((c) => c.name === 'invoice_txn_id');
+    const hasLinkedAllocated = ltCols.some((c) => c.name === 'allocated_amount');
+
+    const linkedSubquerySql = hasLinkedTable
+      ? `
+        LEFT JOIN (
+          SELECT ${hasLinkedInvoice ? 'COALESCE(lt.invoice_txn_id, lt.target_txn_id)' : 'lt.target_txn_id'} AS invoice_txn_id,
+                 COALESCE(SUM(${hasLinkedAllocated ? 'COALESCE(NULLIF(lt.allocated_amount, 0), lt.linked_amount, 0)' : 'COALESCE(lt.linked_amount, 0)'}), 0) AS linked_settled
+          FROM kb_linked_transactions lt
+          JOIN kb_transactions pt ON pt.txn_id = ${hasLinkedInvoice ? 'COALESCE(lt.payment_txn_id, lt.source_txn_id)' : 'lt.source_txn_id'}
+          WHERE pt.txn_status != 4
+            ${hasIsDeleted ? 'AND COALESCE(pt.is_deleted, 0) = 0' : ''}
+          GROUP BY ${hasLinkedInvoice ? 'COALESCE(lt.invoice_txn_id, lt.target_txn_id)' : 'lt.target_txn_id'}
+        ) lsum ON lsum.invoice_txn_id = t.txn_id
+      `
+      : 'LEFT JOIN (SELECT NULL AS invoice_txn_id, 0 AS linked_settled) lsum ON 1 = 0';
+
+    return {
+      hasFromCol,
+      hasIsDeleted,
+      hasIsReconciled,
+      linkedSubquerySql,
+    };
+  }
+
+  /**
+   * Computes cash/bank delta for a kb_transactions row.
+   * Includes bill-time Cash received/paid on Sales/POS/Purchases/Expenses/Returns
+   * AND Cash Payment-In/Out settlements without ever double-counting unpaid credit bills
+   * or leaking non-financial vouchers (Estimates, Orders, Challans, Proformas).
+   */
+  private resolveCashFlowDelta(
+    t: any,
+    accountId: number,
+    isCash: boolean
+  ): { deposit: number; withdrawal: number; typeLabel: string } | null {
+    const rawCash = Number(t.txn_cash_amount || 0);
+    const rawTotal = Number(t.txn_total_amount || 0);
+    const rawBalance = Number(t.txn_balance_amount || 0);
+    const payType = t.txn_payment_type_id !== null && t.txn_payment_type_id !== undefined
+      ? Number(t.txn_payment_type_id)
+      : 1;
+    const status = Number(t.txn_status || 1);
+
+    // Non-cash Sales / Purchases must never enter Physical Cash Drawer #1
+    if (
+      isCash &&
+      payType !== 1 &&
+      (t.txn_type === TXN_TYPE_SALE_INVOICE ||
+        t.txn_type === TXN_TYPE_POS_SALE ||
+        t.txn_type === TXN_TYPE_PURCHASE_BILL ||
+        t.txn_type === TXN_TYPE_SALE_RETURN ||
+        t.txn_type === TXN_TYPE_PURCHASE_RETURN)
+    ) {
+      return null;
+    }
+
+    const linkedSettled = Math.max(0, Number(t.linked_settled || 0));
+    const isBillOrReturnType =
+      t.txn_type === TXN_TYPE_SALE_INVOICE ||
+      t.txn_type === TXN_TYPE_POS_SALE ||
+      t.txn_type === TXN_TYPE_PURCHASE_BILL ||
+      t.txn_type === TXN_TYPE_SALE_RETURN ||
+      t.txn_type === TXN_TYPE_PURCHASE_RETURN;
+
+    let amt = 0;
+    if (isBillOrReturnType) {
+      // Subtract linked Payment-In/Payment-Out allocations because paymentRepo increments
+      // inv.txn_cash_amount when settling an invoice/bill, and the Payment-In/Out voucher itself
+      // already posts its cash flow separately.
+      const basePaid =
+        rawCash > 0
+          ? rawCash
+          : payType === 1 && status === 3 && rawBalance <= 0.01 && rawTotal > 0
+          ? rawTotal
+          : 0;
+      amt = Math.max(0, Math.round((basePaid - linkedSettled) * 100) / 100);
+    } else if (rawCash > 0) {
+      amt = rawCash;
+    } else if (
+      t.txn_type === TXN_TYPE_PAYMENT_IN ||
+      t.txn_type === TXN_TYPE_PAYMENT_OUT ||
+      t.txn_type === TXN_TYPE_EXPENSE ||
+      t.txn_type === TXN_TYPE_CASH_ADD ||
+      t.txn_type === TXN_TYPE_CASH_REDUCE ||
+      t.txn_type === TXN_TYPE_BANK_TO_BANK
+    ) {
+      if ((isCash ? payType === 1 : true) && status !== 1 && rawTotal > 0) {
+        amt = rawTotal;
+      }
+    } else {
+      // Skip non-cash-posting document types (Estimates, Orders, Challans, Proforma, Journal)
+      return null;
+    }
+
+    if (amt <= 0) return null;
+
+    switch (t.txn_type) {
+      case TXN_TYPE_SALE_INVOICE:
+      case TXN_TYPE_POS_SALE:
+        return {
+          typeLabel:
+            t.txn_type === TXN_TYPE_POS_SALE || Number(t.txn_sub_type) === 101 || Number(t.txn_sub_type) === 3
+              ? 'POS Cash Sale'
+              : 'Sale Invoice',
+          deposit: amt,
+          withdrawal: 0,
+        };
+      case TXN_TYPE_SALE_RETURN:
+        return { typeLabel: 'Credit Note Refund', deposit: 0, withdrawal: amt };
+      case TXN_TYPE_PURCHASE_BILL:
+        return { typeLabel: 'Purchase Bill', deposit: 0, withdrawal: amt };
+      case TXN_TYPE_PURCHASE_RETURN:
+        return { typeLabel: 'Debit Note Refund', deposit: amt, withdrawal: 0 };
+      case TXN_TYPE_PAYMENT_IN:
+        return { typeLabel: 'Payment-In', deposit: amt, withdrawal: 0 };
+      case TXN_TYPE_PAYMENT_OUT:
+        return { typeLabel: 'Payment-Out', deposit: 0, withdrawal: amt };
+      case TXN_TYPE_EXPENSE:
+        return { typeLabel: 'Expense', deposit: 0, withdrawal: amt };
+      case TXN_TYPE_CASH_ADD:
+        return { typeLabel: 'Balance Add (+)', deposit: amt, withdrawal: 0 };
+      case TXN_TYPE_CASH_REDUCE:
+        return { typeLabel: 'Balance Reduce (-)', deposit: 0, withdrawal: amt };
+      case TXN_TYPE_BANK_TO_BANK:
+        if (t.from_bank_account_id === accountId) {
+          return { typeLabel: 'Contra Transfer Out', deposit: 0, withdrawal: amt };
+        }
+        return { typeLabel: 'Contra Transfer In', deposit: amt, withdrawal: 0 };
+      default:
+        return null;
+    }
+  }
+
   /**
    * Computes true chronological balance for an account directly from all SQLite transactions,
    * cash adjustments, cleared cheques, and loan cash flows, and reconciles kb_bank_accounts.current_balance
@@ -145,47 +292,31 @@ export class BankingRepository {
     if (!accRow) return 0;
 
     const isCash = accountId === 1 || accRow.account_type === 2;
-    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
-    const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+    const meta = this.getTxnCashMeta(conn);
 
     let computed = Number(accRow.opening_balance || 0);
 
     const txnSql = `
-      SELECT txn_type, txn_cash_amount, bank_account_id,
-             ${hasFromCol ? 'from_bank_account_id' : 'NULL as from_bank_account_id'}
-      FROM kb_transactions
-      WHERE txn_status != 4
-        AND COALESCE(cheque_number, '') = ''
+      SELECT t.txn_type, t.txn_sub_type, t.txn_status, t.txn_cash_amount, t.txn_total_amount, t.txn_balance_amount,
+             t.txn_payment_type_id, t.bank_account_id,
+             ${meta.hasFromCol ? 't.from_bank_account_id,' : 'NULL as from_bank_account_id,'}
+             COALESCE(lsum.linked_settled, 0) as linked_settled
+      FROM kb_transactions t
+      ${meta.linkedSubquerySql}
+      WHERE t.txn_status != 4
+        ${meta.hasIsDeleted ? 'AND COALESCE(t.is_deleted, 0) = 0' : ''}
+        AND COALESCE(t.cheque_number, '') = ''
         AND (
-          bank_account_id = ?
-          ${hasFromCol ? 'OR from_bank_account_id = ?' : ''}
-          ${isCash ? 'OR (bank_account_id IS NULL AND COALESCE(txn_payment_type_id, 1) = 1 AND txn_cash_amount > 0)' : ''}
+          t.bank_account_id = ?
+          ${meta.hasFromCol ? 'OR t.from_bank_account_id = ?' : ''}
+          ${isCash ? 'OR (t.bank_account_id IS NULL AND COALESCE(t.txn_payment_type_id, 1) = 1)' : ''}
         )
     `;
-    const txns = conn.prepare(txnSql).all(...(hasFromCol ? [accountId, accountId] : [accountId])) as any[];
+    const txns = conn.prepare(txnSql).all(...(meta.hasFromCol ? [accountId, accountId] : [accountId])) as any[];
     for (const t of txns) {
-      const amt = Number(t.txn_cash_amount || 0);
-      if (amt <= 0) continue;
-      if (
-        t.txn_type === TXN_TYPE_SALE_INVOICE ||
-        t.txn_type === TXN_TYPE_POS_SALE ||
-        t.txn_type === TXN_TYPE_PURCHASE_RETURN ||
-        t.txn_type === TXN_TYPE_PAYMENT_IN ||
-        t.txn_type === TXN_TYPE_CASH_ADD
-      ) {
-        computed += amt;
-      } else if (
-        t.txn_type === TXN_TYPE_SALE_RETURN ||
-        t.txn_type === TXN_TYPE_PURCHASE_BILL ||
-        t.txn_type === TXN_TYPE_PAYMENT_OUT ||
-        t.txn_type === TXN_TYPE_EXPENSE ||
-        t.txn_type === TXN_TYPE_CASH_REDUCE
-      ) {
-        computed -= amt;
-      } else if (t.txn_type === TXN_TYPE_BANK_TO_BANK) {
-        if (t.from_bank_account_id === accountId) computed -= amt;
-        else computed += amt;
-      }
+      const delta = this.resolveCashFlowDelta(t, accountId, isCash);
+      if (!delta) continue;
+      computed += delta.deposit - delta.withdrawal;
     }
 
     if (isCash) {
@@ -747,6 +878,10 @@ export class BankingRepository {
     });
   }
 
+  public getCashInHandSummary(): CashRegisterSummary {
+    return this.getCashRegisterSummary();
+  }
+
   public getCashRegisterSummary(): CashRegisterSummary {
     const conn = this.getConn();
 
@@ -757,9 +892,36 @@ export class BankingRepository {
         ORDER BY account_id ASC LIMIT 1
       `)
       .get() as any;
-    const cashInHandBalance = cashAcc?.account_id
-      ? this.syncAccountBalanceFromLedger(Number(cashAcc.account_id))
-      : 0;
+    const cashId = cashAcc?.account_id ? Number(cashAcc.account_id) : 1;
+    const stmt = cashAcc?.account_id ? this.getAccountStatement(cashId) : null;
+    const cashInHandBalance = stmt ? stmt.closingBalance : 0;
+
+    let totalCashSalesAndPos = 0;
+    let totalCashPaymentIn = 0;
+    let totalCashAdjustmentsIn = 0;
+    let totalCashPurchasesAndExpenses = 0;
+    let totalCashPaymentOut = 0;
+    let totalCashAdjustmentsOut = 0;
+
+    if (stmt) {
+      for (const e of stmt.entries) {
+        if (e.adj_id) {
+          if (e.deposit_amount > 0) totalCashAdjustmentsIn += e.deposit_amount;
+          else totalCashAdjustmentsOut += e.withdrawal_amount;
+        } else if (e.txn_type === TXN_TYPE_SALE_INVOICE || e.txn_type === TXN_TYPE_POS_SALE) {
+          totalCashSalesAndPos += e.deposit_amount;
+        } else if (e.txn_type === TXN_TYPE_PAYMENT_IN) {
+          totalCashPaymentIn += e.deposit_amount;
+        } else if (e.txn_type === TXN_TYPE_PURCHASE_BILL || e.txn_type === TXN_TYPE_EXPENSE) {
+          totalCashPurchasesAndExpenses += e.withdrawal_amount;
+        } else if (e.txn_type === TXN_TYPE_PAYMENT_OUT) {
+          totalCashPaymentOut += e.withdrawal_amount;
+        } else {
+          if (e.deposit_amount > 0) totalCashAdjustmentsIn += e.deposit_amount;
+          if (e.withdrawal_amount > 0) totalCashAdjustmentsOut += e.withdrawal_amount;
+        }
+      }
+    }
 
     const bankRow = conn
       .prepare(`
@@ -793,6 +955,14 @@ export class BankingRepository {
 
     return {
       cashInHandBalance,
+      openingCash: stmt?.openingBalance ?? 0,
+      totalCashSalesAndPos: Math.round(totalCashSalesAndPos * 100) / 100,
+      totalCashPaymentIn: Math.round(totalCashPaymentIn * 100) / 100,
+      totalCashAdjustmentsIn: Math.round(totalCashAdjustmentsIn * 100) / 100,
+      totalCashPurchasesAndExpenses: Math.round(totalCashPurchasesAndExpenses * 100) / 100,
+      totalCashPaymentOut: Math.round(totalCashPaymentOut * 100) / 100,
+      totalCashAdjustmentsOut: Math.round(totalCashAdjustmentsOut * 100) / 100,
+      netCashInHand: cashInHandBalance,
       totalBankBalance,
       pendingChequesInwardCount: Number(inCheques?.count || 0),
       pendingChequesInwardAmount: Number(inCheques?.total || 0),
@@ -872,6 +1042,139 @@ export class BankingRepository {
         description: row.description || '',
         created_at: row.created_at || '',
       };
+    });
+  }
+
+  public updateCashAdjustment(adjId: number, rawInput: AdjustCashInput): CashAdjustment {
+    const input = AdjustCashSchema.parse(rawInput);
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT * FROM kb_cash_adjustments WHERE adj_id = ?')
+        .get(adjId) as any;
+      if (!existing) throw new Error(`Cash adjustment #${adjId} not found`);
+
+      conn
+        .prepare(
+          `UPDATE kb_cash_adjustments
+           SET adj_date = ?, adj_type = ?, amount = ?, description = ?
+           WHERE adj_id = ?`
+        )
+        .run(input.adj_date, input.adj_type, input.amount, input.description || '', adjId);
+
+      const isAdd = input.adj_type === TXN_TYPE_CASH_ADD;
+      const refNum = `CADJ-${String(adjId).padStart(4, '0')}`;
+      const desc =
+        input.description || (isAdd ? 'Cash Drawer Addition / Capital In' : 'Cash Drawer Reduction / Drawings');
+
+      // Update corresponding double-entry journal voucher
+      const jvRow = conn
+        .prepare('SELECT entry_id FROM journal_entries WHERE reference_number = ?')
+        .get(refNum) as any;
+      if (jvRow?.entry_id) {
+        conn
+          .prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?')
+          .run(jvRow.entry_id);
+        conn
+          .prepare('DELETE FROM journal_entries WHERE entry_id = ?')
+          .run(jvRow.entry_id);
+      }
+
+      const cashCoaId = this.getOrCreateCoaId(conn, '1010', 'Cash-in-Hand', 'ASSET');
+      const equityCoaId = this.getOrCreateCoaId(conn, '3010', "Owner's Capital / Equity", 'EQUITY');
+      this.postDoubleEntry(conn, {
+        entryNumber: `JV-${refNum}`,
+        entryDate: input.adj_date,
+        referenceNumber: refNum,
+        notes: desc,
+        debitCoaId: isAdd ? cashCoaId : equityCoaId,
+        creditCoaId: isAdd ? equityCoaId : cashCoaId,
+        amount: input.amount,
+        debitNarration: desc,
+        creditNarration: desc,
+      });
+
+      this.syncAccountBalanceFromLedger(1);
+
+      const row = conn
+        .prepare('SELECT * FROM kb_cash_adjustments WHERE adj_id = ?')
+        .get(adjId) as any;
+      return {
+        adj_id: row.adj_id,
+        adj_date: row.adj_date,
+        adj_type: row.adj_type,
+        amount: Number(row.amount || 0),
+        description: row.description || '',
+        created_at: row.created_at || '',
+      };
+    });
+  }
+
+  public deleteCashAdjustment(adjId: number): boolean {
+    const conn = this.getConn();
+
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT adj_id FROM kb_cash_adjustments WHERE adj_id = ?')
+        .get(adjId) as any;
+      if (!existing) return false;
+
+      conn.prepare('DELETE FROM kb_cash_adjustments WHERE adj_id = ?').run(adjId);
+
+      const refNum = `CADJ-${String(adjId).padStart(4, '0')}`;
+      const jvRow = conn
+        .prepare('SELECT entry_id FROM journal_entries WHERE reference_number = ?')
+        .get(refNum) as any;
+      if (jvRow?.entry_id) {
+        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jvRow.entry_id);
+        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jvRow.entry_id);
+      }
+
+      this.syncAccountBalanceFromLedger(1);
+      return true;
+    });
+  }
+
+  public toggleBankEntryReconciled(txnId: number): boolean {
+    const conn = this.getConn();
+    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
+    if (!cols.some((c) => c.name === 'is_reconciled')) {
+      conn.exec('ALTER TABLE kb_transactions ADD COLUMN is_reconciled INTEGER DEFAULT 0;');
+    }
+    const row = conn
+      .prepare('SELECT COALESCE(is_reconciled, 0) as rec FROM kb_transactions WHERE txn_id = ?')
+      .get(txnId) as any;
+    if (!row) return false;
+    const nextVal = Number(row.rec) === 1 ? 0 : 1;
+    conn.prepare('UPDATE kb_transactions SET is_reconciled = ? WHERE txn_id = ?').run(nextVal, txnId);
+    return nextVal === 1;
+  }
+
+  public deleteBankTransactionEntry(txnId: number): boolean {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT txn_id, bank_account_id FROM kb_transactions WHERE txn_id = ?')
+        .get(txnId) as any;
+      if (!existing) return false;
+
+      conn.prepare('UPDATE kb_transactions SET txn_status = 4 WHERE txn_id = ?').run(txnId);
+      const jvs = conn
+        .prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?')
+        .all(txnId) as any[];
+      for (const jv of jvs) {
+        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jv.entry_id);
+        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jv.entry_id);
+      }
+
+      const activeAccounts = conn
+        .prepare('SELECT account_id FROM kb_bank_accounts WHERE is_active = 1')
+        .all() as any[];
+      for (const a of activeAccounts) {
+        this.syncAccountBalanceFromLedger(Number(a.account_id));
+      }
+      return true;
     });
   }
 
@@ -1069,100 +1372,52 @@ export class BankingRepository {
 
     const rawEvents: Array<Omit<AccountStatementEntry, 'running_balance'> & { sortOrder: number }> = [];
 
-    const cols = conn.prepare('PRAGMA table_info(kb_transactions)').all() as any[];
-    const hasFromCol = cols.some((c) => c.name === 'from_bank_account_id');
+    const meta = this.getTxnCashMeta(conn);
     const isCash = accountId === 1 || account.account_type === 'CASH';
 
-    // 1. Transactions touching this account (Sales/Purchases/Payments/Expenses/Contra/Bank Adj)
+    // 1. Transactions touching this account (Sales/POS/Purchases/Payments/Expenses/Contra/Bank Adj)
     const txnSql = `
-      SELECT t.txn_id, t.txn_type, t.txn_date, t.txn_cash_amount, t.txn_ref_number_char,
-             t.txn_description, t.bank_account_id,
-             ${hasFromCol ? 't.from_bank_account_id,' : 'NULL as from_bank_account_id,'}
-             t.cheque_number, n.full_name as party_name
+      SELECT t.txn_id, t.txn_type, t.txn_sub_type, t.txn_status, t.txn_date,
+             t.txn_cash_amount, t.txn_total_amount, t.txn_balance_amount,
+             t.txn_payment_type_id, t.txn_ref_number_char, t.txn_description, t.bank_account_id,
+             ${meta.hasFromCol ? 't.from_bank_account_id,' : 'NULL as from_bank_account_id,'}
+             ${meta.hasIsReconciled ? 'COALESCE(t.is_reconciled, 0) as is_reconciled,' : '0 as is_reconciled,'}
+             t.cheque_number, n.full_name as party_name,
+             COALESCE(lsum.linked_settled, 0) as linked_settled
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
+      ${meta.linkedSubquerySql}
       WHERE t.txn_status != 4
+        ${meta.hasIsDeleted ? 'AND COALESCE(t.is_deleted, 0) = 0' : ''}
         AND COALESCE(t.cheque_number, '') = ''
         AND (
           t.bank_account_id = ?
-          ${hasFromCol ? 'OR t.from_bank_account_id = ?' : ''}
-          ${isCash ? 'OR (t.bank_account_id IS NULL AND COALESCE(t.txn_payment_type_id, 1) = 1 AND t.txn_cash_amount > 0)' : ''}
+          ${meta.hasFromCol ? 'OR t.from_bank_account_id = ?' : ''}
+          ${isCash ? 'OR (t.bank_account_id IS NULL AND COALESCE(t.txn_payment_type_id, 1) = 1)' : ''}
         )
       ORDER BY t.txn_date ASC, t.txn_id ASC
     `;
 
-    const txnParams = hasFromCol ? [accountId, accountId] : [accountId];
+    const txnParams = meta.hasFromCol ? [accountId, accountId] : [accountId];
     const txns = conn.prepare(txnSql).all(...txnParams) as any[];
 
     for (const t of txns) {
-      const amt = Number(t.txn_cash_amount || 0);
-      if (amt <= 0) continue;
-
-      let typeLabel = 'Transaction';
-      let deposit = 0;
-      let withdrawal = 0;
-
-      switch (t.txn_type) {
-        case TXN_TYPE_SALE_INVOICE:
-        case TXN_TYPE_POS_SALE:
-          typeLabel = t.txn_type === TXN_TYPE_POS_SALE ? 'POS Sale' : 'Sale Invoice';
-          deposit = amt;
-          break;
-        case TXN_TYPE_SALE_RETURN:
-          typeLabel = 'Credit Note Refund';
-          withdrawal = amt;
-          break;
-        case TXN_TYPE_PURCHASE_BILL:
-          typeLabel = 'Purchase Bill';
-          withdrawal = amt;
-          break;
-        case TXN_TYPE_PURCHASE_RETURN:
-          typeLabel = 'Debit Note Refund';
-          deposit = amt;
-          break;
-        case TXN_TYPE_PAYMENT_IN:
-          typeLabel = 'Payment-In';
-          deposit = amt;
-          break;
-        case TXN_TYPE_PAYMENT_OUT:
-          typeLabel = 'Payment-Out';
-          withdrawal = amt;
-          break;
-        case TXN_TYPE_EXPENSE:
-          typeLabel = 'Expense';
-          withdrawal = amt;
-          break;
-        case TXN_TYPE_CASH_ADD:
-          typeLabel = 'Balance Add (+)';
-          deposit = amt;
-          break;
-        case TXN_TYPE_CASH_REDUCE:
-          typeLabel = 'Balance Reduce (-)';
-          withdrawal = amt;
-          break;
-        case TXN_TYPE_BANK_TO_BANK:
-          if (t.from_bank_account_id === accountId) {
-            typeLabel = 'Contra Transfer Out';
-            withdrawal = amt;
-          } else {
-            typeLabel = 'Contra Transfer In';
-            deposit = amt;
-          }
-          break;
-        default:
-          deposit = amt;
-      }
+      const delta = this.resolveCashFlowDelta(t, accountId, isCash);
+      if (!delta) continue;
 
       rawEvents.push({
-        id: `TXN-${t.txn_id}-${withdrawal > 0 ? 'W' : 'D'}`,
+        id: `TXN-${t.txn_id}-${delta.withdrawal > 0 ? 'W' : 'D'}`,
         txn_id: t.txn_id,
         txn_type: t.txn_type,
-        type_label: typeLabel,
+        adj_id: null,
+        adj_type: null,
+        is_reconciled: Number(t.is_reconciled) === 1,
+        type_label: delta.typeLabel,
         ref_number: t.txn_ref_number_char || `#${t.txn_id}`,
-        party_or_desc: t.party_name || t.txn_description || typeLabel,
+        party_or_desc: t.party_name || t.txn_description || delta.typeLabel,
         entry_date: String(t.txn_date || '').slice(0, 10),
-        deposit_amount: deposit,
-        withdrawal_amount: withdrawal,
+        deposit_amount: delta.deposit,
+        withdrawal_amount: delta.withdrawal,
         sortOrder: t.txn_id,
       });
     }
@@ -1178,6 +1433,9 @@ export class BankingRepository {
           id: `CADJ-${a.adj_id}`,
           txn_id: null,
           txn_type: a.adj_type,
+          adj_id: Number(a.adj_id),
+          adj_type: Number(a.adj_type),
+          is_reconciled: true,
           type_label: isAdd ? 'Cash Add (+)' : 'Cash Reduce (-)',
           ref_number: `CADJ-${String(a.adj_id).padStart(4, '0')}`,
           party_or_desc: a.description || (isAdd ? 'Cash Added' : 'Cash Reduced'),
@@ -1270,6 +1528,9 @@ export class BankingRepository {
         id: ev.id,
         txn_id: ev.txn_id,
         txn_type: ev.txn_type,
+        adj_id: ev.adj_id ?? null,
+        adj_type: ev.adj_type ?? null,
+        is_reconciled: ev.is_reconciled ?? false,
         type_label: ev.type_label,
         ref_number: ev.ref_number,
         party_or_desc: ev.party_or_desc,
@@ -1552,6 +1813,92 @@ export class BankingRepository {
         .prepare('UPDATE kb_cheque_register SET status = ?, target_bank_id = ? WHERE cheque_id = ?')
         .run(newStatus, targetBankId, input.cheque_id);
 
+      return true;
+    });
+  }
+
+  public updateChequeEntry(
+    chequeId: number,
+    data: Partial<CreateChequeInput>
+  ): ChequeRecord {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT * FROM kb_cheque_register WHERE cheque_id = ?')
+        .get(chequeId) as any;
+      if (!existing) throw new Error(`Cheque #${chequeId} not found`);
+
+      conn
+        .prepare(`
+          UPDATE kb_cheque_register SET
+            cheque_number = ?,
+            cheque_date = ?,
+            bank_name = ?,
+            direction = ?,
+            amount = ?,
+            party_id = ?,
+            target_bank_id = ?
+          WHERE cheque_id = ?
+        `)
+        .run(
+          data.cheque_number ?? existing.cheque_number,
+          data.cheque_date ?? existing.cheque_date,
+          data.bank_name ?? existing.bank_name,
+          data.direction ?? existing.direction,
+          data.amount ?? existing.amount,
+          data.party_id !== undefined ? data.party_id : existing.party_id,
+          data.target_bank_id !== undefined ? data.target_bank_id : existing.target_bank_id,
+          chequeId
+        );
+
+      if (existing.target_bank_id && existing.status === CHEQUE_STATUS_CLEARED) {
+        this.syncAccountBalanceFromLedger(Number(existing.target_bank_id));
+      }
+      if (data.target_bank_id && data.target_bank_id !== existing.target_bank_id) {
+        this.syncAccountBalanceFromLedger(Number(data.target_bank_id));
+      }
+
+      const row = conn
+        .prepare(`
+          SELECT c.*, n.full_name as party_name, b.account_name as target_bank_name
+          FROM kb_cheque_register c
+          LEFT JOIN kb_names n ON c.party_id = n.name_id
+          LEFT JOIN kb_bank_accounts b ON c.target_bank_id = b.account_id
+          WHERE c.cheque_id = ?
+        `)
+        .get(chequeId) as any;
+      return {
+        cheque_id: row.cheque_id,
+        txn_id: row.txn_id,
+        party_id: row.party_id,
+        party_name: row.party_name || '',
+        cheque_number: row.cheque_number,
+        cheque_date: row.cheque_date,
+        bank_name: row.bank_name || '',
+        direction: row.direction,
+        amount: Number(row.amount || 0),
+        status: row.status,
+        target_bank_id: row.target_bank_id,
+        target_bank_name: row.target_bank_name || '',
+        cleared_date: row.cleared_date,
+        bounce_reason: row.bounce_reason,
+        created_at: row.created_at || '',
+      };
+    });
+  }
+
+  public deleteChequeEntry(chequeId: number): boolean {
+    const conn = this.getConn();
+    return conn.transaction(() => {
+      const existing = conn
+        .prepare('SELECT cheque_id, status, target_bank_id FROM kb_cheque_register WHERE cheque_id = ?')
+        .get(chequeId) as any;
+      if (!existing) return false;
+
+      conn.prepare('DELETE FROM kb_cheque_register WHERE cheque_id = ?').run(chequeId);
+      if (existing.status === CHEQUE_STATUS_CLEARED && existing.target_bank_id) {
+        this.syncAccountBalanceFromLedger(Number(existing.target_bank_id));
+      }
       return true;
     });
   }

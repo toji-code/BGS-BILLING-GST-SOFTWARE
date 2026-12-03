@@ -34,6 +34,7 @@ import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { PrintPreviewTarget } from '../../types/print';
 import { exportReportToExcel } from '../../utils/export-utils';
 import { AdjustStockModal } from '../items/AdjustStockModal';
@@ -1052,31 +1053,29 @@ export const WarehousesView: React.FC = () => {
                               <td className="py-2.5 px-4 text-right font-mono font-semibold text-foreground">
                                 ₹{row.stock_value.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
-                              <td className="py-2.5 px-4 text-right">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={stores.length < 2 || row.quantity <= 0}
-                                    onClick={() => openTransferModal({ fromStoreId: row.store_id, itemId: row.item_id })}
-                                    className="px-2 py-1 rounded-md border border-border bg-secondary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-40 text-[11px] font-semibold inline-flex items-center gap-1"
-                                    title="Transfer this item from this warehouse"
-                                  >
-                                    <ArrowRightLeft className="w-3 h-3" />
-                                    Transfer
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const fullItem = items.find((i) => (i.item_id || i.id) === row.item_id);
-                                      if (fullItem) setAdjustModalItem(fullItem);
-                                    }}
-                                    className="px-2 py-1 rounded-md border border-border bg-secondary/40 hover:bg-secondary text-[11px] font-semibold inline-flex items-center gap-1"
-                                    title="Adjust stock in warehouse"
-                                  >
-                                    <SlidersHorizontal className="w-3 h-3" />
-                                    Adjust
-                                  </button>
-                                </div>
+                              <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                <RowActionMenu
+                                  title="Warehouse Item Actions"
+                                  items={[
+                                    {
+                                      id: 'transfer-item',
+                                      label: 'Transfer to Another Godown',
+                                      icon: <ArrowRightLeft className="w-3.5 h-3.5 text-sky-500" />,
+                                      disabled: stores.length < 2 || row.quantity <= 0,
+                                      onClick: () =>
+                                        openTransferModal({ fromStoreId: row.store_id, itemId: row.item_id }),
+                                    },
+                                    {
+                                      id: 'adjust-item',
+                                      label: 'Adjust Warehouse Stock',
+                                      icon: <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-500" />,
+                                      onClick: () => {
+                                        const fullItem = items.find((i) => (i.item_id || i.id) === row.item_id);
+                                        if (fullItem) setAdjustModalItem(fullItem);
+                                      },
+                                    },
+                                  ]}
+                                />
                               </td>
                             </tr>
                           );
@@ -1152,25 +1151,25 @@ export const WarehousesView: React.FC = () => {
                               {t.total_quantity}
                             </td>
                             <td className="py-2.5 px-4 text-muted-foreground truncate max-w-[200px]">{t.notes || '—'}</td>
-                            <td className="py-2.5 px-4 text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleShareTransferChallanWhatsApp(t.transfer_id)}
-                                  className="px-2 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 text-[11px] font-semibold inline-flex items-center gap-1"
-                                  title="Share Transfer Challan via WhatsApp"
-                                >
-                                  <MessageSquare className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openTransferChallanPrint(t.transfer_id)}
-                                  className="px-2.5 py-1 rounded-md border border-border bg-secondary/40 hover:bg-primary/10 hover:text-primary text-[11px] font-semibold inline-flex items-center gap-1"
-                                >
-                                  <Printer className="w-3 h-3" />
-                                  Challan
-                                </button>
-                              </div>
+                            <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <RowActionMenu
+                                title="Transfer Challan Actions"
+                                items={[
+                                  {
+                                    id: 'print-challan',
+                                    label: 'Print Transfer Challan',
+                                    icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                                    onClick: () => openTransferChallanPrint(t.transfer_id),
+                                  },
+                                  {
+                                    id: 'wa-challan',
+                                    label: 'Share Challan on WhatsApp',
+                                    icon: <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />,
+                                    variant: 'success',
+                                    onClick: () => void handleShareTransferChallanWhatsApp(t.transfer_id),
+                                  },
+                                ]}
+                              />
                             </td>
                           </tr>
                         ))

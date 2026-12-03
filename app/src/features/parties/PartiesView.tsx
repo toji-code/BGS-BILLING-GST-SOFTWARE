@@ -24,7 +24,10 @@ import {
   User,
   Users,
   MessageSquare,
+  DollarSign,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useCompanyStore } from '../../store/company.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
@@ -32,7 +35,7 @@ import { PrintPreviewTarget } from '../../types/print';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 
 export const PartiesView: React.FC = () => {
-  const { openEditableTransaction } = useUIStore();
+  const { openEditableTransaction, setCurrentRoute } = useUIStore();
   const { activeCompany } = useCompanyStore();
   const { openWhatsAppShare } = useWhatsAppShareStore();
   const {
@@ -154,6 +157,99 @@ export const PartiesView: React.FC = () => {
   const getGroupTitle = (groupId?: number) => {
     const found = groups.find((g) => g.group_id === groupId);
     return found ? found.group_name : 'General';
+  };
+
+  const openPartyStatementPrint = (party: Party, txns: PartyStatementItem[]) => {
+    setPrintTarget({
+      kind: 'report',
+      report: {
+        title: `PARTY LEDGER STATEMENT — ${party.full_name}`,
+        subtitle: `${party.name_state || ''} ${party.phone_number ? `• Ph: ${party.phone_number}` : ''} ${party.name_gstin_number ? `• GSTIN: ${party.name_gstin_number}` : ''}`.trim(),
+        summaryCards: [
+          { label: 'Total Entries', value: `${txns.length}` },
+          {
+            label: 'Closing Balance',
+            value: `₹${Math.abs(party.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${(party.amount || 0) >= 0 ? 'Rec.' : 'Pay.'}`,
+          },
+        ],
+        columns: [
+          { key: 'date', label: 'Date', isMono: true },
+          { key: 'ref', label: 'Ref No', isMono: true },
+          { key: 'type', label: 'Type' },
+          { key: 'debit', label: 'Debit (₹)', align: 'right', isCurrency: true },
+          { key: 'credit', label: 'Credit (₹)', align: 'right', isCurrency: true },
+          { key: 'balance', label: 'Running Bal (₹)', align: 'right', isCurrency: true },
+        ],
+        rows: txns.map((tx) => ({
+          date: tx.date,
+          ref: tx.voucher_number || '—',
+          type: tx.voucher_type || String(tx.txn_type || ''),
+          debit: tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+          credit: tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+          balance: `₹${tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        })),
+      },
+    });
+  };
+
+  const sharePartyViaWhatsApp = async (party: Party, mode: 'REMINDER' | 'STATEMENT') => {
+    const bal = Number(party.amount || 0);
+    const absBal = Math.abs(bal);
+    const compName = activeCompany?.name || 'Our Business';
+    const isRec = bal >= 0;
+    let txns = selectedParty?.name_id === party.name_id ? partyTransactions : [];
+    if (txns.length === 0 && party.name_id && window.api?.getPartyStatement) {
+      try {
+        const res = await window.api.getPartyStatement({ partyId: party.name_id });
+        if (res.success && res.data) txns = res.data.transactions || [];
+      } catch {
+        txns = [];
+      }
+    }
+    openWhatsAppShare({
+      documentType: mode === 'REMINDER' ? 'PARTY_REMINDER' : 'PARTY_STATEMENT',
+      title:
+        mode === 'REMINDER'
+          ? `WhatsApp Balance Reminder — ${party.full_name}`
+          : `Share Party Statement — ${party.full_name}`,
+      refNumber: `${party.full_name.replace(/\s+/g, '_')}_Statement`,
+      amount: absBal,
+      balanceDue: isRec ? absBal : 0,
+      defaultPartyId: party.name_id,
+      defaultPartyName: party.full_name,
+      defaultPhone: party.phone_number || '',
+      defaultMessage:
+        mode === 'REMINDER'
+          ? `Dear ${party.full_name},\n\nFriendly payment reminder from ${compName}.\nYour current outstanding balance is ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.\n\nPlease find your ledger statement attached. Thank you!`
+          : `Hello ${party.full_name},\n\nPlease find attached your Party Ledger Statement from ${compName}.\nClosing Balance: ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${isRec ? '(Receivable)' : '(Payable)'}.\n\nThank you for your association!`,
+      pdfHtmlBuilder: () =>
+        buildGenericReportAttachmentHtml({
+          title: `PARTY LEDGER STATEMENT — ${party.full_name}`,
+          subtitle: `Entries: ${txns.length} | Closing Balance: ₹${absBal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ${isRec ? '(Receivable)' : '(Payable)'}`,
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          columns: [
+            { key: 'date', label: 'Date' },
+            { key: 'ref', label: 'Ref No' },
+            { key: 'type', label: 'Type' },
+            { key: 'debit', label: 'Debit (₹)', align: 'right' },
+            { key: 'credit', label: 'Credit (₹)', align: 'right' },
+            { key: 'balance', label: 'Running Bal (₹)', align: 'right' },
+          ],
+          rows: txns.map((tx) => ({
+            date: tx.date,
+            ref: tx.voucher_number || '—',
+            type: tx.voucher_type || String(tx.txn_type || ''),
+            debit: tx.debit > 0 ? `₹${tx.debit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+            credit: tx.credit > 0 ? `₹${tx.credit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—',
+            balance: `₹${tx.running_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+          })),
+        }),
+      pdfFileName: `Statement_${party.full_name.replace(/\s+/g, '_')}`,
+      includeUpiQrOption: isRec && absBal > 0,
+      upiAmount: isRec ? absBal : 0,
+    });
   };
 
   return (
@@ -330,25 +426,97 @@ export const PartiesView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      {isReceivable && (
-                        <span className="text-xs font-semibold text-amber-500 block">
-                          ₹{party.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        {isReceivable && (
+                          <span className="text-xs font-semibold text-amber-500 block">
+                            ₹{party.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </span>
+                        )}
+                        {isPayable && (
+                          <span className="text-xs font-semibold text-emerald-500 block">
+                            ₹{Math.abs(party.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </span>
+                        )}
+                        {!isReceivable && !isPayable && (
+                          <span className="text-xs text-muted-foreground font-medium block">
+                            Settled
+                          </span>
+                        )}
+                        <span className="text-[10px] text-muted-foreground/70 block">
+                          {isReceivable ? 'To Receive' : isPayable ? 'To Pay' : '₹0.00'}
                         </span>
-                      )}
-                      {isPayable && (
-                        <span className="text-xs font-semibold text-emerald-500 block">
-                          ₹{Math.abs(party.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </span>
-                      )}
-                      {!isReceivable && !isPayable && (
-                        <span className="text-xs text-muted-foreground font-medium block">
-                          Settled
-                        </span>
-                      )}
-                      <span className="text-[10px] text-muted-foreground/70 block">
-                        {isReceivable ? 'To Receive' : isPayable ? 'To Pay' : '₹0.00'}
-                      </span>
+                      </div>
+
+                      <RowActionMenu
+                        title="Party Actions"
+                        buttonClassName="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+                        items={[
+                          {
+                            id: 'edit-party',
+                            label: 'Edit Party',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => openEditModal(party),
+                          },
+                          {
+                            id: 'view-stmt',
+                            label: 'View Party Statement',
+                            icon: <FileText className="w-3.5 h-3.5 text-sky-500" />,
+                            onClick: () => {
+                              selectParty(party);
+                              setActiveTab('transactions');
+                            },
+                          },
+                          {
+                            id: 'wa-reminder',
+                            label: 'Send Balance Reminder',
+                            icon: <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            hidden: !(isReceivable && party.amount > 0),
+                            onClick: () => void sharePartyViaWhatsApp(party, 'REMINDER'),
+                          },
+                          {
+                            id: 'wa-stmt',
+                            label: 'Share Statement (WhatsApp)',
+                            icon: <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            onClick: () => void sharePartyViaWhatsApp(party, 'STATEMENT'),
+                          },
+                          {
+                            id: 'rec-pay',
+                            label: party.name_type === 2 || isPayable ? 'Record Payment-Out' : 'Record Payment-In',
+                            icon: <DollarSign className="w-3.5 h-3.5 text-primary" />,
+                            onClick: () => {
+                              selectParty(party);
+                              setCurrentRoute(
+                                party.name_type === 2 || isPayable ? 'purchase-payment-out' : 'sales-payment-in'
+                              );
+                            },
+                          },
+                          {
+                            id: 'print-stmt',
+                            label: 'Print Statement',
+                            icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: async () => {
+                              selectParty(party);
+                              if (party.name_id && window.api?.getPartyStatement) {
+                                const res = await window.api.getPartyStatement({ partyId: party.name_id });
+                                if (res.success && res.data) {
+                                  openPartyStatementPrint(party, res.data.transactions || []);
+                                }
+                              }
+                            },
+                          },
+                          {
+                            id: 'del-party',
+                            label: 'Delete / Archive Party',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            onClick: () => void handleArchive(party),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
                 );

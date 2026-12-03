@@ -8,8 +8,12 @@ import {
   Trash2,
   XCircle,
   TrendingUp,
+  Printer,
+  MessageCircle,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { useBankingStore } from '../../store/banking.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { LoanAccount, LoanTransactionRecord } from '../../types/banking';
 import { PrintPreviewTarget } from '../../types/print';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
@@ -36,7 +40,9 @@ export const LoanAccountsView: React.FC = () => {
     topUpLoan,
     recordLoanPayment,
     deleteLoan,
+    deleteLoanTransaction,
   } = useBankingStore();
+  const { openWhatsAppShare } = useWhatsAppShareStore();
 
   const [selectedLoanId, setSelectedLoanId] = useState<number | null>(null);
   const [selectedLoanDetail, setSelectedLoanDetail] = useState<LoanAccount | null>(null);
@@ -175,6 +181,47 @@ export const LoanAccountsView: React.FC = () => {
       notes: '',
     });
     setIsLoanModalOpen(true);
+  };
+
+  const openEmiModalForLoan = (l: LoanAccount) => {
+    setSelectedLoanId(l.loan_id);
+    const defaultBank = accounts.find((a) => a.account_id > 1)?.account_id || 1;
+    setEmiForm({
+      principal_paid: 0,
+      interest_paid: 0,
+      payment_date: toLocalYMD(new Date()),
+      payment_mode: defaultBank === 1 ? 'CASH' : 'BANK',
+      bank_account_id: defaultBank,
+      ref_no: '',
+      notes: '',
+    });
+    setIsEmiModalOpen(true);
+  };
+
+  const openTopUpModalForLoan = (l: LoanAccount) => {
+    setSelectedLoanId(l.loan_id);
+    const defaultBank = accounts.find((a) => a.account_id > 1)?.account_id || 1;
+    setTopUpForm({
+      amount: 0,
+      payment_date: toLocalYMD(new Date()),
+      payment_mode: defaultBank === 1 ? 'CASH' : 'BANK',
+      bank_account_id: defaultBank,
+      notes: '',
+    });
+    setIsTopUpOpen(true);
+  };
+
+  const handleShareLoanWhatsApp = (l: LoanAccount) => {
+    const remaining = Number(l.remaining_balance ?? l.current_balance ?? 0);
+    openWhatsAppShare({
+      documentType: 'REPORT',
+      title: `Loan Statement — ${l.account_name}`,
+      refNumber: l.account_number || `LOAN-${l.loan_id}`,
+      date: toLocalYMD(new Date()),
+      amount: remaining,
+      defaultPartyName: l.lender_borrower_name,
+      defaultMessage: `Loan Account Summary: ${l.account_name} (${l.lender_borrower_name})\nSanctioned: ₹${l.principal_amount.toLocaleString('en-IN')}\nRemaining Balance: ₹${remaining.toLocaleString('en-IN', { minimumFractionDigits: 2 })}\nInterest: ${l.interest_rate}% p.a.`,
+    });
   };
 
   const openEditLoan = (l: LoanAccount) => {
@@ -339,11 +386,18 @@ export const LoanAccountsView: React.FC = () => {
                 const isSelected = activeLoan?.loan_id === l.loan_id;
                 const rem = Number(l.remaining_balance ?? l.current_balance ?? 0);
                 return (
-                  <button
+                  <div
                     key={l.loan_id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedLoanId(l.loan_id)}
-                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2 transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedLoanId(l.loan_id);
+                      }
+                    }}
+                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-sky-50 dark:bg-sky-950/35 border-l-4 border-sky-600'
                         : 'hover:bg-secondary/40 border-l-4 border-transparent'
@@ -364,13 +418,67 @@ export const LoanAccountsView: React.FC = () => {
                         {l.loan_type} {l.is_closed === 1 ? '• CLOSED' : ''}
                       </span>
                     </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-xs font-mono font-bold text-foreground block">
-                        ₹{rem.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">{l.interest_rate}% p.a.</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <span className="text-xs font-mono font-bold text-foreground block">
+                          ₹{rem.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">{l.interest_rate}% p.a.</span>
+                      </div>
+                      <RowActionMenu
+                        title="Loan Account Actions"
+                        buttonClassName="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/80 transition-colors"
+                        items={[
+                          {
+                            id: 'record-emi',
+                            label: 'Record EMI Payment',
+                            icon: <DollarSign className="w-3.5 h-3.5 text-emerald-500" />,
+                            onClick: () => openEmiModalForLoan(l),
+                          },
+                          {
+                            id: 'top-up',
+                            label: 'Record Disbursement / Top-Up',
+                            icon: <TrendingUp className="w-3.5 h-3.5 text-sky-500" />,
+                            onClick: () => openTopUpModalForLoan(l),
+                          },
+                          {
+                            id: 'edit-loan',
+                            label: 'Edit Loan Account',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => openEditLoan(l),
+                          },
+                          {
+                            id: 'print-loan',
+                            label: 'Print Loan Statement',
+                            icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: () => {
+                              setSelectedLoanId(l.loan_id);
+                              setTimeout(handlePrintLoan, 80);
+                            },
+                          },
+                          {
+                            id: 'wa-loan',
+                            label: 'Share Statement on WhatsApp',
+                            icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            onClick: () => handleShareLoanWhatsApp(l),
+                          },
+                          {
+                            id: 'del-loan',
+                            label: 'Delete Loan Account',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            onClick: async () => {
+                              if (window.confirm(`Delete loan account "${l.account_name}"?`)) {
+                                await deleteLoan(l.loan_id);
+                              }
+                            },
+                          },
+                        ]}
+                      />
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -546,52 +654,104 @@ export const LoanAccountsView: React.FC = () => {
                         <SortableTh label="Total Paid (₹)" sortKey="total" sortState={sortState} onSort={toggleSort} align="right" />
                         <SortableTh label="Mode / Account" sortKey="mode" sortState={sortState} onSort={toggleSort} />
                         <th className="py-2.5 px-3">Ref / Notes</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
                       {sortedItems.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                          <td colSpan={8} className="py-12 text-center text-muted-foreground">
                             No loan repayments or disbursal logs recorded in this period.
                           </td>
                         </tr>
                       ) : (
-                        sortedItems.map((p) => (
-                          <tr key={p.txn_id} className="hover:bg-primary/5">
-                            <td className="py-2.5 px-3 font-mono text-muted-foreground">{p.payment_date}</td>
-                            <td className="py-2.5 px-3">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${
-                                  p.txn_kind === 'DISBURSAL' || p.txn_kind === 'TOP_UP'
-                                    ? 'bg-blue-500/10 text-blue-500'
-                                    : 'bg-emerald-500/10 text-emerald-600'
-                                }`}
-                              >
-                                {p.txn_kind === 'DISBURSAL'
-                                  ? 'Loan Disbursal'
-                                  : p.txn_kind === 'TOP_UP'
-                                    ? 'Additional Top-Up'
-                                    : 'EMI Payment'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-semibold">
-                              ₹{(p.principal_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono text-amber-600">
-                              ₹{(p.interest_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
-                              ₹{((p.principal_paid || 0) + (p.interest_paid || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              {p.bank_account_name || p.payment_mode}
-                            </td>
-                            <td className="py-2.5 px-3 text-muted-foreground">
-                              {p.ref_no ? `[${p.ref_no}] ` : ''}
-                              {p.notes || '—'}
-                            </td>
-                          </tr>
-                        ))
+                        sortedItems.map((p) => {
+                          const totalAmt = Number(p.principal_paid || 0) + Number(p.interest_paid || 0);
+                          return (
+                            <tr key={p.txn_id} className="hover:bg-primary/5">
+                              <td className="py-2.5 px-3 font-mono text-muted-foreground">{p.payment_date}</td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                                    p.txn_kind === 'DISBURSAL' || p.txn_kind === 'TOP_UP'
+                                      ? 'bg-blue-500/10 text-blue-500'
+                                      : 'bg-emerald-500/10 text-emerald-600'
+                                  }`}
+                                >
+                                  {p.txn_kind === 'DISBURSAL'
+                                    ? 'Loan Disbursal'
+                                    : p.txn_kind === 'TOP_UP'
+                                      ? 'Additional Top-Up'
+                                      : 'EMI Payment'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-semibold">
+                                ₹{(p.principal_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono text-amber-600">
+                                ₹{(p.interest_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
+                                ₹{totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {p.bank_account_name || p.payment_mode}
+                              </td>
+                              <td className="py-2.5 px-3 text-muted-foreground">
+                                {p.ref_no ? `[${p.ref_no}] ` : ''}
+                                {p.notes || '—'}
+                              </td>
+                              <td className="py-2.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                <RowActionMenu
+                                  title="Loan Entry Actions"
+                                  items={[
+                                    {
+                                      id: 'record-next-emi',
+                                      label: 'Record EMI Payment',
+                                      icon: <DollarSign className="w-3.5 h-3.5 text-emerald-500" />,
+                                      onClick: () => openEmiModalForLoan(activeLoan),
+                                    },
+                                    {
+                                      id: 'print-stmt',
+                                      label: 'Print Loan Statement',
+                                      icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                                      onClick: handlePrintLoan,
+                                    },
+                                    {
+                                      id: 'wa-entry',
+                                      label: 'Share on WhatsApp',
+                                      icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />,
+                                      variant: 'success',
+                                      onClick: () =>
+                                        openWhatsAppShare({
+                                          documentType: 'ACCOUNTING_VOUCHER',
+                                          title: `${activeLoan.account_name} — ${p.txn_kind || 'EMI'}`,
+                                          refNumber: p.ref_no || `LN-${p.txn_id}`,
+                                          date: p.payment_date,
+                                          amount: totalAmt,
+                                          defaultPartyName: activeLoan.lender_borrower_name,
+                                          defaultMessage: `Loan Entry (${activeLoan.account_name}): ${p.txn_kind || 'EMI'}\nDate: ${p.payment_date}\nPrincipal: ₹${(p.principal_paid || 0).toLocaleString('en-IN')}\nInterest: ₹${(p.interest_paid || 0).toLocaleString('en-IN')}\nTotal: ₹${totalAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+                                        }),
+                                    },
+                                    {
+                                      id: 'delete-entry',
+                                      label: 'Delete Loan Entry',
+                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      variant: 'danger',
+                                      dividerBefore: true,
+                                      onClick: async () => {
+                                        if (window.confirm(`Delete loan entry dated ${p.payment_date} (₹${totalAmt.toLocaleString('en-IN')})?`)) {
+                                          const updated = await deleteLoanTransaction(p.txn_id);
+                                          if (updated) setSelectedLoanDetail(updated);
+                                        }
+                                      },
+                                    },
+                                  ]}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

@@ -13,7 +13,10 @@ import {
   RefreshCw,
   Printer,
   MessageSquare,
+  Edit2,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '../../components/common/RowActionMenu';
 import { ExpenseTransaction, ExpenseCategory, CreateExpenseInput } from '../../types/payment';
 import { useBankingStore } from '../../store/banking.store';
 import { useCompanyStore } from '../../store/company.store';
@@ -581,47 +584,71 @@ export const ExpensesView: React.FC = () => {
                       ₹ {(exp.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openWhatsAppShare({
-                              documentType: 'EXPENSE',
-                              title: `Share Expense ${exp.txn_ref_number_char}`,
-                              refNumber: exp.txn_ref_number_char,
-                              date: exp.txn_date,
-                              amount: exp.amount,
-                              defaultPartyName: exp.vendor_name || exp.category_name,
-                              defaultMessage: `Expense Voucher from ${activeCompany?.name || 'Our Business'}:\n• Voucher #: ${exp.txn_ref_number_char}\n• Date: ${exp.txn_date}\n• Category: ${exp.category_name}\n• Amount: ₹${Number(exp.amount || 0).toFixed(2)}${exp.vendor_name ? `\n• Paid To: ${exp.vendor_name}` : ''}`,
-                              pdfHtmlBuilder: () =>
-                                buildExpenseAttachmentHtml({
-                                  expense: exp,
-                                  companyName: activeCompany?.name || 'My Business',
-                                  companyPhone: (activeCompany as any)?.phone || '',
-                                  companyGstin: (activeCompany as any)?.gstin || '',
-                                }),
-                              pdfFileName: exp.txn_ref_number_char,
-                            })
-                          }
-                          className="p-1.5 hover:bg-emerald-500/15 text-emerald-600 rounded-lg transition"
-                          title="Share Expense Voucher via WhatsApp"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPrintTarget({
-                              kind: 'voucher',
-                              voucher: { kind: 'expense', expense: exp },
-                            })
-                          }
-                          className="p-1.5 hover:bg-primary/10 text-primary rounded-lg transition"
-                          title="Print Expense Voucher"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <RowActionMenu
+                        title="Expense Actions"
+                        items={[
+                          {
+                            id: 'edit-exp',
+                            label: 'View / Edit Expense',
+                            icon: <Edit2 className="w-3.5 h-3.5 text-indigo-500" />,
+                            onClick: () => handleOpenEditExpense(exp),
+                          },
+                          {
+                            id: 'print-exp',
+                            label: 'Print Expense Voucher',
+                            icon: <Printer className="w-3.5 h-3.5 text-slate-500" />,
+                            onClick: () =>
+                              setPrintTarget({
+                                kind: 'voucher',
+                                voucher: { kind: 'expense', expense: exp },
+                              }),
+                          },
+                          {
+                            id: 'wa-exp',
+                            label: 'Share on WhatsApp',
+                            icon: <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />,
+                            variant: 'success',
+                            onClick: () =>
+                              openWhatsAppShare({
+                                documentType: 'EXPENSE',
+                                title: `Share Expense ${exp.txn_ref_number_char}`,
+                                refNumber: exp.txn_ref_number_char,
+                                date: exp.txn_date,
+                                amount: exp.amount,
+                                defaultPartyName: exp.vendor_name || exp.category_name,
+                                defaultMessage: `Expense Voucher from ${activeCompany?.name || 'Our Business'}:\n• Voucher #: ${exp.txn_ref_number_char}\n• Date: ${exp.txn_date}\n• Category: ${exp.category_name}\n• Amount: ₹${Number(exp.amount || 0).toFixed(2)}${exp.vendor_name ? `\n• Paid To: ${exp.vendor_name}` : ''}`,
+                                pdfHtmlBuilder: () =>
+                                  buildExpenseAttachmentHtml({
+                                    expense: exp,
+                                    companyName: activeCompany?.name || 'My Business',
+                                    companyPhone: (activeCompany as any)?.phone || '',
+                                    companyGstin: (activeCompany as any)?.gstin || '',
+                                  }),
+                                pdfFileName: exp.txn_ref_number_char,
+                              }),
+                          },
+                          {
+                            id: 'del-exp',
+                            label: 'Delete Expense',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger',
+                            dividerBefore: true,
+                            onClick: async () => {
+                              if (
+                                window.confirm(
+                                  `Delete expense "${exp.txn_ref_number_char}" (₹${Number(exp.amount || 0).toLocaleString('en-IN')})?`
+                                )
+                              ) {
+                                const res = await window.api.deletePayment(exp.txn_id);
+                                if (res.success) {
+                                  await loadData();
+                                  window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+                                }
+                              }
+                            },
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))

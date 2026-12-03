@@ -66,9 +66,15 @@ interface BankingState {
   setPrimaryUpiId: (id: number) => Promise<boolean>;
   deleteUpiId: (id: number) => Promise<boolean>;
   adjustCash: (data: AdjustCashInput) => Promise<boolean>;
+  updateCashAdjustment: (adjId: number, data: AdjustCashInput) => Promise<boolean>;
+  deleteCashAdjustment: (adjId: number) => Promise<boolean>;
   adjustBankBalance: (data: AdjustBankBalanceInput) => Promise<boolean>;
+  toggleBankEntryReconciled: (txnId: number) => Promise<boolean>;
+  deleteBankTransactionEntry: (txnId: number) => Promise<boolean>;
   transferBankToBank: (data: BankTransferInput) => Promise<boolean>;
   createCheque: (data: CreateChequeInput) => Promise<boolean>;
+  updateChequeEntry: (chequeId: number, data: Partial<CreateChequeInput>) => Promise<boolean>;
+  deleteChequeEntry: (chequeId: number) => Promise<boolean>;
   updateChequeStatus: (data: UpdateChequeStatusInput) => Promise<boolean>;
 
   createLoan: (data: any) => Promise<LoanAccount | null>;
@@ -76,6 +82,7 @@ interface BankingState {
   topUpLoan: (data: any) => Promise<LoanAccount | null>;
   recordLoanPayment: (data: any) => Promise<LoanAccount | null>;
   deleteLoan: (loanId: number) => Promise<boolean>;
+  deleteLoanTransaction: (txnId: number) => Promise<LoanAccount | null>;
 
   createFixedAsset: (data: any) => Promise<boolean>;
   updateFixedAsset: (assetId: number, data: any) => Promise<boolean>;
@@ -574,6 +581,121 @@ export const useBankingStore = create<BankingState>((set, get) => ({
     } catch (err: any) {
       console.error('[BankingStore] deleteUpiId error:', err);
       return false;
+    }
+  },
+
+  updateCashAdjustment: async (adjId: number, data: AdjustCashInput) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await window.api.updateCashAdjustment(adjId, data);
+      if (res.success) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+          get().loadAccountStatement(1),
+        ]);
+        set({ loading: false });
+        emitDataChanged();
+        return true;
+      }
+      set({ error: res.error || 'Failed to update cash adjustment', loading: false });
+      return false;
+    } catch (err: any) {
+      set({ error: err.message, loading: false });
+      return false;
+    }
+  },
+
+  deleteCashAdjustment: async (adjId: number) => {
+    try {
+      const res = await window.api.deleteCashAdjustment(adjId);
+      if (res.success) {
+        await Promise.all([
+          get().loadAccounts(),
+          get().loadCashSummary(),
+          get().loadAccountStatement(1),
+        ]);
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteCashAdjustment error:', err);
+      return false;
+    }
+  },
+
+  toggleBankEntryReconciled: async (txnId: number) => {
+    try {
+      const res = await window.api.toggleBankEntryReconciled(txnId);
+      if (res.success) {
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] toggleBankEntryReconciled error:', err);
+      return false;
+    }
+  },
+
+  deleteBankTransactionEntry: async (txnId: number) => {
+    try {
+      const res = await window.api.deleteBankTransactionEntry(txnId);
+      if (res.success) {
+        await Promise.all([get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteBankTransactionEntry error:', err);
+      return false;
+    }
+  },
+
+  updateChequeEntry: async (chequeId: number, data: Partial<CreateChequeInput>) => {
+    try {
+      const res = await window.api.updateChequeEntry(chequeId, data);
+      if (res.success) {
+        await Promise.all([get().loadCheques(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] updateChequeEntry error:', err);
+      return false;
+    }
+  },
+
+  deleteChequeEntry: async (chequeId: number) => {
+    try {
+      const res = await window.api.deleteChequeEntry(chequeId);
+      if (res.success) {
+        await Promise.all([get().loadCheques(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteChequeEntry error:', err);
+      return false;
+    }
+  },
+
+  deleteLoanTransaction: async (txnId: number) => {
+    try {
+      const res = await window.api.deleteLoanTransaction(txnId);
+      if (res.success && res.loan) {
+        await Promise.all([get().loadLoans(), get().loadAccounts(), get().loadCashSummary()]);
+        emitDataChanged();
+        return res.loan;
+      }
+      return null;
+    } catch (err: any) {
+      console.error('[BankingStore] deleteLoanTransaction error:', err);
+      return null;
     }
   },
 }));

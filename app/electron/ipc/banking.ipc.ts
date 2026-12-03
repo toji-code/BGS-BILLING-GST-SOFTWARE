@@ -433,4 +433,125 @@ export function registerBankingIPC(): void {
       return { success: false, error: err.message || 'Failed to delete Business UPI ID' };
     }
   });
+
+  ipcMain.handle(
+    'banking:update-cash-adjustment',
+    async (_event, adjId: number, input: AdjustCashInput) => {
+      try {
+        const adjustment = bankingRepo.updateCashAdjustment(adjId, input);
+        ActivityLoggerService.log({
+          actionType: 'UPDATE',
+          moduleName: 'Cash & Bank',
+          description: `Updated Cash Adjustment CADJ-${String(adjId).padStart(4, '0')} (₹${adjustment.amount})`,
+          entityType: 'cash_adjustment',
+          entityId: adjId,
+        });
+        return { success: true, adjustment };
+      } catch (err: any) {
+        console.error('[IPC] banking:update-cash-adjustment error:', err);
+        return { success: false, error: err.message || 'Failed to update cash adjustment' };
+      }
+    }
+  );
+
+  ipcMain.handle('banking:delete-cash-adjustment', async (_event, adjId: number) => {
+    try {
+      const ok = bankingRepo.deleteCashAdjustment(adjId);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Deleted Cash Adjustment CADJ-${String(adjId).padStart(4, '0')}`,
+          entityType: 'cash_adjustment',
+          entityId: adjId,
+        });
+      }
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] banking:delete-cash-adjustment error:', err);
+      return { success: false, error: err.message || 'Failed to delete cash adjustment' };
+    }
+  });
+
+  ipcMain.handle('banking:toggle-bank-reconciled', async (_event, txnId: number) => {
+    try {
+      const reconciled = bankingRepo.toggleBankEntryReconciled(txnId);
+      return { success: true, reconciled };
+    } catch (err: any) {
+      console.error('[IPC] banking:toggle-bank-reconciled error:', err);
+      return { success: false, error: err.message || 'Failed to toggle reconciliation' };
+    }
+  });
+
+  ipcMain.handle('banking:delete-bank-entry', async (_event, txnId: number) => {
+    try {
+      const ok = bankingRepo.deleteBankTransactionEntry(txnId);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Cancelled/removed bank ledger entry #${txnId}`,
+          entityType: 'transaction',
+          entityId: txnId,
+        });
+      }
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] banking:delete-bank-entry error:', err);
+      return { success: false, error: err.message || 'Failed to delete bank entry' };
+    }
+  });
+
+  ipcMain.handle('banking:update-cheque', async (_event, chequeId: number, data: Partial<CreateChequeInput>) => {
+    try {
+      const cheque = bankingRepo.updateChequeEntry(chequeId, data);
+      ActivityLoggerService.log({
+        actionType: 'UPDATE',
+        moduleName: 'Cash & Bank',
+        description: `Updated Cheque ${cheque.cheque_number}`,
+        entityType: 'cheque',
+        entityId: chequeId,
+      });
+      return { success: true, cheque };
+    } catch (err: any) {
+      console.error('[IPC] banking:update-cheque error:', err);
+      return { success: false, error: err.message || 'Failed to update cheque' };
+    }
+  });
+
+  ipcMain.handle('banking:delete-cheque', async (_event, chequeId: number) => {
+    try {
+      const ok = bankingRepo.deleteChequeEntry(chequeId);
+      if (ok) {
+        ActivityLoggerService.log({
+          actionType: 'DELETE',
+          moduleName: 'Cash & Bank',
+          description: `Deleted Cheque #${chequeId}`,
+          entityType: 'cheque',
+          entityId: chequeId,
+        });
+      }
+      return { success: ok };
+    } catch (err: any) {
+      console.error('[IPC] banking:delete-cheque error:', err);
+      return { success: false, error: err.message || 'Failed to delete cheque' };
+    }
+  });
+
+  ipcMain.handle('banking:delete-loan-transaction', async (_event, txnId: number) => {
+    try {
+      const loan = loanRepo.deleteLoanTransaction(txnId);
+      ActivityLoggerService.log({
+        actionType: 'DELETE',
+        moduleName: 'Cash & Bank',
+        description: `Deleted Loan transaction #${txnId}`,
+        entityType: 'loan_transaction',
+        entityId: txnId,
+      });
+      return { success: true, loan };
+    } catch (err: any) {
+      console.error('[IPC] banking:delete-loan-transaction error:', err);
+      return { success: false, error: err.message || 'Failed to delete loan transaction' };
+    }
+  });
 }

@@ -104,6 +104,14 @@ export type UpdateChequeStatusInput = z.infer<typeof UpdateChequeStatusSchema>;
 
 export interface CashRegisterSummary {
   cashInHandBalance: number;
+  openingCash?: number;
+  totalCashSalesAndPos?: number;
+  totalCashPaymentIn?: number;
+  totalCashAdjustmentsIn?: number;
+  totalCashPurchasesAndExpenses?: number;
+  totalCashPaymentOut?: number;
+  totalCashAdjustmentsOut?: number;
+  netCashInHand?: number;
   totalBankBalance: number;
   pendingChequesInwardCount: number;
   pendingChequesInwardAmount: number;
@@ -116,6 +124,9 @@ export interface AccountStatementEntry {
   id: string;
   txn_id?: number | null;
   txn_type?: number | null;
+  adj_id?: number | null;
+  adj_type?: number | null;
+  is_reconciled?: boolean;
   type_label: string;
   ref_number: string;
   party_or_desc: string;

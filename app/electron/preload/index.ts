@@ -137,12 +137,24 @@ contextBridge.exposeInMainWorld('api', {
   deleteBusinessUpiId: (id: number) => ipcRenderer.invoke('banking:delete-upi-id', id),
   getCashRegisterSummary: () => ipcRenderer.invoke('banking:get-cash-summary'),
   adjustCash: (data: any) => ipcRenderer.invoke('banking:adjust-cash', data),
+  updateCashAdjustment: (adjId: number, data: any) =>
+    ipcRenderer.invoke('banking:update-cash-adjustment', adjId, data),
+  deleteCashAdjustment: (adjId: number) =>
+    ipcRenderer.invoke('banking:delete-cash-adjustment', adjId),
   adjustBankBalance: (data: any) => ipcRenderer.invoke('banking:adjust-bank-balance', data),
+  toggleBankEntryReconciled: (txnId: number) =>
+    ipcRenderer.invoke('banking:toggle-bank-reconciled', txnId),
+  deleteBankTransactionEntry: (txnId: number) =>
+    ipcRenderer.invoke('banking:delete-bank-entry', txnId),
   transferBankToBank: (data: any) => ipcRenderer.invoke('banking:transfer', data),
   getAccountStatement: (accountId: number, filter?: { startDate?: string; endDate?: string }) =>
     ipcRenderer.invoke('banking:get-account-statement', accountId, filter),
   listCheques: (filter?: any) => ipcRenderer.invoke('banking:list-cheques', filter),
   createCheque: (data: any) => ipcRenderer.invoke('banking:create-cheque', data),
+  updateChequeEntry: (chequeId: number, data: any) =>
+    ipcRenderer.invoke('banking:update-cheque', chequeId, data),
+  deleteChequeEntry: (chequeId: number) =>
+    ipcRenderer.invoke('banking:delete-cheque', chequeId),
   updateChequeStatus: (data: any) => ipcRenderer.invoke('banking:update-cheque-status', data),
 
   // Loan Accounts & Fixed Assets APIs
@@ -153,6 +165,8 @@ contextBridge.exposeInMainWorld('api', {
   topUpLoan: (data: any) => ipcRenderer.invoke('banking:topup-loan', data),
   recordLoanPayment: (data: any) => ipcRenderer.invoke('banking:record-loan-payment', data),
   deleteLoan: (loanId: number) => ipcRenderer.invoke('banking:delete-loan', loanId),
+  deleteLoanTransaction: (txnId: number) =>
+    ipcRenderer.invoke('banking:delete-loan-transaction', txnId),
   listFixedAssets: () => ipcRenderer.invoke('banking:list-fixed-assets'),
   createFixedAsset: (data: any) => ipcRenderer.invoke('banking:create-fixed-asset', data),
   updateFixedAsset: (assetId: number, data: any) => ipcRenderer.invoke('banking:update-fixed-asset', assetId, data),
