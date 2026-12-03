@@ -340,6 +340,7 @@ export const LeftSidebar: React.FC = () => {
 
           {!sidebarCollapsed && saleExpanded && (
             <div className="pl-6 pr-1 py-1 space-y-0.5 border-l border-slate-800 ml-5 my-0.5">
+              {/* 1. Sale Invoices */}
               <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                 <button
                   onClick={() => navigate('sales-invoices')}
@@ -361,6 +362,54 @@ export const LeftSidebar: React.FC = () => {
                 </button>
               </div>
 
+              {/* 2. High-Speed POS */}
+              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                <button
+                  onClick={() => navigate('sales-pos')}
+                  className={cn(
+                    'flex-1 flex items-center gap-1.5 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-pos' || currentRoute === 'pos'
+                      ? 'text-red-400 font-bold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="truncate">High-Speed POS</span>
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    usePOSStore.getState().startFreshPOSBill();
+                    navigate('pos');
+                  }}
+                  className="p-0.5 text-slate-300 hover:text-white rounded opacity-75 group-hover/item:opacity-100"
+                  title="Add POS Bill (Alt+Z)"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* 3. Payment-In */}
+              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
+                <button
+                  onClick={() => navigate('sales-payment-in')}
+                  className={cn(
+                    'flex-1 text-xs text-left font-medium truncate',
+                    currentRoute === 'sales-payment-in' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  Payment-In
+                </button>
+                <button
+                  onClick={() => navigate('sales-payment-in')}
+                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
+                  title="Record Payment-In"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* 4+. Estimate, Sale Order, Delivery Challan, Sale Return */}
               {enableEstimate && (
                 <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
                   <button
@@ -381,25 +430,6 @@ export const LeftSidebar: React.FC = () => {
                   </button>
                 </div>
               )}
-
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('sales-payment-in')}
-                  className={cn(
-                    'flex-1 text-xs text-left font-medium truncate',
-                    currentRoute === 'sales-payment-in' ? 'text-red-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  Payment-In
-                </button>
-                <button
-                  onClick={() => navigate('sales-payment-in')}
-                  className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
-                  title="Record Payment-In"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
 
               {enableOrders && (
                 <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
@@ -457,32 +487,6 @@ export const LeftSidebar: React.FC = () => {
                   onClick={(e) => handleQuickSale(TXN_TYPE_SALE_RETURN, e)}
                   className="p-0.5 text-slate-400 hover:text-white rounded opacity-0 group-hover/item:opacity-100"
                   title="Create Sale Return"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
-
-              <div className="flex items-center group/item justify-between rounded-md px-2 py-1 hover:bg-slate-800/80 transition-colors">
-                <button
-                  onClick={() => navigate('sales-pos')}
-                  className={cn(
-                    'flex-1 flex items-center gap-1.5 text-xs text-left font-medium truncate',
-                    currentRoute === 'sales-pos' || currentRoute === 'pos'
-                      ? 'text-red-400 font-bold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  )}
-                >
-                  <Zap className="w-3 h-3 text-amber-400 shrink-0" />
-                  <span className="truncate">High-Speed POS</span>
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    usePOSStore.getState().startFreshPOSBill();
-                    navigate('pos');
-                  }}
-                  className="p-0.5 text-slate-300 hover:text-white rounded opacity-75 group-hover/item:opacity-100"
-                  title="Add POS Bill (Alt+Z)"
                 >
                   <Plus className="w-3 h-3" />
                 </button>
