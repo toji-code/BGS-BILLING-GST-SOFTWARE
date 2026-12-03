@@ -25,6 +25,7 @@ import {
 import { TXN_TYPE_STOCK_TRANSFER } from '../../../src/types/transaction';
 import { round2 } from '../../../src/utils/gst-calculator';
 import { applyWarehouseStockDelta, applyBatchStockDelta, reconcileAllWarehouseStock } from './stock-sync';
+import { SettingsRepository } from './settings.repo';
 
 export class InventoryRepository {
   private db?: SQLiteConnection;
@@ -355,6 +356,7 @@ export class InventoryRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.transfer_date);
       const transferNumber = this.getNextTransferNumber();
 
       // 1. Create store_transfers record

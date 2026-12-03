@@ -46,6 +46,17 @@ import {
   TXN_STATUS_UNPAID,
   TXN_STATUS_PARTIAL,
 } from '../../../src/types/transaction';
+import { SettingsRepository } from './settings.repo';
+import {
+  deleteJournalEntriesWhere,
+  deleteJournalsByReference,
+  deleteJournalsByTxnId,
+  postBalancedJournal,
+  repairCoaMetadata,
+  resolveStandardCoaId,
+  syncOpeningBalanceJournals,
+  todayLocalYMD,
+} from './ledger-posting';
 
 export class BankingRepository {
   private db?: SQLiteConnection;
@@ -64,6 +75,7 @@ export class BankingRepository {
     accountName: string,
     accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
   ): number {
+    repairCoaMetadata(conn);
     const existing = conn
       .prepare('SELECT account_id FROM chart_of_accounts WHERE account_code = ?')
       .get(accountCode) as { account_id?: number } | undefined;
@@ -85,6 +97,7 @@ export class BankingRepository {
       entryDate: string;
       referenceNumber: string;
       txnId?: number | null;
+      voucherType?: string;
       notes: string;
       debitCoaId: number;
       creditCoaId: number;
@@ -94,42 +107,18 @@ export class BankingRepository {
     }
   ): void {
     if (params.amount <= 0) return;
-
-    const existingJv = conn
-      .prepare('SELECT entry_id FROM journal_entries WHERE entry_number = ?')
-      .get(params.entryNumber) as { entry_id?: number } | undefined;
-    const finalEntryNum = existingJv
-      ? `${params.entryNumber}-${Date.now().toString(36).slice(-4)}`
-      : params.entryNumber;
-
-    const jvRes = conn
-      .prepare(`
-        INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
-        VALUES (?, ?, ?, ?, ?)
-      `)
-      .run(
-        finalEntryNum,
-        params.entryDate,
-        params.referenceNumber,
-        params.txnId ?? null,
-        params.notes
-      );
-
-    const entryId = Number(jvRes.lastInsertRowid);
-
-    conn
-      .prepare(`
-        INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
-        VALUES (?, ?, ?, 0, ?)
-      `)
-      .run(entryId, params.debitCoaId, params.amount, params.debitNarration);
-
-    conn
-      .prepare(`
-        INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
-        VALUES (?, ?, 0, ?, ?)
-      `)
-      .run(entryId, params.creditCoaId, params.amount, params.creditNarration);
+    postBalancedJournal(conn, {
+      entryNumber: params.entryNumber,
+      entryDate: params.entryDate,
+      referenceNumber: params.referenceNumber,
+      txnId: params.txnId ?? null,
+      voucherType: params.voucherType || 'JV',
+      notes: params.notes,
+      lines: [
+        { accountId: params.debitCoaId, debitAmount: params.amount, narration: params.debitNarration },
+        { accountId: params.creditCoaId, creditAmount: params.amount, narration: params.creditNarration },
+      ],
+    });
   }
 
   private getTxnCashMeta(conn: SQLiteConnection): {
@@ -445,6 +434,7 @@ export class BankingRepository {
         );
 
       const newId = Number(res.lastInsertRowid);
+      syncOpeningBalanceJournals(conn);
       const created = conn
         .prepare('SELECT * FROM kb_bank_accounts WHERE account_id = ?')
         .get(newId) as any;
@@ -513,6 +503,7 @@ export class BankingRepository {
         );
 
       const row = conn.prepare('SELECT * FROM kb_bank_accounts WHERE account_id = ?').get(accountId) as any;
+      syncOpeningBalanceJournals(conn);
       return {
         account_id: row.account_id,
         account_name: row.account_name || row.account_display_name,
@@ -984,6 +975,7 @@ export class BankingRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.adj_date);
       const res = conn
         .prepare(`
           INSERT INTO kb_cash_adjustments (adj_date, adj_type, amount, description)
@@ -1050,10 +1042,13 @@ export class BankingRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      const settingsRepo = new SettingsRepository(conn);
+      settingsRepo.assertDateNotLocked(input.adj_date);
       const existing = conn
         .prepare('SELECT * FROM kb_cash_adjustments WHERE adj_id = ?')
         .get(adjId) as any;
       if (!existing) throw new Error(`Cash adjustment #${adjId} not found`);
+      settingsRepo.assertDateNotLocked(existing.adj_date);
 
       conn
         .prepare(
@@ -1068,18 +1063,8 @@ export class BankingRepository {
       const desc =
         input.description || (isAdd ? 'Cash Drawer Addition / Capital In' : 'Cash Drawer Reduction / Drawings');
 
-      // Update corresponding double-entry journal voucher
-      const jvRow = conn
-        .prepare('SELECT entry_id FROM journal_entries WHERE reference_number = ?')
-        .get(refNum) as any;
-      if (jvRow?.entry_id) {
-        conn
-          .prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?')
-          .run(jvRow.entry_id);
-        conn
-          .prepare('DELETE FROM journal_entries WHERE entry_id = ?')
-          .run(jvRow.entry_id);
-      }
+      // Update corresponding double-entry journal voucher & sync COA balances
+      deleteJournalsByReference(conn, refNum);
 
       const cashCoaId = this.getOrCreateCoaId(conn, '1010', 'Cash-in-Hand', 'ASSET');
       const equityCoaId = this.getOrCreateCoaId(conn, '3010', "Owner's Capital / Equity", 'EQUITY');
@@ -1116,20 +1101,15 @@ export class BankingRepository {
 
     return conn.transaction(() => {
       const existing = conn
-        .prepare('SELECT adj_id FROM kb_cash_adjustments WHERE adj_id = ?')
+        .prepare('SELECT adj_id, adj_date FROM kb_cash_adjustments WHERE adj_id = ?')
         .get(adjId) as any;
       if (!existing) return false;
+      new SettingsRepository(conn).assertDateNotLocked(existing.adj_date);
 
       conn.prepare('DELETE FROM kb_cash_adjustments WHERE adj_id = ?').run(adjId);
 
       const refNum = `CADJ-${String(adjId).padStart(4, '0')}`;
-      const jvRow = conn
-        .prepare('SELECT entry_id FROM journal_entries WHERE reference_number = ?')
-        .get(refNum) as any;
-      if (jvRow?.entry_id) {
-        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jvRow.entry_id);
-        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jvRow.entry_id);
-      }
+      deleteJournalsByReference(conn, refNum);
 
       this.syncAccountBalanceFromLedger(1);
       return true;
@@ -1155,18 +1135,13 @@ export class BankingRepository {
     const conn = this.getConn();
     return conn.transaction(() => {
       const existing = conn
-        .prepare('SELECT txn_id, bank_account_id FROM kb_transactions WHERE txn_id = ?')
+        .prepare('SELECT txn_id, txn_date, bank_account_id FROM kb_transactions WHERE txn_id = ?')
         .get(txnId) as any;
       if (!existing) return false;
+      new SettingsRepository(conn).assertDateNotLocked(existing.txn_date);
 
       conn.prepare('UPDATE kb_transactions SET txn_status = 4 WHERE txn_id = ?').run(txnId);
-      const jvs = conn
-        .prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?')
-        .all(txnId) as any[];
-      for (const jv of jvs) {
-        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jv.entry_id);
-        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jv.entry_id);
-      }
+      deleteJournalsByTxnId(conn, txnId);
 
       const activeAccounts = conn
         .prepare('SELECT account_id FROM kb_bank_accounts WHERE is_active = 1')
@@ -1183,6 +1158,7 @@ export class BankingRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.adj_date);
       const bankRow = conn
         .prepare('SELECT account_id, account_name FROM kb_bank_accounts WHERE account_id = ?')
         .get(input.account_id) as any;
@@ -1242,6 +1218,7 @@ export class BankingRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.transfer_date);
       if (input.from_account_id === input.to_account_id) {
         throw new Error('Source and destination accounts cannot be identical');
       }
@@ -1328,6 +1305,7 @@ export class BankingRepository {
         entryDate: input.transfer_date,
         referenceNumber: refNumber,
         txnId,
+        voucherType: 'CNTR',
         notes: desc,
         debitCoaId: input.to_account_id === 1 ? cashCoaId : bankCoaId,
         creditCoaId: input.from_account_id === 1 ? cashCoaId : bankCoaId,
@@ -1675,7 +1653,8 @@ export class BankingRepository {
       const prevStatus = cheque.status;
       const newStatus = input.new_status;
       const targetBankId = input.target_bank_id || cheque.target_bank_id || 1;
-      const clearedDate = input.cleared_date || new Date().toISOString().split('T')[0];
+      const clearedDate = input.cleared_date || todayLocalYMD();
+      new SettingsRepository(conn).assertDateNotLocked(clearedDate);
 
       if (newStatus === CHEQUE_STATUS_CLEARED && prevStatus !== CHEQUE_STATUS_CLEARED) {
         if (cheque.direction === 'INWARD') {
@@ -1806,6 +1785,12 @@ export class BankingRepository {
           `)
           .run(CHEQUE_STATUS_BOUNCED, input.bounce_reason || 'Cheque dishonored / funds insufficient', input.cheque_id);
 
+        // Reverse/delete both initial Payment cheque JV (1015) and any cleared-cheque JV
+        deleteJournalEntriesWhere(conn, 'entry_number = ?', [`JV-CHQCLR-${cheque.cheque_id}`]);
+        if (cheque.txn_id) {
+          deleteJournalsByTxnId(conn, Number(cheque.txn_id));
+        }
+
         return true;
       }
 
@@ -1891,10 +1876,12 @@ export class BankingRepository {
     const conn = this.getConn();
     return conn.transaction(() => {
       const existing = conn
-        .prepare('SELECT cheque_id, status, target_bank_id FROM kb_cheque_register WHERE cheque_id = ?')
+        .prepare('SELECT cheque_id, txn_id, cheque_date, status, target_bank_id FROM kb_cheque_register WHERE cheque_id = ?')
         .get(chequeId) as any;
       if (!existing) return false;
+      new SettingsRepository(conn).assertDateNotLocked(existing.cheque_date);
 
+      deleteJournalEntriesWhere(conn, 'entry_number = ?', [`JV-CHQCLR-${chequeId}`]);
       conn.prepare('DELETE FROM kb_cheque_register WHERE cheque_id = ?').run(chequeId);
       if (existing.status === CHEQUE_STATUS_CLEARED && existing.target_bank_id) {
         this.syncAccountBalanceFromLedger(Number(existing.target_bank_id));

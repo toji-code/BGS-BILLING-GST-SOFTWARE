@@ -59,7 +59,7 @@ export class ReportsRepository {
           COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101) THEN ((CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) - COALESCE(t.txn_tax_amount, 0)) ELSE 0 END), 0.0) as gross_sales,
           COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN ((CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) - COALESCE(t.txn_tax_amount, 0)) ELSE 0 END), 0.0) as sale_returns
         FROM kb_transactions t
-        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
@@ -75,7 +75,7 @@ export class ReportsRepository {
           COALESCE(SUM(CASE WHEN t.txn_type = 2 THEN ((CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) - COALESCE(t.txn_tax_amount, 0)) ELSE 0 END), 0.0) as gross_purchases,
           COALESCE(SUM(CASE WHEN t.txn_type = 23 THEN ((CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) - COALESCE(t.txn_tax_amount, 0)) ELSE 0 END), 0.0) as purchase_returns
         FROM kb_transactions t
-        WHERE t.txn_type IN (2, 23) AND t.txn_status != 4
+        WHERE t.txn_type IN (2, 23) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
@@ -198,43 +198,92 @@ export class ReportsRepository {
     const sDate = cleanYMD(startDate) || '1970-01-01';
     const eDate = cleanYMD(endDate) || '2099-12-31';
 
-    // Current Cash + Bank
+    // Sync Cash & Bank accounts before reading closing cash+bank
+    const bankingRepo = new BankingRepository(conn);
+    const activeAccounts = conn
+      .prepare('SELECT account_id FROM kb_bank_accounts WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0')
+      .all() as Array<{ account_id: number }>;
+    for (const acc of activeAccounts) {
+      bankingRepo.syncAccountBalanceFromLedger(Number(acc.account_id));
+    }
+
     const currentCashBankRow = conn
-      .prepare(`SELECT COALESCE(SUM(current_balance), 0.0) as total FROM kb_bank_accounts WHERE is_active = 1`)
+      .prepare('SELECT COALESCE(SUM(current_balance), 0.0) as total FROM kb_bank_accounts WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0')
       .get() as any;
     const closingCashAndBank = Math.round((currentCashBankRow?.total || 0) * 100) / 100;
 
-    // Customer receipts: payments in + cash/POS sales
-    const custReceiptsRow = conn
+    // Deduplicate bill-time cash vs linked Payment-In / Payment-Out allocations & exclude pending/bounced cheques
+    const txRows = conn
       .prepare(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN txn_type IN (1, 101, 3, 23) THEN txn_cash_amount ELSE 0 END), 0.0) as receipts
-        FROM kb_transactions
-        WHERE txn_status != 4 AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        SELECT t.txn_id, t.txn_type, t.txn_status, t.txn_cash_amount, t.txn_total_amount,
+               t.txn_balance_amount, t.txn_payment_type_id,
+               COALESCE(lsum.linked_settled, 0.0) as linked_settled
+        FROM kb_transactions t
+        LEFT JOIN (
+          SELECT COALESCE(lt.invoice_txn_id, lt.target_txn_id) AS invoice_txn_id,
+                 COALESCE(SUM(COALESCE(NULLIF(lt.allocated_amount, 0), lt.linked_amount, 0)), 0.0) AS linked_settled
+          FROM kb_linked_transactions lt
+          JOIN kb_transactions pt ON pt.txn_id = COALESCE(lt.payment_txn_id, lt.source_txn_id)
+          WHERE pt.txn_status != 4 AND COALESCE(pt.is_deleted, 0) = 0
+          GROUP BY COALESCE(lt.invoice_txn_id, lt.target_txn_id)
+        ) lsum ON lsum.invoice_txn_id = t.txn_id
+        WHERE t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0
+          AND COALESCE(t.cheque_number, '') = ''
+          AND t.txn_type IN (1, 101, 2, 3, 4, 7, 21, 23)
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
-      .get(sDate, eDate) as any;
-    const receiptsFromCustomers = Math.round((custReceiptsRow?.receipts || 0) * 100) / 100;
+      .all(sDate, eDate) as any[];
 
-    // Supplier payments: payments out + cash purchases + sale returns
-    const suppPaymentsRow = conn
-      .prepare(`
-        SELECT 
-          COALESCE(SUM(CASE WHEN txn_type IN (2, 4, 21) THEN txn_cash_amount ELSE 0 END), 0.0) as payments
-        FROM kb_transactions
-        WHERE txn_status != 4 AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
-      `)
-      .get(sDate, eDate) as any;
-    const paymentsToSuppliers = Math.round((suppPaymentsRow?.payments || 0) * 100) / 100;
+    let receiptsFromCustomers = 0;
+    let paymentsToSuppliers = 0;
+    let operatingExpensesPaid = 0;
 
-    // Operating expenses: txn_type = 7
-    const expRow = conn
+    for (const r of txRows) {
+      const cash = Number(r.txn_cash_amount || 0);
+      const total = Number(r.txn_total_amount || 0);
+      const bal = Number(r.txn_balance_amount || 0);
+      const linked = Math.max(0, Number(r.linked_settled || 0));
+
+      let flowAmt = cash;
+      if (r.txn_type === 1 || r.txn_type === 101 || r.txn_type === 2 || r.txn_type === 21 || r.txn_type === 23) {
+        const basePaid =
+          cash > 0
+            ? cash
+            : Number(r.txn_status) === 3 && bal <= 0.01 && total > 0
+              ? total
+              : 0;
+        flowAmt = Math.max(0, Math.round((basePaid - linked) * 100) / 100);
+      } else if (cash <= 0 && Number(r.txn_status) !== 1 && total > 0) {
+        flowAmt = total;
+      }
+
+      if (flowAmt <= 0) continue;
+      if (r.txn_type === 1 || r.txn_type === 101 || r.txn_type === 3 || r.txn_type === 23) {
+        receiptsFromCustomers += flowAmt;
+      } else if (r.txn_type === 2 || r.txn_type === 4 || r.txn_type === 21) {
+        paymentsToSuppliers += flowAmt;
+      } else if (r.txn_type === 7) {
+        operatingExpensesPaid += flowAmt;
+      }
+    }
+
+    // Add cleared cheques settled via bank in period
+    const clearedChqRow = conn
       .prepare(`
-        SELECT COALESCE(SUM(txn_cash_amount), 0.0) as expenses
-        FROM kb_transactions
-        WHERE txn_type = 7 AND txn_status != 4 AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        SELECT
+          COALESCE(SUM(CASE WHEN direction = 'INWARD' THEN amount ELSE 0 END), 0.0) as chq_in,
+          COALESCE(SUM(CASE WHEN direction = 'OUTWARD' THEN amount ELSE 0 END), 0.0) as chq_out
+        FROM kb_cheque_register
+        WHERE status = 3
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(COALESCE(cleared_date, cheque_date), 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
-    const operatingExpensesPaid = Math.round((expRow?.expenses || 0) * 100) / 100;
+
+    receiptsFromCustomers = Math.round((receiptsFromCustomers + Number(clearedChqRow?.chq_in || 0)) * 100) / 100;
+    paymentsToSuppliers = Math.round((paymentsToSuppliers + Number(clearedChqRow?.chq_out || 0)) * 100) / 100;
+    operatingExpensesPaid = Math.round(operatingExpensesPaid * 100) / 100;
 
     const netOperatingCashFlow = Math.round(
       (receiptsFromCustomers - paymentsToSuppliers - operatingExpensesPaid) * 100
@@ -245,13 +294,15 @@ export class ReportsRepository {
       .prepare(`
         SELECT COALESCE(SUM(purchase_cost), 0.0) as fa_buy
         FROM kb_fixed_assets
-        WHERE DATE(SUBSTR(purchase_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        WHERE COALESCE(status, 'ACTIVE') != 'CANCELLED'
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(purchase_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
     const fixedAssetPurchases = Math.round((faRow?.fa_buy || 0) * 100) / 100;
     const netInvestingCashFlow = Math.round(-fixedAssetPurchases * 100) / 100;
 
-    // Cash additions / reductions + Loan cash movements
+    // Cash additions / reductions + Loan cash flows
     const capRow = conn
       .prepare(`
         SELECT
@@ -261,8 +312,20 @@ export class ReportsRepository {
         WHERE DATE(SUBSTR(adj_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
-    const capitalIntroduced = Math.round((capRow?.cash_in || 0) * 100) / 100;
-    const drawingsOrDividends = Math.round((capRow?.cash_out || 0) * 100) / 100;
+    const bankAdjRow = conn
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN txn_type = 19 THEN txn_total_amount ELSE 0 END), 0.0) as badj_in,
+          COALESCE(SUM(CASE WHEN txn_type = 20 THEN txn_total_amount ELSE 0 END), 0.0) as badj_out
+        FROM kb_transactions
+        WHERE txn_type IN (19, 20)
+          AND txn_status != 4
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .get(sDate, eDate) as any;
+    const capitalIntroduced = Math.round((Number(capRow?.cash_in || 0) + Number(bankAdjRow?.badj_in || 0)) * 100) / 100;
+    const drawingsOrDividends = Math.round((Number(capRow?.cash_out || 0) + Number(bankAdjRow?.badj_out || 0)) * 100) / 100;
     const netFinancingCashFlow = Math.round((capitalIntroduced - drawingsOrDividends) * 100) / 100;
 
     const netCashFlow = Math.round(
@@ -312,7 +375,7 @@ export class ReportsRepository {
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY t.txn_id
         ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) DESC, t.txn_id DESC
@@ -356,19 +419,19 @@ export class ReportsRepository {
         COALESCE(u.unit_short_name, 'PCS') as unit_name,
         COALESCE((
           SELECT SUM(ss.quantity) FROM store_stock ss
-          JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1
-          WHERE ss.item_id = i.item_id
+          JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+          WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
         ), i.item_stock_quantity, 0.0) as closing_qty,
         COALESCE(i.item_purchase_unit_price, 0.0) as purchase_price,
         COALESCE(i.item_min_stock_quantity, 0.0) as min_stock_alert,
-        COALESCE(SUM(CASE WHEN t.txn_type IN (2, 21) AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as inward_qty,
-        COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101, 23) AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as outward_qty
+        COALESCE(SUM(CASE WHEN t.txn_type IN (2, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as inward_qty,
+        COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101, 23) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as outward_qty
       FROM kb_items i
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
       LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-      LEFT JOIN kb_lineitems l ON l.item_id = i.item_id
+      LEFT JOIN kb_lineitems l ON l.item_id = i.item_id AND COALESCE(l.is_deleted, 0) = 0
       LEFT JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
-      WHERE i.item_is_active = 1 AND i.item_type = 1
+      WHERE i.item_is_active = 1 AND i.item_type = 1 AND COALESCE(i.is_deleted, 0) = 0
     `;
 
     const params: any[] = [sDate, eDate, sDate, eDate];
@@ -414,7 +477,16 @@ export class ReportsRepository {
     const eDate = cleanYMD(endDate) || '2099-12-31';
 
     const item = this.getConn()
-      .prepare(`SELECT item_id, item_name, item_stock_quantity FROM kb_items WHERE item_id = ?`)
+      .prepare(`
+        SELECT i.item_id, i.item_name,
+               COALESCE((
+                 SELECT SUM(ss.quantity) FROM store_stock ss
+                 JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+                 WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+               ), i.item_stock_quantity, 0.0) as current_stock
+        FROM kb_items i
+        WHERE i.item_id = ? AND COALESCE(i.is_deleted, 0) = 0
+      `)
       .get(itemId) as any;
 
     if (!item) {
@@ -433,7 +505,11 @@ export class ReportsRepository {
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE l.item_id = ? AND t.txn_status != 4
+        WHERE l.item_id = ?
+          AND t.txn_type IN (1, 101, 2, 21, 23)
+          AND t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0
+          AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) ASC, t.txn_id ASC
       `)
@@ -466,8 +542,8 @@ export class ReportsRepository {
     return {
       item_id: item.item_id,
       item_name: item.item_name,
-      openingStock: movements.length > 0 ? movements[0].running_qty - movements[0].in_qty + movements[0].out_qty : item.item_stock_quantity,
-      closingStock: item.item_stock_quantity,
+      openingStock: movements.length > 0 ? movements[0].running_qty - movements[0].in_qty + movements[0].out_qty : item.current_stock,
+      closingStock: item.current_stock,
       movements,
     };
   }
@@ -477,8 +553,8 @@ export class ReportsRepository {
   }
 
   public getPartyAgingReport(type: 'RECEIVABLE' | 'PAYABLE', asOfDate?: string): PartyAgingReport {
-    const aDate = asOfDate || new Date().toISOString().split('T')[0];
-    const targetTxnType = type === 'RECEIVABLE' ? 1 : 2; // 1=Sale, 2=Purchase
+    const aDate = cleanYMD(asOfDate) || todayLocalYMD();
+    const targetTypeSql = type === 'RECEIVABLE' ? 't.txn_type IN (1, 101)' : 't.txn_type = 2';
 
     const unpaidInvoices = this.getConn()
       .prepare(`
@@ -488,14 +564,18 @@ export class ReportsRepository {
           COALESCE(n.full_name, 'Unknown') as party_name,
           COALESCE(n.phone_number, '') as phone,
           t.txn_balance_amount as balance_due,
-          COALESCE(t.txn_due_date, t.txn_date) as due_date
+          SUBSTR(COALESCE(NULLIF(TRIM(t.txn_due_date), ''), t.txn_date), 1, 10) as due_date
         FROM kb_transactions t
         JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_type = ? AND t.txn_status IN (1, 2) AND t.txn_balance_amount > 0
-          AND t.txn_date <= ?
+        WHERE ${targetTypeSql}
+          AND t.txn_status IN (1, 2)
+          AND t.txn_balance_amount > 0
+          AND COALESCE(t.is_deleted, 0) = 0
+          AND COALESCE(n.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) <= DATE(?)
         ORDER BY due_date ASC
       `)
-      .all(targetTxnType, aDate) as any[];
+      .all(aDate) as any[];
 
     const partyMap = new Map<number, any>();
     const aDateTime = new Date(aDate).getTime();
@@ -594,7 +674,7 @@ export class ReportsRepository {
           COALESCE(SUM(CASE WHEN SUBSTR(txn_date, 1, 10) = ? THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as today_sales,
           COUNT(CASE WHEN SUBSTR(txn_date, 1, 10) = ? THEN 1 END) as today_cnt
         FROM kb_transactions
-        WHERE txn_type IN (1, 101) AND txn_status != 4
+        WHERE txn_type IN (1, 101) AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get(todayStr, todayStr) as any;
     const totalSales = Math.round((salesRow?.total_sales || 0) * 100) / 100;
@@ -610,7 +690,7 @@ export class ReportsRepository {
           COUNT(*) as purch_cnt,
           COALESCE(SUM(txn_tax_amount), 0.0) as purch_tax
         FROM kb_transactions
-        WHERE txn_type = 2 AND txn_status != 4
+        WHERE txn_type = 2 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const totalPurchases = Math.round((purchaseRow?.total_purchases || 0) * 100) / 100;
@@ -623,7 +703,7 @@ export class ReportsRepository {
           COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as total_expenses,
           COUNT(*) as exp_cnt
         FROM kb_transactions
-        WHERE txn_type = 7 AND txn_status != 4
+        WHERE txn_type = 7 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const totalExpenses = Math.round((expenseRow?.total_expenses || 0) * 100) / 100;
@@ -640,7 +720,7 @@ export class ReportsRepository {
           COALESCE(SUM(CASE WHEN txn_type = 3 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as payment_in,
           COALESCE(SUM(CASE WHEN txn_type = 4 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as payment_out
         FROM kb_transactions
-        WHERE txn_type IN (21, 23, 3, 4) AND txn_status != 4
+        WHERE txn_type IN (21, 23, 3, 4) AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const totalSaleReturns = Math.round((returnsRow?.sale_returns || 0) * 100) / 100;
@@ -655,11 +735,14 @@ export class ReportsRepository {
 
     const cogsRow = conn
       .prepare(`
-        SELECT COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cogs
+        SELECT COALESCE(SUM(
+          CASE WHEN t.txn_type = 21 THEN -(l.quantity * COALESCE(i.item_purchase_unit_price, 0))
+               ELSE (l.quantity * COALESCE(i.item_purchase_unit_price, 0)) END
+        ), 0.0) as cogs
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
       `)
       .get() as any;
     const netRevenue = Math.max(0, totalSales - totalSaleReturns);
@@ -677,7 +760,7 @@ export class ReportsRepository {
           COUNT(CASE WHEN name_type IN (1, 3) THEN 1 END) as cust_cnt,
           COUNT(CASE WHEN name_type IN (2, 3) THEN 1 END) as supp_cnt
         FROM kb_names
-        WHERE name_is_active = 1
+        WHERE name_is_active = 1 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const receivables = Math.round((partyBalances?.receivables || 0) * 100) / 100;
@@ -691,7 +774,7 @@ export class ReportsRepository {
     const bankingRepo = new BankingRepository(this.getConn());
     const cashInHand = Math.round(bankingRepo.getCashInHandSummary().cashInHandBalance * 100) / 100;
     const bankRows = this.getConn()
-      .prepare(`SELECT account_id, account_display_name, current_balance, bank_name FROM kb_bank_accounts WHERE is_active = 1`)
+      .prepare(`SELECT account_id, account_display_name, current_balance, bank_name FROM kb_bank_accounts WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0`)
       .all() as any[];
     let bankBalances = 0.0;
     const bankAccountsList: any[] = [];
@@ -709,12 +792,14 @@ export class ReportsRepository {
     }
     bankBalances = Math.round(bankBalances * 100) / 100;
 
-    // Stock Valuation
+    // Stock Valuation (Single Source of Truth: store_stock across active warehouses, item_type = 1)
     const stockRow = this.getConn()
       .prepare(`
-        SELECT COALESCE(SUM(item_stock_quantity * item_purchase_unit_price), 0.0) as stock_val
-        FROM kb_items
-        WHERE item_is_active = 1
+        SELECT COALESCE(SUM(ss.quantity * i.item_purchase_unit_price), 0.0) as stock_val
+        FROM store_stock ss
+        JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+        JOIN kb_items i ON ss.item_id = i.item_id AND i.item_is_active = 1 AND i.item_type = 1 AND COALESCE(i.is_deleted, 0) = 0
+        WHERE COALESCE(ss.is_deleted, 0) = 0
       `)
       .get() as any;
     const stockValue = Math.round((stockRow?.stock_val || 0) * 100) / 100;
@@ -724,7 +809,7 @@ export class ReportsRepository {
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type IN (6, 24) AND txn_status != 4
+        WHERE txn_type = 24 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const openSaleOrdersCount = Number(openOrdersRow?.cnt || 0);
@@ -734,7 +819,7 @@ export class ReportsRepository {
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type IN (8, 30) AND txn_status != 4
+        WHERE txn_type = 30 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const openChallansCount = Number(openChallansRow?.cnt || 0);
@@ -744,7 +829,7 @@ export class ReportsRepository {
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type = 27 AND txn_status != 4
+        WHERE txn_type IN (27, 83) AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const openEstimatesCount = Number(openEstimatesRow?.cnt || 0);
@@ -754,7 +839,7 @@ export class ReportsRepository {
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(txn_cash_amount + txn_balance_amount), 0.0) as val
         FROM kb_transactions
-        WHERE txn_type = 28 AND txn_status != 4
+        WHERE txn_type = 28 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const openPurchaseOrdersCount = Number(openPORow?.cnt || 0);
@@ -764,7 +849,7 @@ export class ReportsRepository {
       .prepare(`
         SELECT COUNT(*) as cnt, COALESCE(SUM(amount), 0.0) as val
         FROM kb_cheque_register
-        WHERE status IN (1, 2)
+        WHERE status IN (1, 2) AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
     const pendingChequesCount = Number(chequesRow?.cnt || 0);
@@ -775,10 +860,10 @@ export class ReportsRepository {
       .prepare(`
         SELECT 
           SUBSTR(txn_date, 1, 7) as month,
-          COALESCE(SUM(CASE WHEN txn_type = 1 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as sales,
+          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as sales,
           COALESCE(SUM(CASE WHEN txn_type = 2 THEN (txn_cash_amount + txn_balance_amount) ELSE 0 END), 0.0) as purchases
         FROM kb_transactions
-        WHERE txn_type IN (1, 2) AND txn_status != 4
+        WHERE txn_type IN (1, 101, 2) AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
         GROUP BY SUBSTR(txn_date, 1, 7)
         ORDER BY month DESC
         LIMIT 6
@@ -801,19 +886,30 @@ export class ReportsRepository {
       }
     }
 
-    // 6. Low stock items
+    // 6. Low stock items (from store_stock across active warehouses, physical items only)
     const lowStockRows = this.getConn()
       .prepare(`
         SELECT 
           i.item_id,
           i.item_name,
-          i.item_stock_quantity as stock,
+          COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) as stock,
           i.item_min_stock_quantity as min_stock_alert,
           COALESCE(u.unit_short_name, 'PCS') as unit_name
         FROM kb_items i
         LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-        WHERE i.item_is_active = 1 AND i.item_stock_quantity <= i.item_min_stock_quantity
-        ORDER BY i.item_stock_quantity ASC
+        WHERE i.item_is_active = 1
+          AND i.item_type = 1
+          AND COALESCE(i.is_deleted, 0) = 0
+          AND COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) <= COALESCE(i.item_min_stock_quantity, 0.0)
+        ORDER BY stock ASC
         LIMIT 5
       `)
       .all() as any[];
@@ -1176,8 +1272,8 @@ export class ReportsRepository {
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
       LEFT JOIN kb_paymentTypes p ON t.txn_payment_type_id = p.payment_type_id
-      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       ORDER BY t.txn_date ASC
     `).all(startDate, endDate) as any[];
 
@@ -1191,16 +1287,17 @@ export class ReportsRepository {
     for (const r of rows) {
       const key = isDaily ? r.date_key : r.month_key;
       const bucket = bucketMap.get(key);
-      const netAmount = r.txn_type === 1 ? r.amount : -r.amount;
+      const isSale = r.txn_type === 1 || r.txn_type === 101;
+      const netAmount = isSale ? r.amount : -r.amount;
 
       if (bucket) {
         bucket.revenue = Math.max(0, Math.round((bucket.revenue + netAmount) * 100) / 100);
-        if (r.txn_type === 1) {
+        if (isSale) {
           bucket.invoiceCount += 1;
         }
       }
 
-      if (r.txn_type === 1 && r.amount > 0) {
+      if (isSale && r.amount > 0) {
         // Party breakdown
         const party = r.customer_name || 'Cash Customer';
         partyMap.set(party, (partyMap.get(party) || 0) + r.amount);
@@ -1216,10 +1313,10 @@ export class ReportsRepository {
     // Query previous period total revenue
     const prevRow = conn.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN t.txn_type = 1 THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_revenue
+        COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101) THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = 21 THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_revenue
       FROM kb_transactions t
-      WHERE t.txn_type IN (1, 21) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
     `).get(prevStartDate, prevEndDate) as any;
 
     const previousPeriodRevenue = Math.max(0, Math.round((prevRow?.prev_revenue || 0) * 100) / 100);
@@ -1276,7 +1373,7 @@ export class ReportsRepository {
   public getDeepBusinessAnalytics(startDate?: string, endDate?: string, mode: 'sales' | 'purchase' = 'sales'): DeepBusinessAnalytics {
     const conn = this.getConn();
     const isPurchase = mode === 'purchase';
-    const primaryType = isPurchase ? 2 : 1;
+    const primaryTypesSql = isPurchase ? '2' : '1, 101';
     const returnType = isPurchase ? 23 : 21;
 
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -1289,8 +1386,8 @@ export class ReportsRepository {
 
     const now = new Date();
     const today = formatLocal(now);
-    const sDate = startDate || formatLocal(new Date(now.getFullYear(), now.getMonth(), 1));
-    const eDate = endDate || today;
+    const sDate = cleanYMD(startDate) || formatLocal(new Date(now.getFullYear(), now.getMonth(), 1));
+    const eDate = cleanYMD(endDate) || today;
 
     // Current Year boundaries (Calendar Year / FY)
     const currentYear = now.getFullYear();
@@ -1300,14 +1397,14 @@ export class ReportsRepository {
     // 1. Annual KPIs
     const annualRow = conn.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as primary_this_year,
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN t.txn_tax_amount ELSE 0 END), 0.0) as tax_this_year,
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN t.txn_cash_amount ELSE 0 END), 0.0) as cash_this_year,
-        COUNT(CASE WHEN t.txn_type = ? THEN 1 END) as total_invoices
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as primary_this_year,
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN t.txn_tax_amount ELSE 0 END), 0.0) as tax_this_year,
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN t.txn_cash_amount ELSE 0 END), 0.0) as cash_this_year,
+        COUNT(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN 1 END) as total_invoices
       FROM kb_transactions t
-      WHERE t.txn_type IN (?, ?) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-    `).get(primaryType, returnType, primaryType, primaryType, primaryType, primaryType, returnType, yearStart, yearEnd) as any;
+      WHERE t.txn_type IN (${primaryTypesSql}, ?) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+    `).get(returnType, returnType, yearStart, yearEnd) as any;
 
     const salesThisYear = Math.max(0, Math.round((annualRow?.primary_this_year || 0) * 100) / 100);
     const totalInvoices = annualRow?.total_invoices || 0;
@@ -1318,19 +1415,21 @@ export class ReportsRepository {
     let marginPercentThisYear = 0;
 
     if (isPurchase) {
-      // For purchases: costThisYear = Input GST / Tax; profitsThisYear = Amount Paid to Suppliers
       costThisYear = Math.max(0, Math.round((annualRow?.tax_this_year || 0) * 100) / 100);
       profitsThisYear = Math.max(0, Math.round((annualRow?.cash_this_year || 0) * 100) / 100);
       marginPercentThisYear = salesThisYear > 0 ? Math.round((profitsThisYear / salesThisYear) * 10000) / 100 : 0;
     } else {
       const annualCostRow = conn.prepare(`
         SELECT 
-          COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cost_this_year
+          COALESCE(SUM(
+            CASE WHEN t.txn_type = 21 THEN -(l.quantity * COALESCE(i.item_purchase_unit_price, 0))
+                 ELSE (l.quantity * COALESCE(i.item_purchase_unit_price, 0)) END
+          ), 0.0) as cost_this_year
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type = 1 AND t.txn_status != 4
-          AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `).get(yearStart, yearEnd) as any;
 
       costThisYear = Math.max(0, Math.round((annualCostRow?.cost_this_year || 0) * 100) / 100);
@@ -1341,14 +1440,14 @@ export class ReportsRepository {
     // 2. Selected Period KPIs
     const periodRow = conn.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as period_primary,
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN t.txn_tax_amount ELSE 0 END), 0.0) as period_tax,
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN t.txn_cash_amount ELSE 0 END), 0.0) as period_cash,
-        COUNT(CASE WHEN t.txn_type = ? THEN 1 END) as period_invoices
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as period_primary,
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN t.txn_tax_amount ELSE 0 END), 0.0) as period_tax,
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN t.txn_cash_amount ELSE 0 END), 0.0) as period_cash,
+        COUNT(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN 1 END) as period_invoices
       FROM kb_transactions t
-      WHERE t.txn_type IN (?, ?) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-    `).get(primaryType, returnType, primaryType, primaryType, primaryType, primaryType, returnType, sDate, eDate) as any;
+      WHERE t.txn_type IN (${primaryTypesSql}, ?) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+    `).get(returnType, returnType, sDate, eDate) as any;
 
     const periodSales = Math.max(0, Math.round((periodRow?.period_primary || 0) * 100) / 100);
     const periodInvoiceCount = periodRow?.period_invoices || 0;
@@ -1365,12 +1464,15 @@ export class ReportsRepository {
     } else {
       const periodCostRow = conn.prepare(`
         SELECT 
-          COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as period_cost
+          COALESCE(SUM(
+            CASE WHEN t.txn_type = 21 THEN -(l.quantity * COALESCE(i.item_purchase_unit_price, 0))
+                 ELSE (l.quantity * COALESCE(i.item_purchase_unit_price, 0)) END
+          ), 0.0) as period_cost
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type = 1 AND t.txn_status != 4
-          AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `).get(sDate, eDate) as any;
 
       periodCost = Math.max(0, Math.round((periodCostRow?.period_cost || 0) * 100) / 100);
@@ -1389,11 +1491,11 @@ export class ReportsRepository {
 
     const prevRow = conn.prepare(`
       SELECT 
-        COALESCE(SUM(CASE WHEN t.txn_type = ? THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_val
+        COALESCE(SUM(CASE WHEN t.txn_type IN (${primaryTypesSql}) THEN (t.txn_cash_amount + t.txn_balance_amount) WHEN t.txn_type = ? THEN -(t.txn_cash_amount + t.txn_balance_amount) ELSE 0 END), 0.0) as prev_val
       FROM kb_transactions t
-      WHERE t.txn_type IN (?, ?) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-    `).get(primaryType, returnType, primaryType, returnType, prevStartDate, prevEndDate) as any;
+      WHERE t.txn_type IN (${primaryTypesSql}, ?) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+    `).get(returnType, returnType, prevStartDate, prevEndDate) as any;
 
     const prevSales = Math.max(0, Math.round((prevRow?.prev_val || 0) * 100) / 100);
     let growthPercent = 0;
@@ -1450,17 +1552,18 @@ export class ReportsRepository {
         t.txn_tax_amount as tax_amt,
         t.txn_cash_amount as cash_amt
       FROM kb_transactions t
-      WHERE t.txn_type IN (?, ?) AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
-    `).all(primaryType, returnType, sDate, eDate) as any[];
+      WHERE t.txn_type IN (${primaryTypesSql}, ?) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+    `).all(returnType, sDate, eDate) as any[];
 
     for (const r of txnRows) {
       const k = isDaily ? r.date_key : r.month_key;
       const b = trendMap.get(k);
       if (b) {
-        const netAmt = r.txn_type === primaryType ? r.amount : -r.amount;
+        const isPrimary = isPurchase ? r.txn_type === 2 : (r.txn_type === 1 || r.txn_type === 101);
+        const netAmt = isPrimary ? r.amount : -r.amount;
         b.sales = Math.max(0, Math.round((b.sales + netAmt) * 100) / 100);
-        if (r.txn_type === primaryType) {
+        if (isPrimary) {
           b.invoiceCount += 1;
           if (isPurchase) {
             b.cost = Math.round((b.cost + (r.tax_amt || 0)) * 100) / 100;
@@ -1471,17 +1574,19 @@ export class ReportsRepository {
     }
 
     if (!isPurchase) {
-      // Populate COGS in trend buckets from lineitems
       const costLineRows = conn.prepare(`
         SELECT 
           SUBSTR(t.txn_date, 1, 10) as date_key,
           SUBSTR(t.txn_date, 1, 7) as month_key,
-          COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0.0) as cost_amt
+          COALESCE(SUM(
+            CASE WHEN t.txn_type = 21 THEN -(l.quantity * COALESCE(i.item_purchase_unit_price, 0))
+                 ELSE (l.quantity * COALESCE(i.item_purchase_unit_price, 0)) END
+          ), 0.0) as cost_amt
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type = 1 AND t.txn_status != 4
-          AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY ${isDaily ? "SUBSTR(t.txn_date, 1, 10)" : "SUBSTR(t.txn_date, 1, 7)"}
       `).all(sDate, eDate) as any[];
 
@@ -1505,11 +1610,11 @@ export class ReportsRepository {
       JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
       LEFT JOIN kb_items i ON l.item_id = i.item_id
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
-      WHERE t.txn_type = ? AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       GROUP BY 1, 2
       ORDER BY revenue DESC
-    `).all(primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const totalProductRev = productRows.reduce((sum, p) => sum + (p.revenue || 0), 0);
     let salesByProduct: { name: string; category: string; value: number; percentage: number }[] = [];
@@ -1555,12 +1660,12 @@ export class ReportsRepository {
       JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
       LEFT JOIN kb_items i ON l.item_id = i.item_id
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
-      WHERE t.txn_type = ? AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       GROUP BY 1, 2, 3
       ORDER BY revenue DESC
       LIMIT 10
-    `).all(primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const topPerformingItems = topItemRows.map(r => ({
       itemId: r.itemId || 0,
@@ -1584,13 +1689,13 @@ export class ReportsRepository {
       FROM kb_lineitems l
       JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
       LEFT JOIN kb_items i ON l.item_id = i.item_id
-      WHERE t.txn_type = ? AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       GROUP BY 1, 2
       HAVING revenue > 0
       ORDER BY ${isPurchase ? 'revenue DESC' : 'profit DESC'}
       LIMIT 10
-    `).all(primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const mostProfitableItems = profitItemRows.map(r => ({
       itemId: r.itemId || 0,
@@ -1601,29 +1706,37 @@ export class ReportsRepository {
       marginPercent: r.revenue > 0 ? Math.round((r.profit / r.revenue) * 10000) / 100 : 0
     }));
 
-    // 7. Slow-Moving Items (Sales) / Low Stock Reorder Candidates (Purchase)
+    // 7. Slow-Moving Items (Sales) / Low Stock Reorder Candidates (Purchase) — uses store_stock
     const slowRows = conn.prepare(`
       SELECT 
         i.item_id as itemId,
         i.item_name as itemName,
         COALESCE(c.category_name, 'General') as categoryName,
-        i.item_stock_quantity as currentStock,
-        (i.item_stock_quantity * COALESCE(i.item_purchase_unit_price, 0)) as stockValue,
+        COALESCE(st.live_qty, 0.0) as currentStock,
+        (COALESCE(st.live_qty, 0.0) * COALESCE(i.item_purchase_unit_price, 0)) as stockValue,
         COALESCE(s.moved_qty, 0) as qtySoldInPeriod
       FROM kb_items i
       LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
       LEFT JOIN (
+        SELECT ss.item_id, COALESCE(SUM(ss.quantity), 0.0) as live_qty
+        FROM store_stock ss
+        JOIN stores st2 ON ss.store_id = st2.store_id AND st2.is_active = 1 AND COALESCE(st2.is_deleted, 0) = 0
+        WHERE COALESCE(ss.is_deleted, 0) = 0
+        GROUP BY ss.item_id
+      ) st ON i.item_id = st.item_id
+      LEFT JOIN (
         SELECT l.item_id, SUM(l.quantity) as moved_qty
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
-        WHERE t.txn_type = ? AND t.txn_status != 4
-          AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+        WHERE t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY l.item_id
       ) s ON i.item_id = s.item_id
-      WHERE i.item_is_active = 1 ${isPurchase ? '' : 'AND i.item_stock_quantity > 0'}
-      ORDER BY ${isPurchase ? 'i.item_stock_quantity ASC, qtySoldInPeriod DESC' : 'qtySoldInPeriod ASC, stockValue DESC'}
+      WHERE i.item_is_active = 1 AND i.item_type = 1 AND COALESCE(i.is_deleted, 0) = 0
+        ${isPurchase ? '' : 'AND COALESCE(st.live_qty, 0.0) > 0'}
+      ORDER BY ${isPurchase ? 'currentStock ASC, qtySoldInPeriod DESC' : 'qtySoldInPeriod ASC, stockValue DESC'}
       LIMIT 10
-    `).all(primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const slowMovingItems = slowRows.map(r => ({
       itemId: r.itemId,
@@ -1645,12 +1758,13 @@ export class ReportsRepository {
         ${isPurchase ? 'ABS(MIN(0, COALESCE(n.amount, 0.0)))' : 'MAX(0, COALESCE(n.amount, 0.0))'} as receivableBalance
       FROM kb_names n
       JOIN kb_transactions t ON n.name_id = t.txn_name_id
-      WHERE t.txn_type = ? AND t.txn_status != 4
-        AND SUBSTR(t.txn_date, 1, 10) >= ? AND SUBSTR(t.txn_date, 1, 10) <= ?
+      WHERE t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+        AND COALESCE(n.is_deleted, 0) = 0
+        AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       GROUP BY n.name_id
       ORDER BY totalSales DESC
       LIMIT 10
-    `).all(primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const topCustomers = topCustomerRows.map(r => ({
       partyId: r.partyId,
@@ -1671,20 +1785,20 @@ export class ReportsRepository {
         COALESCE(MAX(t.txn_date), '${isPurchase ? 'No Purchases' : 'No Sales'}') as lastTxnDate,
         ${isPurchase ? 'ABS(MIN(0, COALESCE(n.amount, 0.0)))' : 'MAX(0, COALESCE(n.amount, 0.0))'} as receivableBalance
       FROM kb_names n
-      LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id AND t.txn_type = ? AND t.txn_status != 4
-      WHERE n.name_is_active = 1
+      LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id AND t.txn_type IN (${primaryTypesSql}) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+      WHERE n.name_is_active = 1 AND COALESCE(n.is_deleted, 0) = 0
         AND n.name_type IN ${inactivePartyTypes}
         AND n.name_id NOT IN (
           SELECT DISTINCT t2.txn_name_id 
           FROM kb_transactions t2 
-          WHERE t2.txn_type = ? AND t2.txn_status != 4 
-            AND SUBSTR(t2.txn_date, 1, 10) >= ? AND SUBSTR(t2.txn_date, 1, 10) <= ?
+          WHERE t2.txn_type IN (${primaryTypesSql}) AND t2.txn_status != 4 AND COALESCE(t2.is_deleted, 0) = 0
+            AND DATE(SUBSTR(t2.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
             AND t2.txn_name_id IS NOT NULL
         )
       GROUP BY n.name_id
       ORDER BY receivableBalance DESC, n.full_name ASC
       LIMIT 10
-    `).all(primaryType, primaryType, sDate, eDate) as any[];
+    `).all(sDate, eDate) as any[];
 
     const inactiveCustomers = inactiveRows.map(r => ({
       partyId: r.partyId,
@@ -1701,14 +1815,14 @@ export class ReportsRepository {
         n.full_name as partyName,
         COALESCE(n.phone_number, '') as phone,
         ABS(COALESCE(n.amount, 0.0)) as receivableBalance,
-        COUNT(CASE WHEN t.txn_type = ? AND t.txn_status IN (1, 2) THEN 1 END) as pendingInvoicesCount
+        COUNT(CASE WHEN t.txn_type IN (${primaryTypesSql}) AND t.txn_status IN (1, 2) AND COALESCE(t.is_deleted, 0) = 0 THEN 1 END) as pendingInvoicesCount
       FROM kb_names n
       LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id
-      WHERE n.name_is_active = 1 AND ${isPurchase ? 'n.amount < 0' : 'n.amount > 0'}
+      WHERE n.name_is_active = 1 AND COALESCE(n.is_deleted, 0) = 0 AND ${isPurchase ? 'n.amount < 0' : 'n.amount > 0'}
       GROUP BY n.name_id
       ORDER BY receivableBalance DESC
       LIMIT 10
-    `).all(primaryType) as any[];
+    `).all() as any[];
 
     const receivablesByCustomer = recRows.map(r => ({
       partyId: r.partyId,

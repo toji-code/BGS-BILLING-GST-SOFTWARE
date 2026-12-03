@@ -21,6 +21,13 @@ import { applyBatchStockDelta, applyWarehouseStockDelta, getPrimaryStoreId } fro
 import { SettingsRepository } from './settings.repo';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import {
+  deleteJournalsByTxnId,
+  postBalancedJournal,
+  resolveStandardCoaId,
+  todayLocalYMD,
+  round2 as round2Ledger,
+} from './ledger-posting';
 
 export class PurchaseRepository {
   private db?: SQLiteConnection;
@@ -31,6 +38,25 @@ export class PurchaseRepository {
 
   private getConn(): SQLiteConnection {
     return this.db || getDatabaseConnection();
+  }
+
+  private resolveSettlementAccountId(
+    conn: SQLiteConnection,
+    payType: number,
+    explicitBankId?: number | null
+  ): number | null {
+    if (payType === 1) return 1;
+    if (explicitBankId && explicitBankId > 1) return explicitBankId;
+    const bankCols = conn.prepare('PRAGMA table_info(kb_bank_accounts)').all() as any[];
+    const hasDeleted = bankCols.some((c) => c.name === 'is_deleted');
+    const row = conn
+      .prepare(
+        `SELECT account_id FROM kb_bank_accounts
+         WHERE account_id > 1 AND is_active = 1 ${hasDeleted ? 'AND COALESCE(is_deleted, 0) = 0' : ''}
+         ORDER BY is_default DESC, account_id ASC LIMIT 1`
+      )
+      .get() as { account_id?: number } | undefined;
+    return row?.account_id ? Number(row.account_id) : null;
   }
 
   private getCompanyState(): string {
@@ -76,7 +102,7 @@ export class PurchaseRepository {
       .prepare(`
         SELECT txn_id
         FROM kb_transactions
-        WHERE txn_type = 2 AND txn_name_id = ? AND txn_status != 4
+        WHERE txn_type = 2 AND txn_name_id = ? AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
           AND (supplier_invoice_number = ? OR txn_ref_number_char = ?)
         LIMIT 1
       `)
@@ -144,10 +170,18 @@ export class PurchaseRepository {
       const { refNumber } = this.getNextVoucherNumber(input.txn_type);
       this.incrementVoucherSequence(input.txn_type);
 
+      const payType = Number(input.txn_payment_type_id || 1);
+      const bankAccountId =
+        calc.amountReceived > 0 || input.bank_account_id
+          ? this.resolveSettlementAccountId(conn, payType, input.bank_account_id)
+          : payType === 1
+            ? 1
+            : null;
+
       // 3. Insert Header into kb_transactions
       const insertTxnStmt = conn.prepare(`
         INSERT INTO kb_transactions (
-          txn_name_id, txn_firm_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
+          txn_name_id, txn_firm_id, bank_account_id, txn_cash_amount, txn_balance_amount, txn_total_amount,
           txn_type, txn_sub_type, txn_date, txn_due_date, txn_discount_percent,
           txn_discount_amount, txn_tax_amount, txn_cgst_amount, txn_sgst_amount, txn_igst_amount,
           txn_cess_amount, txn_ref_number_char, txn_status, txn_reverse_charge, txn_itc_applicable,
@@ -155,7 +189,7 @@ export class PurchaseRepository {
           txn_round_off_amount, txn_payment_type_id, txn_additional_charges_json, txn_notes, txn_terms,
           converted_from_txn_id, txn_description
         ) VALUES (
-          ?, 1, ?, ?, ?,
+          ?, 1, ?, ?, ?, ?,
           ?, 1, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
@@ -167,6 +201,7 @@ export class PurchaseRepository {
 
       const txnRes = insertTxnStmt.run(
         input.txn_name_id || null,
+        bankAccountId,
         calc.amountReceived, // paid
         calc.balanceDue,     // payable
         calc.finalTotal,
@@ -270,7 +305,13 @@ export class PurchaseRepository {
       }
 
       // 5. Apply Accounting, Inventory, Batch & Serial Side Effects
-      this.applyAccountingAndInventoryEffects(input.txn_type, input, calc, txnId, refNumber);
+      this.applyAccountingAndInventoryEffects(
+        input.txn_type,
+        { ...input, bank_account_id: bankAccountId },
+        calc,
+        txnId,
+        refNumber
+      );
 
       SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const created = this.getPurchaseTransactionById(txnId)!;
@@ -354,6 +395,9 @@ export class PurchaseRepository {
         }
       }
 
+      const payType = Number(input.txn_payment_type_id ?? 1);
+      const settleAccId = this.resolveSettlementAccountId(conn, payType, input.bank_account_id);
+
       // G. Supplier Ledger Impact: Unpaid balance decreases supplier balance (making it negative / payable)
       if (input.txn_name_id && calc.balanceDue > 0) {
         conn
@@ -361,16 +405,49 @@ export class PurchaseRepository {
           .run(calc.balanceDue, input.txn_name_id);
       }
 
-      // H. Cash Drawer balance decrement when Purchase Bill is paid in Cash
-      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+      // H. Cash / Bank Drawer balance decrement when Purchase Bill is paid at billing
+      if (calc.amountReceived > 0 && settleAccId) {
         conn
-          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
-          .run(calc.amountReceived);
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
+          .run(calc.amountReceived, settleAccId);
+      }
+
+      // I. Double-Entry GL Journal for Purchase Bill (2)
+      const total = round2Ledger(calc.finalTotal);
+      if (total > 0) {
+        const purId = resolveStandardCoaId(conn, '5010');
+        const itcId = resolveStandardCoaId(conn, '1050');
+        const apId = resolveStandardCoaId(conn, '2010');
+        const cashOrBankId = resolveStandardCoaId(conn, payType === 1 ? '1010' : '1020');
+
+        const itcEligible = (input.txn_itc_applicable ?? 1) === 1;
+        const taxAmt = itcEligible ? Math.min(total, Math.max(0, round2Ledger(calc.totalTax))) : 0;
+        const netPurchaseAmt = round2Ledger(total - taxAmt);
+        const paidAmt = Math.min(total, Math.max(0, round2Ledger(calc.amountReceived)));
+        const dueAmt = round2Ledger(total - paidAmt);
+
+        postBalancedJournal(conn, {
+          entryNumber: `JV-${refNumber || `TXN-${txnId}`}`,
+          entryDate: input.txn_date,
+          referenceNumber: refNumber || `TXN-${txnId}`,
+          txnId,
+          voucherType: 'P-JV',
+          partyName: input.supplier_name || 'Vendor / Supplier',
+          notes: input.txn_notes || `Purchase Bill ${refNumber}`,
+          lines: [
+            { accountId: purId, debitAmount: netPurchaseAmt, narration: `Purchase ${refNumber}` },
+            { accountId: itcId, debitAmount: taxAmt, narration: `Input GST ITC ${refNumber}` },
+            { accountId: cashOrBankId, creditAmount: paidAmt, narration: `Paid via ${payType === 1 ? 'Cash' : 'Bank'}` },
+            { accountId: apId, creditAmount: dueAmt, narration: `Payable ${refNumber}` },
+          ],
+        });
       }
     }
 
     // RULE 3: Purchase Return / Debit Note (23) -> Decreases physical stock via store_stock + kb_items
     if (txnType === TXN_TYPE_PURCHASE_RETURN) {
+      const payType = Number(input.txn_payment_type_id ?? 1);
+      const settleAccId = this.resolveSettlementAccountId(conn, payType, input.bank_account_id);
       for (const item of input.line_items) {
         if (!item.item_id) continue;
 
@@ -411,18 +488,49 @@ export class PurchaseRepository {
         }
       }
 
-      // Supplier ledger impact: Debit note credits supplier balance (amount increases back towards 0)
-      if (input.txn_name_id && calc.finalTotal > 0) {
+      // Supplier ledger impact: only unpaid/credit portion reduces supplier payable; cash/bank refund hits cash/bank
+      if (input.txn_name_id && calc.balanceDue > 0) {
         conn
           .prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?')
-          .run(calc.finalTotal, input.txn_name_id);
+          .run(calc.balanceDue, input.txn_name_id);
       }
 
-      // Cash Drawer balance increment when Purchase Return refund received in Cash
-      if ((input.txn_payment_type_id ?? 1) === 1 && calc.amountReceived > 0) {
+      // Cash / Bank Drawer balance increment when Purchase Return refund received at return time
+      if (calc.amountReceived > 0 && settleAccId) {
         conn
-          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
-          .run(calc.amountReceived);
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?')
+          .run(calc.amountReceived, settleAccId);
+      }
+
+      // Double-Entry GL Journal for Purchase Return (23)
+      const total = round2Ledger(calc.finalTotal);
+      if (total > 0) {
+        const purId = resolveStandardCoaId(conn, '5010');
+        const itcId = resolveStandardCoaId(conn, '1050');
+        const apId = resolveStandardCoaId(conn, '2010');
+        const cashOrBankId = resolveStandardCoaId(conn, payType === 1 ? '1010' : '1020');
+
+        const itcEligible = (input.txn_itc_applicable ?? 1) === 1;
+        const taxAmt = itcEligible ? Math.min(total, Math.max(0, round2Ledger(calc.totalTax))) : 0;
+        const netPurchaseAmt = round2Ledger(total - taxAmt);
+        const refundAmt = Math.min(total, Math.max(0, round2Ledger(calc.amountReceived)));
+        const apReducedAmt = round2Ledger(total - refundAmt);
+
+        postBalancedJournal(conn, {
+          entryNumber: `JV-${refNumber || `TXN-${txnId}`}`,
+          entryDate: input.txn_date,
+          referenceNumber: refNumber || `TXN-${txnId}`,
+          txnId,
+          voucherType: 'DN',
+          partyName: input.supplier_name || 'Vendor / Supplier',
+          notes: input.txn_notes || `Purchase Return ${refNumber}`,
+          lines: [
+            { accountId: cashOrBankId, debitAmount: refundAmt, narration: `Refund received ${refNumber}` },
+            { accountId: apId, debitAmount: apReducedAmt, narration: `Debit Note ${refNumber}` },
+            { accountId: purId, creditAmount: netPurchaseAmt, narration: `Purchase Return ${refNumber}` },
+            { accountId: itcId, creditAmount: taxAmt, narration: `Input GST ITC Reversal ${refNumber}` },
+          ],
+        });
       }
     }
   }
@@ -446,8 +554,8 @@ export class PurchaseRepository {
       txn_itc_applicable: source.txn_itc_applicable,
       txn_reverse_charge: source.txn_reverse_charge,
       store_id: source.store_id || 1,
-      txn_date: new Date().toISOString().split('T')[0],
-      txn_due_date: new Date().toISOString().split('T')[0],
+      txn_date: todayLocalYMD(),
+      txn_due_date: todayLocalYMD(),
       txn_place_of_supply: source.txn_place_of_supply,
       txn_payment_type_id: source.txn_payment_type_id,
       amount_paid: 0,
@@ -537,10 +645,13 @@ export class PurchaseRepository {
           .run(txn.txn_balance_amount, txn.txn_name_id);
       }
 
-      if ((txn.txn_payment_type_id ?? 1) === 1 && (txn.txn_cash_amount || 0) > 0) {
+      const prevPayType = Number(txn.txn_payment_type_id ?? 1);
+      const prevSettleAccId =
+        prevPayType === 1 ? 1 : txn.bank_account_id && txn.bank_account_id > 1 ? txn.bank_account_id : null;
+      if ((txn.txn_cash_amount || 0) > 0 && prevSettleAccId) {
         conn
-          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = 1')
-          .run(txn.txn_cash_amount);
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?')
+          .run(txn.txn_cash_amount, prevSettleAccId);
       }
     } else if (txn.txn_type === TXN_TYPE_PURCHASE_RETURN) {
       for (const li of txn.line_items) {
@@ -567,18 +678,22 @@ export class PurchaseRepository {
         }
       }
 
-      if (txn.txn_name_id && txn.txn_total_amount > 0) {
+      if (txn.txn_name_id && txn.txn_balance_amount > 0) {
         conn
           .prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?')
-          .run(txn.txn_total_amount, txn.txn_name_id);
+          .run(txn.txn_balance_amount, txn.txn_name_id);
       }
 
-      if ((txn.txn_payment_type_id ?? 1) === 1 && (txn.txn_cash_amount || 0) > 0) {
+      const prevPayType = Number(txn.txn_payment_type_id ?? 1);
+      const prevSettleAccId =
+        prevPayType === 1 ? 1 : txn.bank_account_id && txn.bank_account_id > 1 ? txn.bank_account_id : null;
+      if ((txn.txn_cash_amount || 0) > 0 && prevSettleAccId) {
         conn
-          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = 1')
-          .run(txn.txn_cash_amount);
+          .prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?')
+          .run(txn.txn_cash_amount, prevSettleAccId);
       }
     }
+    deleteJournalsByTxnId(conn, txn.txn_id);
   }
 
   public updatePurchaseTransaction(txnId: number, rawInput: CreatePurchaseTransactionInput): PurchaseTransaction {
@@ -586,11 +701,13 @@ export class PurchaseRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
-      new SettingsRepository(conn).assertDateNotLocked(input.txn_date);
+      const settingsRepo = new SettingsRepository(conn);
+      settingsRepo.assertDateNotLocked(input.txn_date);
       const existing = this.getPurchaseTransactionById(txnId);
       if (!existing) {
         throw new Error(`Purchase transaction #${txnId} not found.`);
       }
+      settingsRepo.assertDateNotLocked(existing.txn_date);
       if (existing.txn_status === TXN_STATUS_CANCELLED) {
         throw new Error('Cancelled purchase bills cannot be edited.');
       }
@@ -642,11 +759,18 @@ export class PurchaseRepository {
       });
 
       const refNumber = (input.txn_ref_number_char || '').trim() || existing.txn_ref_number_char;
+      const payType = Number(input.txn_payment_type_id || 1);
+      const bankAccountId =
+        calc.amountReceived > 0 || input.bank_account_id
+          ? this.resolveSettlementAccountId(conn, payType, input.bank_account_id ?? existing.bank_account_id)
+          : payType === 1
+            ? 1
+            : null;
 
       conn
         .prepare(`
           UPDATE kb_transactions SET
-            txn_name_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
+            txn_name_id = ?, bank_account_id = ?, txn_cash_amount = ?, txn_balance_amount = ?, txn_total_amount = ?,
             txn_date = ?, txn_due_date = ?, txn_discount_percent = ?, txn_discount_amount = ?,
             txn_tax_amount = ?, txn_cgst_amount = ?, txn_sgst_amount = ?, txn_igst_amount = ?,
             txn_cess_amount = ?, txn_ref_number_char = ?, txn_status = ?, txn_reverse_charge = ?,
@@ -658,6 +782,7 @@ export class PurchaseRepository {
         `)
         .run(
           input.txn_name_id || null,
+          bankAccountId,
           calc.amountReceived,
           calc.balanceDue,
           calc.finalTotal,
@@ -757,7 +882,13 @@ export class PurchaseRepository {
         );
       }
 
-      this.applyAccountingAndInventoryEffects(existing.txn_type, input, calc, txnId, refNumber);
+      this.applyAccountingAndInventoryEffects(
+        existing.txn_type,
+        { ...input, bank_account_id: bankAccountId },
+        calc,
+        txnId,
+        refNumber
+      );
 
       SyncEngineService.recordTransactionGraph(txnId, conn, false);
       const updated = this.getPurchaseTransactionById(txnId)!;
@@ -782,6 +913,7 @@ export class PurchaseRepository {
       if (!txn || txn.txn_status === TXN_STATUS_CANCELLED) {
         return false;
       }
+      new SettingsRepository(conn).assertDateNotLocked(txn.txn_date);
 
       this.reverseAccountingAndInventoryEffects(txn);
 
@@ -939,6 +1071,7 @@ export class PurchaseRepository {
       txn_place_of_supply: row.txn_place_of_supply,
       txn_round_off_amount: row.txn_round_off_amount,
       txn_payment_type_id: row.txn_payment_type_id,
+      bank_account_id: row.bank_account_id ?? null,
       payment_type_name: row.payment_type_name,
       txn_notes: row.txn_notes,
       txn_terms: row.txn_terms,
@@ -950,7 +1083,7 @@ export class PurchaseRepository {
 
   public listPurchaseTransactions(filter: PurchaseFilter = {}): PurchaseTransaction[] {
     const conn = this.getConn();
-    const whereClauses: string[] = [];
+    const whereClauses: string[] = ['COALESCE(t.is_deleted, 0) = 0'];
     const params: any[] = [];
 
     if (filter.txn_type) {
@@ -1024,6 +1157,8 @@ export class PurchaseRepository {
           COUNT(CASE WHEN txn_status = ${TXN_STATUS_PARTIAL} THEN 1 END) as partialCount
         FROM kb_transactions
         WHERE txn_type = ${TXN_TYPE_PURCHASE_BILL}
+          AND txn_status != ${TXN_STATUS_CANCELLED}
+          AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
 

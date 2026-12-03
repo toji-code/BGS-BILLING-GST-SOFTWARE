@@ -45,6 +45,7 @@ export const CreatePurchaseTransactionSchema = z.object({
   txn_due_date: z.string().nullable().optional(),
   txn_place_of_supply: z.string().nullable().optional(),
   txn_payment_type_id: z.number().default(1),
+  bank_account_id: z.number().nullable().optional(),
   amount_paid: z.number().default(0),
   bill_discount_percent: z.number().default(0),
   bill_discount_amount: z.number().default(0),
@@ -140,6 +141,7 @@ export interface PurchaseTransaction {
   txn_place_of_supply?: string;
   txn_round_off_amount: number;
   txn_payment_type_id: number;
+  bank_account_id?: number | null;
   payment_type_name?: string;
   txn_notes?: string;
   txn_terms?: string;

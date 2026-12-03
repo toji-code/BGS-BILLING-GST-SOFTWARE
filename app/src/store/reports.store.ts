@@ -29,7 +29,10 @@ export type DatePreset =
   | 'all_time'
   | 'custom';
 
-export function getDateRangeFromPreset(preset: DatePreset): {
+export function getDateRangeFromPreset(
+  preset: DatePreset,
+  fyStartMonth: number = 4
+): {
   startDate: string;
   endDate: string;
   isAllTime?: boolean;
@@ -37,6 +40,7 @@ export function getDateRangeFromPreset(preset: DatePreset): {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
+  const safeFyStartZero = Math.min(11, Math.max(0, (Number(fyStartMonth) || 4) - 1));
 
   switch (preset) {
     case 'today': {
@@ -79,10 +83,10 @@ export function getDateRangeFromPreset(preset: DatePreset): {
       return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
     }
     case 'this_fy': {
-      const fyStart = month >= 3 ? year : year - 1;
+      const fyStart = month >= safeFyStartZero ? year : year - 1;
       return {
-        startDate: toLocalYMD(new Date(fyStart, 3, 1)),
-        endDate: toLocalYMD(new Date(fyStart + 1, 2, 31)),
+        startDate: toLocalYMD(new Date(fyStart, safeFyStartZero, 1)),
+        endDate: toLocalYMD(new Date(fyStart + 1, safeFyStartZero, 0)),
       };
     }
     case 'all_time': {
@@ -110,10 +114,12 @@ interface ReportsState {
   selectedPartyId?: number;
   selectedItemId?: number;
   selectedBankAccountId?: number;
+  selectedStoreId?: number;
   selectedTxnId?: number;
   voucherTypeFilter: string;
   paymentModeFilter: string;
   statusFilter: string;
+  fyStartMonth: number;
 
   loading: boolean;
   error?: string;
@@ -136,9 +142,11 @@ interface ReportsState {
   setReport: (rep: ReportType) => void;
   setDatePreset: (preset: DatePreset) => void;
   setDateRange: (start: string, end: string) => void;
+  setFyStartMonth: (month: number) => void;
   setSelectedPartyId: (id?: number) => void;
   setSelectedItemId: (id?: number) => void;
   setSelectedBankAccountId: (id?: number) => void;
+  setSelectedStoreId: (id?: number) => void;
   setSelectedTxnId: (id?: number) => void;
   setVoucherTypeFilter: (val: string) => void;
   setPaymentModeFilter: (val: string) => void;
@@ -168,6 +176,7 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
   voucherTypeFilter: 'ALL',
   paymentModeFilter: 'ALL',
   statusFilter: 'ALL',
+  fyStartMonth: 4,
   loading: false,
 
   activeResult: null,
@@ -201,12 +210,15 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
       voucherTypeFilter: 'ALL',
       paymentModeFilter: 'ALL',
       statusFilter: 'ALL',
+      selectedTxnId: undefined,
+      ewayPayload: null,
+      einvoicePayload: null,
     });
     void get().loadActiveReport();
   },
 
   setDatePreset: (preset) => {
-    const dates = getDateRangeFromPreset(preset);
+    const dates = getDateRangeFromPreset(preset, get().fyStartMonth);
     set({
       preset,
       startDate: dates.startDate,
@@ -219,6 +231,15 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
   setDateRange: (startDate, endDate) => {
     set({ preset: 'custom', startDate, endDate, isAllTime: false });
     void get().loadActiveReport();
+  },
+
+  setFyStartMonth: (fyStartMonth) => {
+    const clamped = Math.min(12, Math.max(1, Number(fyStartMonth) || 4));
+    set({ fyStartMonth: clamped });
+    if (get().preset === 'this_fy') {
+      const dates = getDateRangeFromPreset('this_fy', clamped);
+      set({ startDate: dates.startDate, endDate: dates.endDate, isAllTime: false });
+    }
   },
 
   setSelectedPartyId: (selectedPartyId) => {
@@ -236,8 +257,13 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
     if (get().report === 'bank_statement') void get().loadActiveReport();
   },
 
+  setSelectedStoreId: (selectedStoreId) => {
+    set({ selectedStoreId });
+    if (get().report === 'warehouse_stock') void get().loadActiveReport();
+  },
+
   setSelectedTxnId: (selectedTxnId) => {
-    set({ selectedTxnId });
+    set({ selectedTxnId, ewayPayload: null, einvoicePayload: null });
     if (selectedTxnId && get().report === 'eway_bill') {
       void get().generateEWayBill(selectedTxnId);
       void get().generateEInvoice(selectedTxnId);
@@ -301,6 +327,7 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
           partyId: s.selectedPartyId,
           itemId: s.selectedItemId,
           bankAccountId: s.selectedBankAccountId,
+          storeId: s.selectedStoreId,
           txnId: s.selectedTxnId,
           voucherType: s.voucherTypeFilter,
           paymentMode: s.paymentModeFilter,

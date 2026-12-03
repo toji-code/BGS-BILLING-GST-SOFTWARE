@@ -83,6 +83,7 @@ export const CreateSalesTransactionSchema = z.object({
   txn_place_of_supply: z.string().optional(),
   txn_reverse_charge: z.number().default(0),
   txn_payment_type_id: z.number().default(1),
+  bank_account_id: z.number().nullable().optional(),
   amount_received: z.number().default(0),
   bill_discount_percent: z.number().default(0),
   bill_discount_amount: z.number().default(0),
@@ -152,6 +153,7 @@ export interface SalesTransaction {
   txn_place_of_supply?: string;
   txn_round_off_amount: number;
   txn_payment_type_id: number;
+  bank_account_id?: number | null;
   payment_type_name?: string;
   txn_description?: string;
   txn_notes?: string;

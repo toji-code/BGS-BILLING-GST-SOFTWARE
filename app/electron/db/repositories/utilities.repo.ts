@@ -22,6 +22,10 @@ import {
 } from '../../../src/types/utilities';
 import { TallyXmlService } from '../../services/tally-xml.service';
 import { GstComplianceRepository } from './gst-compliance.repo';
+import { BankingRepository } from './banking.repo';
+import { SettingsRepository } from './settings.repo';
+import { SyncEngineService } from '../../services/sync-engine.service';
+import { getOrCreateCoaAccount, postBalancedJournal, resolveStandardCoaId, round2 as round2Ledger } from './ledger-posting';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const initSqlJs = require('sql.js');
@@ -117,6 +121,7 @@ export class UtilitiesRepository {
           .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_status = 4')
           .get(id) as any;
         if (!txn) return false;
+        new SettingsRepository(conn).assertDateNotLocked(txn.txn_date);
 
         const bal = Number(txn.txn_balance_amount || 0);
         const cash = Number(txn.txn_cash_amount || 0);
@@ -128,9 +133,9 @@ export class UtilitiesRepository {
           )
           .run(restoredStatus, id);
 
-        // Re-apply warehouse stock delta cleanly for stock-moving voucher types
+        // Re-apply warehouse stock delta cleanly for physical stock-moving voucher types
         const txnType = Number(txn.txn_type || 0);
-        const isOutward = txnType === 1 || txnType === 101 || txnType === 15 || txnType === 23;
+        const isOutward = txnType === 1 || txnType === 101 || txnType === 23 || txnType === 30;
         const isInward = txnType === 2 || txnType === 21;
         if (isOutward || isInward) {
           const lines = conn
@@ -154,15 +159,96 @@ export class UtilitiesRepository {
                     ? 'SALE_RETURN'
                     : txnType === 23
                       ? 'PURCHASE_RETURN'
-                      : txnType === 101
-                        ? 'POS_SALE'
-                        : 'SALE',
+                      : txnType === 30
+                        ? 'DELIVERY_CHALLAN'
+                        : txnType === 101
+                          ? 'POS_SALE'
+                          : 'SALE',
               referenceTxnId: id,
               referenceNumber: txn.txn_ref_number_char || `TXN-${id}`,
               notes: 'Restored from Recycle Bin',
             });
           }
         }
+
+        // Restore party ledger impact cleanly
+        if (txn.txn_name_id && bal > 0) {
+          if (txnType === 1 || txnType === 101 || txnType === 23) {
+            conn.prepare('UPDATE kb_names SET amount = amount + ? WHERE name_id = ?').run(bal, txn.txn_name_id);
+          } else if (txnType === 2 || txnType === 21) {
+            conn.prepare('UPDATE kb_names SET amount = amount - ? WHERE name_id = ?').run(bal, txn.txn_name_id);
+          }
+        }
+
+        // Sync cash/bank balance & repost financial GL journal if applicable
+        const accId = Number(txn.bank_account_id || (Number(txn.txn_payment_type_id || 1) === 1 ? 1 : 0));
+        if (accId > 0) {
+          new BankingRepository(conn).syncAccountBalanceFromLedger(accId);
+        }
+        const total = round2Ledger(txn.txn_total_amount || 0);
+        const tax = Math.min(total, Math.max(0, round2Ledger(txn.txn_tax_amount || 0)));
+        const paid = Math.min(total, Math.max(0, cash));
+        const due = round2Ledger(total - paid);
+        const payType = Number(txn.txn_payment_type_id || 1);
+        const settleCoa = resolveStandardCoaId(conn, payType === 1 ? '1010' : '1020');
+        const refNum = txn.txn_ref_number_char || `TXN-${id}`;
+        if (total > 0 && (txnType === 1 || txnType === 101 || txnType === 21)) {
+          const salesId = resolveStandardCoaId(conn, '4010');
+          const outGstId = resolveStandardCoaId(conn, '2020');
+          const arId = resolveStandardCoaId(conn, '1030');
+          const netRev = round2Ledger(total - tax);
+          postBalancedJournal(conn, {
+            entryNumber: `JV-${refNum}`,
+            entryDate: txn.txn_date,
+            referenceNumber: refNum,
+            txnId: id,
+            voucherType: txnType === 21 ? 'CN' : 'S-JV',
+            notes: `Restored ${refNum}`,
+            lines:
+              txnType === 21
+                ? [
+                    { accountId: salesId, debitAmount: netRev, narration: `Restored Sale Return ${refNum}` },
+                    { accountId: outGstId, debitAmount: tax, narration: `Output GST Reversal ${refNum}` },
+                    { accountId: settleCoa, creditAmount: paid, narration: 'Cash/Bank Refund' },
+                    { accountId: arId, creditAmount: due, narration: 'Credit Note Restored' },
+                  ]
+                : [
+                    { accountId: settleCoa, debitAmount: paid, narration: 'Cash/Bank Receipt Restored' },
+                    { accountId: arId, debitAmount: due, narration: 'Receivable Restored' },
+                    { accountId: salesId, creditAmount: netRev, narration: `Restored Sale ${refNum}` },
+                    { accountId: outGstId, creditAmount: tax, narration: `Output GST ${refNum}` },
+                  ],
+          });
+        } else if (total > 0 && (txnType === 2 || txnType === 23)) {
+          const purId = resolveStandardCoaId(conn, '5010');
+          const itcId = resolveStandardCoaId(conn, '1050');
+          const apId = resolveStandardCoaId(conn, '2010');
+          const effTax = (txn.txn_itc_applicable ?? 1) === 1 ? tax : 0;
+          const netPur = round2Ledger(total - effTax);
+          postBalancedJournal(conn, {
+            entryNumber: `JV-${refNum}`,
+            entryDate: txn.txn_date,
+            referenceNumber: refNum,
+            txnId: id,
+            voucherType: txnType === 23 ? 'DN' : 'P-JV',
+            notes: `Restored ${refNum}`,
+            lines:
+              txnType === 23
+                ? [
+                    { accountId: settleCoa, debitAmount: paid, narration: 'Refund Restored' },
+                    { accountId: apId, debitAmount: due, narration: 'Debit Note Restored' },
+                    { accountId: purId, creditAmount: netPur, narration: `Restored Purchase Return ${refNum}` },
+                    { accountId: itcId, creditAmount: effTax, narration: `ITC Reversal ${refNum}` },
+                  ]
+                : [
+                    { accountId: purId, debitAmount: netPur, narration: `Restored Purchase ${refNum}` },
+                    { accountId: itcId, debitAmount: effTax, narration: `Input ITC ${refNum}` },
+                    { accountId: settleCoa, creditAmount: paid, narration: 'Paid Restored' },
+                    { accountId: apId, creditAmount: due, narration: 'Payable Restored' },
+                  ],
+          });
+        }
+        SyncEngineService.recordTransactionGraph(id, conn, false);
         return true;
       }
 
@@ -1552,30 +1638,34 @@ export class UtilitiesRepository {
       let closingEntryId = 0;
       if (netProfit !== 0) {
         const refNo = `FY-CLOSE-${closingDate}`;
-        const jvRes = conn
-          .prepare(
-            `
-            INSERT OR REPLACE INTO journal_entries (entry_number, entry_date, reference_number, notes)
-            VALUES (?, ?, ?, ?)
-          `
-          )
-          .run(refNo, closingDate, refNo, `Fiscal Year Closing Net ${netProfit >= 0 ? 'Profit' : 'Loss'} transfer`);
-        closingEntryId = Number(jvRes.lastInsertRowid);
-
-        const lineStmt = conn.prepare(
-          `
-          INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration)
-          VALUES (?, ?, ?, ?, ?)
-        `
+        const retainedId = resolveStandardCoaId(conn, '3020');
+        const plSummaryId = getOrCreateCoaAccount(
+          conn,
+          '3030',
+          'Profit & Loss Summary',
+          'EQUITY',
+          'Reserves & Surplus',
+          'Reserves & Surplus'
         );
-        if (netProfit > 0) {
-          lineStmt.run(closingEntryId, 4, netProfit, 0, 'Year-End Close: Net Profit transferred to Capital/Reserves');
-          lineStmt.run(closingEntryId, 3, 0, netProfit, 'Year-End Close: Net Profit credit to Capital/Reserves');
-        } else {
-          const absLoss = Math.abs(netProfit);
-          lineStmt.run(closingEntryId, 3, absLoss, 0, 'Year-End Close: Net Loss debit from Capital/Reserves');
-          lineStmt.run(closingEntryId, 4, 0, absLoss, 'Year-End Close: Net Loss credit to P&L');
-        }
+        const absProfit = Math.abs(netProfit);
+        const entryId = postBalancedJournal(conn, {
+          entryNumber: refNo,
+          entryDate: closingDate,
+          referenceNumber: refNo,
+          voucherType: 'JV',
+          notes: `Fiscal Year Closing Net ${netProfit >= 0 ? 'Profit' : 'Loss'} transfer`,
+          lines:
+            netProfit > 0
+              ? [
+                  { accountId: plSummaryId, debitAmount: absProfit, narration: 'Year-End Close: P&L Appropriation Debit' },
+                  { accountId: retainedId, creditAmount: absProfit, narration: 'Year-End Close: Net Profit transferred to Retained Earnings' },
+                ]
+              : [
+                  { accountId: retainedId, debitAmount: absProfit, narration: 'Year-End Close: Net Loss debited to Retained Earnings' },
+                  { accountId: plSummaryId, creditAmount: absProfit, narration: 'Year-End Close: P&L Appropriation Credit' },
+                ],
+        });
+        closingEntryId = entryId || 0;
       }
 
       if (options?.resetVoucherSequences) {

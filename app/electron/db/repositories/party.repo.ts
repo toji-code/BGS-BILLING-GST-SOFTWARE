@@ -2,6 +2,7 @@ import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { Party, PartyFilter, PartyGroup, PartyInput, PartySummaryStats } from '../../../src/types/party';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import { syncOpeningBalanceJournals } from './ledger-posting';
 
 export class PartyRepository {
   private db?: SQLiteConnection;
@@ -90,6 +91,7 @@ export class PartyRepository {
     );
 
     const insertedId = res.lastInsertRowid;
+    syncOpeningBalanceJournals(conn);
     SyncEngineService.recordSyncMutation({ tableName: 'kb_names', pkValue: insertedId, operation: 'UPSERT' }, conn);
     const created = this.getPartyById(insertedId)!;
     ActivityLoggerService.log(

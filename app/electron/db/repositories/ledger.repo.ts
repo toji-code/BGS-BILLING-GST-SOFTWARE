@@ -33,6 +33,14 @@ import {
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
 import { SettingsRepository } from './settings.repo';
+import { BankingRepository } from './banking.repo';
+import {
+  cleanYMD,
+  recalculateCoaCurrentBalance,
+  repairCoaMetadata,
+  syncOpeningBalanceJournals,
+  todayLocalYMD,
+} from './ledger-posting';
 
 const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -146,6 +154,15 @@ export class LedgerRepository {
 
   public listChartOfAccounts(): ChartOfAccount[] {
     const conn = this.getConn();
+    syncOpeningBalanceJournals(conn);
+
+    const accIds = conn
+      .prepare('SELECT account_id FROM chart_of_accounts WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0')
+      .all() as Array<{ account_id: number }>;
+    for (const row of accIds) {
+      recalculateCoaCurrentBalance(conn, Number(row.account_id));
+    }
+
     const rows = conn
       .prepare(`
         SELECT account_id, account_code, account_name, account_type,
@@ -160,7 +177,7 @@ export class LedgerRepository {
                COALESCE(description, '') as description,
                is_system, is_active
         FROM chart_of_accounts
-        WHERE is_active = 1
+        WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0
         ORDER BY account_code ASC
       `)
       .all() as any[];
@@ -224,14 +241,13 @@ export class LedgerRepository {
           .get() as { account_id?: number } | undefined;
         const offsetId = offsetAccountRow?.account_id || 9;
 
-        const jvNum = this.getNextVoucherNumber('JV');
-        const today = new Date().toISOString().split('T')[0];
+        const jvNum = `OB-ACC-${newId}`;
         const jRes = conn
           .prepare(`
             INSERT INTO journal_entries (voucher_type, entry_number, entry_date, reference_number, notes)
-            VALUES ('JV', ?, ?, ?, ?)
+            VALUES ('JV', ?, '1970-01-01', ?, ?)
           `)
-          .run(jvNum, today, `OB-${input.account_code.trim()}`, `Opening Balance for ${input.account_name.trim()}`);
+          .run(jvNum, jvNum, `Opening Balance for ${input.account_name.trim()}`);
         const entryId = Number(jRes.lastInsertRowid);
 
         const insLine = conn.prepare(`
@@ -325,7 +341,9 @@ export class LedgerRepository {
 
   public getJournalEntryById(entryId: number): JournalEntry | null {
     const conn = this.getConn();
-    const header = conn.prepare('SELECT * FROM journal_entries WHERE entry_id = ?').get(entryId) as any;
+    const header = conn
+      .prepare('SELECT * FROM journal_entries WHERE entry_id = ? AND COALESCE(is_deleted, 0) = 0')
+      .get(entryId) as any;
     if (!header) return null;
 
     const lines = conn
@@ -433,9 +451,11 @@ export class LedgerRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
-      new SettingsRepository(conn).assertDateNotLocked(input.entry_date);
+      const settingsRepo = new SettingsRepository(conn);
+      settingsRepo.assertDateNotLocked(input.entry_date);
       const before = this.getJournalEntryById(entryId);
       if (!before) throw new Error(`Voucher #${entryId} not found`);
+      settingsRepo.assertDateNotLocked(before.entry_date);
       if (before.txn_id) throw new Error('System-linked bill vouchers cannot be edited here. Edit the source bill instead.');
 
       // Reverse existing line effects
@@ -526,7 +546,9 @@ export class LedgerRepository {
 
   public getTrialBalance(asOfDate?: string, startDate?: string): TrialBalanceResult {
     const conn = this.getConn();
-    const dateLimit = asOfDate || new Date().toISOString().split('T')[0];
+    syncOpeningBalanceJournals(conn);
+    const dateLimit = cleanYMD(asOfDate, todayLocalYMD());
+    const sDateNorm = startDate ? cleanYMD(startDate) : undefined;
 
     const accounts = conn
       .prepare(`
@@ -534,31 +556,34 @@ export class LedgerRepository {
                COALESCE(account_group, '') as account_group,
                COALESCE(schedule_iii_head, '') as schedule_iii_head
         FROM chart_of_accounts
-        WHERE is_active = 1
+        WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0
         ORDER BY account_code ASC
       `)
       .all() as any[];
 
     const opMap = new Map<number, { d: number; c: number }>();
-    if (startDate) {
+    if (sDateNorm) {
       const opRows = conn
         .prepare(`
           SELECT l.account_id, COALESCE(SUM(l.debit_amount), 0) as d, COALESCE(SUM(l.credit_amount), 0) as c
           FROM journal_entry_lines l
           JOIN journal_entries e ON l.entry_id = e.entry_id
-          WHERE COALESCE(e.is_cancelled, 0) = 0 AND e.entry_date < ?
+          WHERE COALESCE(e.is_cancelled, 0) = 0
+            AND COALESCE(e.is_deleted, 0) = 0
+            AND COALESCE(l.is_deleted, 0) = 0
+            AND (DATE(SUBSTR(e.entry_date, 1, 10)) < DATE(?) OR COALESCE(e.entry_number, '') LIKE 'OB-%')
           GROUP BY l.account_id
         `)
-        .all(startDate) as any[];
+        .all(sDateNorm) as any[];
       for (const r of opRows) {
         opMap.set(Number(r.account_id), { d: Number(r.d || 0), c: Number(r.c || 0) });
       }
     }
 
-    const periodWhere = startDate
-      ? 'COALESCE(e.is_cancelled, 0) = 0 AND e.entry_date >= ? AND e.entry_date <= ?'
-      : 'COALESCE(e.is_cancelled, 0) = 0 AND e.entry_date <= ?';
-    const periodParams = startDate ? [startDate, dateLimit] : [dateLimit];
+    const periodWhere = sDateNorm
+      ? "COALESCE(e.is_cancelled, 0) = 0 AND COALESCE(e.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0 AND COALESCE(e.entry_number, '') NOT LIKE 'OB-%' AND DATE(SUBSTR(e.entry_date, 1, 10)) >= DATE(?) AND DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)"
+      : 'COALESCE(e.is_cancelled, 0) = 0 AND COALESCE(e.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0 AND DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)';
+    const periodParams = sDateNorm ? [sDateNorm, dateLimit] : [dateLimit];
 
     const periodRows = conn
       .prepare(`
@@ -633,23 +658,27 @@ export class LedgerRepository {
 
   public getDayBook(dateRange?: { startDate?: string; endDate?: string; voucherType?: string }): DayBookItem[] {
     const conn = this.getConn();
-    const where: string[] = ['t.txn_status != 4'];
+    const where: string[] = [
+      't.txn_status != 4',
+      'COALESCE(t.is_deleted, 0) = 0',
+      't.txn_type IN (1, 101, 2, 3, 4, 7, 19, 20, 21, 23, 25)',
+    ];
     const params: any[] = [];
 
     if (dateRange?.startDate) {
-      where.push('t.txn_date >= ?');
-      params.push(dateRange.startDate);
+      where.push('DATE(SUBSTR(t.txn_date, 1, 10)) >= DATE(?)');
+      params.push(cleanYMD(dateRange.startDate));
     }
     if (dateRange?.endDate) {
-      where.push('t.txn_date <= ?');
-      params.push(dateRange.endDate);
+      where.push('DATE(SUBSTR(t.txn_date, 1, 10)) <= DATE(?)');
+      params.push(cleanYMD(dateRange.endDate));
     }
 
     const txnRows = conn
       .prepare(`
         SELECT 
           t.txn_id,
-          t.txn_date,
+          SUBSTR(t.txn_date, 1, 10) as txn_date,
           t.txn_type,
           t.txn_ref_number_char,
           n.full_name as party_name,
@@ -670,6 +699,8 @@ export class LedgerRepository {
       [TXN_TYPE_PAYMENT_IN]: 'Payment-In',
       [TXN_TYPE_PAYMENT_OUT]: 'Payment-Out',
       [TXN_TYPE_EXPENSE]: 'Expense',
+      19: 'Balance Add (+)',
+      20: 'Balance Reduce (-)',
       [TXN_TYPE_SALE_RETURN]: 'Sale Return (Credit Note)',
       [TXN_TYPE_PURCHASE_RETURN]: 'Purchase Return (Debit Note)',
       [TXN_TYPE_BANK_TO_BANK]: 'Contra / Bank Transfer',
@@ -683,6 +714,8 @@ export class LedgerRepository {
       [TXN_TYPE_PAYMENT_IN]: 'RCPT',
       [TXN_TYPE_PAYMENT_OUT]: 'PYMT',
       [TXN_TYPE_EXPENSE]: 'PYMT',
+      19: 'JV',
+      20: 'JV',
       [TXN_TYPE_SALE_RETURN]: 'CN',
       [TXN_TYPE_PURCHASE_RETURN]: 'DN',
       [TXN_TYPE_BANK_TO_BANK]: 'CNTR',
@@ -690,7 +723,13 @@ export class LedgerRepository {
 
     const items: DayBookItem[] = txnRows.map((r) => {
       const type = Number(r.txn_type);
-      const isCreditType = type === TXN_TYPE_SALE_INVOICE || type === TXN_TYPE_POS_SALE || type === TXN_TYPE_PAYMENT_IN;
+      const isContra = type === TXN_TYPE_BANK_TO_BANK;
+      const isCreditType =
+        type === TXN_TYPE_SALE_INVOICE ||
+        type === TXN_TYPE_POS_SALE ||
+        type === TXN_TYPE_PAYMENT_IN ||
+        type === TXN_TYPE_PURCHASE_RETURN ||
+        type === 19;
       const amt = round2(r.amount);
 
       return {
@@ -702,26 +741,31 @@ export class LedgerRepository {
         voucher_kind: txnKindMap[type] || 'TXN',
         voucher_type_name: voucherNames[type] || 'Transaction',
         voucher_number: r.txn_ref_number_char || `TXN-${r.txn_id}`,
-        party_name: r.party_name || (type === TXN_TYPE_BANK_TO_BANK ? 'Contra Transfer' : 'Counter Party'),
+        party_name: r.party_name || (isContra ? 'Contra Transfer' : 'Counter Party'),
         account_name: r.bank_account_name || 'Cash-in-Hand',
         particulars_summary: `${r.party_name || 'Party'} • ${r.bank_account_name || 'Cash'}`,
-        debit_amount: isCreditType ? 0 : amt,
-        credit_amount: isCreditType ? amt : 0,
+        debit_amount: isContra ? amt : isCreditType ? 0 : amt,
+        credit_amount: isContra ? amt : isCreditType ? amt : 0,
         notes: r.notes || '',
         is_manual_voucher: false,
       };
     });
 
-    // 2. All 8 Accounting Voucher Types in journal_entries (where txn_id IS NULL)
-    const jvWhere: string[] = ['e.txn_id IS NULL', 'COALESCE(e.is_cancelled, 0) = 0'];
+    // 2. All 8 Accounting Voucher Types in journal_entries (where txn_id IS NULL, excluding system OB-* entries)
+    const jvWhere: string[] = [
+      'e.txn_id IS NULL',
+      'COALESCE(e.is_cancelled, 0) = 0',
+      'COALESCE(e.is_deleted, 0) = 0',
+      "COALESCE(e.entry_number, '') NOT LIKE 'OB-%'",
+    ];
     const jvParams: any[] = [];
     if (dateRange?.startDate) {
-      jvWhere.push('e.entry_date >= ?');
-      jvParams.push(dateRange.startDate);
+      jvWhere.push('DATE(SUBSTR(e.entry_date, 1, 10)) >= DATE(?)');
+      jvParams.push(cleanYMD(dateRange.startDate));
     }
     if (dateRange?.endDate) {
-      jvWhere.push('e.entry_date <= ?');
-      jvParams.push(dateRange.endDate);
+      jvWhere.push('DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)');
+      jvParams.push(cleanYMD(dateRange.endDate));
     }
 
     const jvQuery = `
@@ -774,9 +818,10 @@ export class LedgerRepository {
     dateRange?: { startDate?: string; endDate?: string }
   ): { account: ChartOfAccount; openingBalance: number; lines: AccountLedgerLine[]; closingBalance: number } {
     const conn = this.getConn();
+    syncOpeningBalanceJournals(conn);
 
     const accRow = conn
-      .prepare('SELECT * FROM chart_of_accounts WHERE account_id = ?')
+      .prepare('SELECT * FROM chart_of_accounts WHERE account_id = ? AND COALESCE(is_deleted, 0) = 0')
       .get(accountId) as any;
     if (!accRow) throw new Error(`Account ${accountId} not found`);
 
@@ -795,31 +840,43 @@ export class LedgerRepository {
     };
 
     const isDebitNormal = account.account_type === 'ASSET' || account.account_type === 'EXPENSE';
+    const sDateNorm = dateRange?.startDate ? cleanYMD(dateRange.startDate) : undefined;
+    const eDateNorm = dateRange?.endDate ? cleanYMD(dateRange.endDate) : undefined;
 
     let openingBalance = 0;
-    if (dateRange?.startDate) {
+    if (sDateNorm) {
       const opRes = conn
         .prepare(`
           SELECT COALESCE(SUM(l.debit_amount), 0) as d, COALESCE(SUM(l.credit_amount), 0) as c
           FROM journal_entry_lines l
           JOIN journal_entries e ON l.entry_id = e.entry_id
-          WHERE COALESCE(e.is_cancelled, 0) = 0 AND l.account_id = ? AND e.entry_date < ?
+          WHERE COALESCE(e.is_cancelled, 0) = 0
+            AND COALESCE(e.is_deleted, 0) = 0
+            AND COALESCE(l.is_deleted, 0) = 0
+            AND l.account_id = ?
+            AND (DATE(SUBSTR(e.entry_date, 1, 10)) < DATE(?) OR COALESCE(e.entry_number, '') LIKE 'OB-%')
         `)
-        .get(accountId, dateRange.startDate) as any;
+        .get(accountId, sDateNorm) as any;
       const d = Number(opRes?.d || 0);
       const c = Number(opRes?.c || 0);
       openingBalance = round2(isDebitNormal ? d - c : c - d);
     }
 
-    const where: string[] = ['COALESCE(e.is_cancelled, 0) = 0', 'l.account_id = ?'];
+    const where: string[] = [
+      'COALESCE(e.is_cancelled, 0) = 0',
+      'COALESCE(e.is_deleted, 0) = 0',
+      'COALESCE(l.is_deleted, 0) = 0',
+      'l.account_id = ?',
+    ];
     const params: any[] = [accountId];
-    if (dateRange?.startDate) {
-      where.push('e.entry_date >= ?');
-      params.push(dateRange.startDate);
+    if (sDateNorm) {
+      where.push("COALESCE(e.entry_number, '') NOT LIKE 'OB-%'");
+      where.push('DATE(SUBSTR(e.entry_date, 1, 10)) >= DATE(?)');
+      params.push(sDateNorm);
     }
-    if (dateRange?.endDate) {
-      where.push('e.entry_date <= ?');
-      params.push(dateRange.endDate);
+    if (eDateNorm) {
+      where.push('DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)');
+      params.push(eDateNorm);
     }
 
     const rows = conn
@@ -895,10 +952,19 @@ export class LedgerRepository {
 
   public getFinancialStatements(startDate?: string, endDate?: string): FinancialStatementsResult {
     const conn = this.getConn();
-    const today = new Date().toISOString().split('T')[0];
-    const yr = new Date().getFullYear();
-    const sDate = startDate || `${yr}-01-01`;
-    const eDate = endDate || today;
+    repairCoaMetadata(conn);
+    syncOpeningBalanceJournals(conn);
+
+    const now = new Date();
+    const today = todayLocalYMD(now);
+    const fyStartMonthSetting = conn
+      .prepare("SELECT setting_value FROM kb_settings WHERE setting_key = 'acc_fiscal_year_start_month'")
+      .get() as { setting_value?: string } | undefined;
+    const fyMonth = Math.min(12, Math.max(1, Number(fyStartMonthSetting?.setting_value || 4) || 4));
+    const fyYear = now.getMonth() + 1 >= fyMonth ? now.getFullYear() : now.getFullYear() - 1;
+    const defaultStart = `${fyYear}-${String(fyMonth).padStart(2, '0')}-01`;
+    const sDate = startDate ? cleanYMD(startDate) : defaultStart;
+    const eDate = endDate ? cleanYMD(endDate) : today;
 
     // 1. Trading Income & Purchases from operational transactions
     const salesAgg = conn
@@ -907,37 +973,99 @@ export class LedgerRepository {
           COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN (txn_total_amount - COALESCE(txn_tax_amount, 0)) ELSE 0 END), 0) as gross_sales,
           COALESCE(SUM(CASE WHEN txn_type = 21 THEN (txn_total_amount - COALESCE(txn_tax_amount, 0)) ELSE 0 END), 0) as sale_returns
         FROM kb_transactions
-        WHERE txn_type IN (1, 101, 21) AND txn_status != 4 AND txn_date >= ? AND txn_date <= ?
+        WHERE txn_type IN (1, 101, 21)
+          AND txn_status != 4
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) >= DATE(?)
+          AND DATE(SUBSTR(txn_date, 1, 10)) <= DATE(?)
       `)
       .get(sDate, eDate) as any;
 
     const purAgg = conn
       .prepare(`
         SELECT
-          COALESCE(SUM(CASE WHEN txn_type = 2 THEN (txn_total_amount - COALESCE(txn_tax_amount, 0)) ELSE 0 END), 0) as gross_purchases,
-          COALESCE(SUM(CASE WHEN txn_type = 23 THEN (txn_total_amount - COALESCE(txn_tax_amount, 0)) ELSE 0 END), 0) as pur_returns
+          COALESCE(SUM(CASE WHEN txn_type = 2 THEN (txn_total_amount - CASE WHEN COALESCE(txn_itc_applicable, 1) = 1 THEN COALESCE(txn_tax_amount, 0) ELSE 0 END) ELSE 0 END), 0) as gross_purchases,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN (txn_total_amount - CASE WHEN COALESCE(txn_itc_applicable, 1) = 1 THEN COALESCE(txn_tax_amount, 0) ELSE 0 END) ELSE 0 END), 0) as pur_returns
         FROM kb_transactions
-        WHERE txn_type IN (2, 23) AND txn_status != 4 AND txn_date >= ? AND txn_date <= ?
+        WHERE txn_type IN (2, 23)
+          AND txn_status != 4
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) >= DATE(?)
+          AND DATE(SUBSTR(txn_date, 1, 10)) <= DATE(?)
       `)
       .get(sDate, eDate) as any;
 
-    // Manual journal adjustments (txn_id IS NULL) grouped by chart_of_accounts
+    // Manual & non-billing journals grouped by chart_of_accounts (strictly excluding Sales/Purchase/Payment/Expense billing JVs & system OB/Close JVs)
     const coaPeriodRows = conn
       .prepare(`
         SELECT a.account_id, a.account_code, a.account_name, a.account_type,
                COALESCE(a.account_group, '') as account_group,
                COALESCE(a.schedule_iii_head, '') as schedule_iii_head,
-               COALESCE(SUM(l.debit_amount), 0) as d,
-               COALESCE(SUM(l.credit_amount), 0) as c
+               COALESCE(jl.d, 0) as d,
+               COALESCE(jl.c, 0) as c
         FROM chart_of_accounts a
-        LEFT JOIN journal_entry_lines l ON a.account_id = l.account_id
-        LEFT JOIN journal_entries e ON l.entry_id = e.entry_id
-          AND COALESCE(e.is_cancelled, 0) = 0
-          AND e.entry_date >= ? AND e.entry_date <= ?
-        WHERE a.is_active = 1
-        GROUP BY a.account_id
+        LEFT JOIN (
+          SELECT l.account_id,
+                 COALESCE(SUM(l.debit_amount), 0) as d,
+                 COALESCE(SUM(l.credit_amount), 0) as c
+          FROM journal_entry_lines l
+          JOIN journal_entries e ON l.entry_id = e.entry_id
+          WHERE COALESCE(e.is_cancelled, 0) = 0
+            AND COALESCE(e.is_deleted, 0) = 0
+            AND COALESCE(l.is_deleted, 0) = 0
+            AND COALESCE(e.entry_number, '') NOT LIKE 'OB-%'
+            AND COALESCE(e.entry_number, '') NOT LIKE 'FY-CLOSE-%'
+            AND (
+              e.txn_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM kb_transactions tx
+                WHERE tx.txn_id = e.txn_id
+                  AND tx.txn_type IN (19, 20)
+                  AND tx.txn_status != 4
+                  AND COALESCE(tx.is_deleted, 0) = 0
+              )
+            )
+            AND DATE(SUBSTR(e.entry_date, 1, 10)) >= DATE(?)
+            AND DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)
+          GROUP BY l.account_id
+        ) jl ON jl.account_id = a.account_id
+        WHERE a.is_active = 1 AND COALESCE(a.is_deleted, 0) = 0
       `)
       .all(sDate, eDate) as any[];
+
+    const coaCumulativeRows = conn
+      .prepare(`
+        SELECT a.account_id, a.account_code, a.account_name, a.account_type,
+               COALESCE(a.account_group, '') as account_group,
+               COALESCE(a.schedule_iii_head, '') as schedule_iii_head,
+               COALESCE(jl.d, 0) as d,
+               COALESCE(jl.c, 0) as c
+        FROM chart_of_accounts a
+        LEFT JOIN (
+          SELECT l.account_id,
+                 COALESCE(SUM(l.debit_amount), 0) as d,
+                 COALESCE(SUM(l.credit_amount), 0) as c
+          FROM journal_entry_lines l
+          JOIN journal_entries e ON l.entry_id = e.entry_id
+          WHERE COALESCE(e.is_cancelled, 0) = 0
+            AND COALESCE(e.is_deleted, 0) = 0
+            AND COALESCE(l.is_deleted, 0) = 0
+            AND (
+              e.txn_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM kb_transactions tx
+                WHERE tx.txn_id = e.txn_id
+                  AND tx.txn_type IN (19, 20)
+                  AND tx.txn_status != 4
+                  AND COALESCE(tx.is_deleted, 0) = 0
+              )
+            )
+            AND DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)
+          GROUP BY l.account_id
+        ) jl ON jl.account_id = a.account_id
+        WHERE a.is_active = 1 AND COALESCE(a.is_deleted, 0) = 0
+      `)
+      .all(eDate) as any[];
 
     const manualSalesNet = coaPeriodRows
       .filter((r) => r.account_group === 'Sales Accounts')
@@ -962,24 +1090,32 @@ export class LedgerRepository {
 
     // Stock from Phase 19 Single Source of Truth (store_stock + kb_items)
     const opStockRow = conn
-      .prepare('SELECT COALESCE(SUM(opening_stock_quantity * item_purchase_unit_price), 0) as op FROM kb_items WHERE item_is_active = 1')
+      .prepare(`
+        SELECT COALESCE(SUM(
+          COALESCE(opening_stock_quantity, 0) *
+          COALESCE(NULLIF(opening_stock_price, 0), item_purchase_unit_price, 0)
+        ), 0) as op
+        FROM kb_items
+        WHERE item_is_active = 1 AND item_type = 1 AND COALESCE(is_deleted, 0) = 0
+      `)
       .get() as any;
     const clStockRow = conn
       .prepare(`
         SELECT COALESCE(SUM(ss.quantity * i.item_purchase_unit_price), 0) as cl
         FROM store_stock ss
-        JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1
-        JOIN kb_items i ON ss.item_id = i.item_id AND i.item_is_active = 1 AND i.item_type = 1
+        JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+        JOIN kb_items i ON ss.item_id = i.item_id AND i.item_is_active = 1 AND i.item_type = 1 AND COALESCE(i.is_deleted, 0) = 0
+        WHERE COALESCE(ss.is_deleted, 0) = 0
       `)
       .get() as any;
 
     const openingStock = round2(opStockRow?.op || 0);
     const closingStock = round2(clStockRow?.cl || 0);
-    const cogs = round2(Math.max(0, openingStock + purchasesNet + directExpenses - closingStock));
+    const cogs = round2(openingStock + purchasesNet + directExpenses - closingStock);
     const grossProfit = round2(salesNet + directIncomes - cogs);
     const grossMarginPercent = salesNet > 0 ? round2((grossProfit / salesNet) * 100) : 0;
 
-    // 2. Indirect Incomes & Expenses (merging operational Expense bills + manual journal lines)
+    // 2. Indirect Incomes & Expenses (merging operational Expense bills + non-billing journal lines)
     const indirectIncomes: FinancialLineItem[] = coaPeriodRows
       .filter((r) => r.account_group === 'Indirect Incomes')
       .map((r) => ({
@@ -993,10 +1129,14 @@ export class LedgerRepository {
 
     const opExpenseRows = conn
       .prepare(`
-        SELECT c.category_name, COALESCE(SUM(t.txn_cash_amount + t.txn_balance_amount), 0) as amt
+        SELECT c.category_name, COALESCE(SUM(t.txn_total_amount - COALESCE(t.txn_tax_amount, 0)), 0) as amt
         FROM kb_expense_categories c
         JOIN kb_transactions t ON t.expense_category_id = c.category_id
-        WHERE t.txn_type = 7 AND t.txn_status != 4 AND t.txn_date >= ? AND t.txn_date <= ?
+        WHERE t.txn_type = 7
+          AND t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) >= DATE(?)
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) <= DATE(?)
         GROUP BY c.category_id, c.category_name
         HAVING amt > 0
       `)
@@ -1010,7 +1150,7 @@ export class LedgerRepository {
         amount: round2(e.amt),
       })),
       ...coaPeriodRows
-        .filter((r) => r.account_group === 'Indirect Expenses' && r.account_id !== 13)
+        .filter((r) => r.account_group === 'Indirect Expenses')
         .map((r) => ({
           account_id: r.account_id,
           label: r.account_name,
@@ -1026,71 +1166,117 @@ export class LedgerRepository {
     const netProfit = round2(grossProfit + totalIndirectIncome - totalIndirectExpense);
     const netMarginPercent = salesNet > 0 ? round2((netProfit / salesNet) * 100) : 0;
 
-    // 3. Balance Sheet as of endDate
+    // 3. Balance Sheet as of endDate (reconciled against BankingRepository & live subledgers)
+    const bankingRepo = new BankingRepository(conn);
+    const activeBankIds = conn
+      .prepare('SELECT account_id FROM kb_bank_accounts WHERE is_active = 1 AND COALESCE(is_deleted, 0) = 0')
+      .all() as Array<{ account_id: number }>;
+    for (const ab of activeBankIds) {
+      bankingRepo.syncAccountBalanceFromLedger(Number(ab.account_id));
+    }
+
     const fixedAssetRows = conn
       .prepare(`
-        SELECT COALESCE(SUM(COALESCE(current_value, purchase_cost) - COALESCE(accumulated_depreciation, 0)), 0) as net_fa
-        FROM kb_fixed_assets WHERE COALESCE(status, 'ACTIVE') = 'ACTIVE'
+        SELECT COALESCE(SUM(COALESCE(current_value, purchase_cost)), 0) as net_fa
+        FROM kb_fixed_assets
+        WHERE COALESCE(status, 'ACTIVE') = 'ACTIVE' AND COALESCE(is_deleted, 0) = 0
       `)
       .get() as any;
-    const coaFaVal = coaPeriodRows
-      .filter((r) => r.account_group === 'Fixed Assets')
+    const coaFaVal = coaCumulativeRows
+      .filter((r) => r.account_group === 'Fixed Assets' && r.account_code !== '1060')
       .reduce((acc, r) => acc + (Number(r.d || 0) - Number(r.c || 0)), 0);
     const totalFixedAssets = round2(Math.max(0, Number(fixedAssetRows?.net_fa || 0) + coaFaVal));
 
     const debtorsRow = conn
-      .prepare('SELECT COALESCE(SUM(amount), 0) as debtors FROM kb_names WHERE amount > 0 AND name_is_active = 1')
+      .prepare('SELECT COALESCE(SUM(amount), 0) as debtors FROM kb_names WHERE amount > 0 AND name_is_active = 1 AND COALESCE(is_deleted, 0) = 0')
       .get() as any;
     const creditorsRow = conn
-      .prepare('SELECT COALESCE(SUM(ABS(amount)), 0) as creditors FROM kb_names WHERE amount < 0 AND name_is_active = 1')
+      .prepare('SELECT COALESCE(SUM(ABS(amount)), 0) as creditors FROM kb_names WHERE amount < 0 AND name_is_active = 1 AND COALESCE(is_deleted, 0) = 0')
       .get() as any;
     const cashRow = conn
-      .prepare('SELECT COALESCE(current_balance, 0) as cash FROM kb_bank_accounts WHERE account_id = 1')
+      .prepare('SELECT COALESCE(SUM(current_balance), 0) as cash FROM kb_bank_accounts WHERE (account_id = 1 OR account_type = 2) AND is_active = 1 AND COALESCE(is_deleted, 0) = 0')
       .get() as any;
     const bankRow = conn
-      .prepare('SELECT COALESCE(SUM(current_balance), 0) as bank_bal FROM kb_bank_accounts WHERE account_id != 1 AND is_active = 1')
+      .prepare('SELECT COALESCE(SUM(current_balance), 0) as bank_bal FROM kb_bank_accounts WHERE account_id != 1 AND COALESCE(account_type, 1) != 2 AND is_active = 1 AND COALESCE(is_deleted, 0) = 0')
       .get() as any;
 
-    const loansRow = conn
-      .prepare("SELECT COALESCE(SUM(current_balance), 0) as loan_bal FROM kb_loans WHERE loan_type = 'TAKEN'")
+    const borrowedLoansRow = conn
+      .prepare("SELECT COALESCE(SUM(current_balance), 0) as loan_bal FROM kb_loans WHERE loan_type = 'BORROWED' AND COALESCE(is_deleted, 0) = 0")
       .get() as any;
+    const lentLoansRow = conn
+      .prepare("SELECT COALESCE(SUM(current_balance), 0) as loan_bal FROM kb_loans WHERE loan_type = 'LENT' AND COALESCE(is_deleted, 0) = 0")
+      .get() as any;
+
+    const cheqHandRow = coaCumulativeRows.find((r) => r.account_code === '1015');
+    const chequesInHand = round2(Math.max(0, Number(cheqHandRow?.d || 0) - Number(cheqHandRow?.c || 0)));
 
     // GST & TDS Tax summary up to eDate
-    const outGstRow = conn
-      .prepare(`
-        SELECT
-          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN txn_cgst_amount WHEN txn_type = 21 THEN -txn_cgst_amount ELSE 0 END), 0) as cgst,
-          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN txn_sgst_amount WHEN txn_type = 21 THEN -txn_sgst_amount ELSE 0 END), 0) as sgst,
-          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN txn_igst_amount WHEN txn_type = 21 THEN -txn_igst_amount ELSE 0 END), 0) as igst
-        FROM kb_transactions WHERE txn_type IN (1, 101, 21) AND txn_status != 4 AND txn_date <= ?
-      `)
-      .get(eDate) as any;
+    const companyState =
+      (conn.prepare('SELECT firm_state FROM kb_firms WHERE firm_id = 1').get() as any)?.firm_state || '29-Karnataka';
+    const compCode = companyState.substring(0, 2).toUpperCase();
 
-    const inGstRow = conn
+    const gstTxns = conn
       .prepare(`
-        SELECT
-          COALESCE(SUM(CASE WHEN txn_type = 2 THEN txn_cgst_amount WHEN txn_type = 23 THEN -txn_cgst_amount ELSE 0 END), 0) as cgst,
-          COALESCE(SUM(CASE WHEN txn_type = 2 THEN txn_sgst_amount WHEN txn_type = 23 THEN -txn_sgst_amount ELSE 0 END), 0) as sgst,
-          COALESCE(SUM(CASE WHEN txn_type = 2 THEN txn_igst_amount WHEN txn_type = 23 THEN -txn_igst_amount ELSE 0 END), 0) as igst
-        FROM kb_transactions WHERE txn_type IN (2, 23) AND txn_status != 4 AND COALESCE(txn_itc_applicable, 1) = 1 AND txn_date <= ?
+        SELECT txn_type, txn_tax_amount, txn_cgst_amount, txn_sgst_amount, txn_igst_amount,
+               txn_place_of_supply, COALESCE(txn_itc_applicable, 1) as itc_ok
+        FROM kb_transactions
+        WHERE txn_type IN (1, 101, 21, 2, 23, 7)
+          AND txn_status != 4
+          AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) <= DATE(?)
       `)
-      .get(eDate) as any;
+      .all(eDate) as any[];
 
-    const outputCgst = round2(Math.max(0, outGstRow?.cgst || 0));
-    const outputSgst = round2(Math.max(0, outGstRow?.sgst || 0));
-    const outputIgst = round2(Math.max(0, outGstRow?.igst || 0));
+    let outC = 0;
+    let outS = 0;
+    let outI = 0;
+    let inC = 0;
+    let inS = 0;
+    let inI = 0;
+
+    for (const gt of gstTxns) {
+      const sign = gt.txn_type === 21 || gt.txn_type === 23 ? -1 : 1;
+      const totTax = Number(gt.txn_tax_amount || 0);
+      let c = Number(gt.txn_cgst_amount || 0);
+      let s = Number(gt.txn_sgst_amount || 0);
+      let ig = Number(gt.txn_igst_amount || 0);
+      if (totTax > 0 && c === 0 && s === 0 && ig === 0) {
+        const pos = String(gt.txn_place_of_supply || '').trim();
+        const isInter = pos && pos.substring(0, 2).toUpperCase() !== compCode;
+        if (isInter) {
+          ig = totTax;
+        } else {
+          c = round2(totTax / 2);
+          s = round2(totTax - c);
+        }
+      }
+      if (gt.txn_type === 1 || gt.txn_type === 101 || gt.txn_type === 21) {
+        outC += sign * c;
+        outS += sign * s;
+        outI += sign * ig;
+      } else if (gt.itc_ok === 1) {
+        inC += sign * c;
+        inS += sign * s;
+        inI += sign * ig;
+      }
+    }
+
+    const outputCgst = round2(Math.max(0, outC));
+    const outputSgst = round2(Math.max(0, outS));
+    const outputIgst = round2(Math.max(0, outI));
     const totalOutputGst = round2(outputCgst + outputSgst + outputIgst);
 
-    const inputCgst = round2(Math.max(0, inGstRow?.cgst || 0));
-    const inputSgst = round2(Math.max(0, inGstRow?.sgst || 0));
-    const inputIgst = round2(Math.max(0, inGstRow?.igst || 0));
+    const inputCgst = round2(Math.max(0, inC));
+    const inputSgst = round2(Math.max(0, inS));
+    const inputIgst = round2(Math.max(0, inI));
     const totalInputGst = round2(inputCgst + inputSgst + inputIgst);
     const netGstPayable = round2(totalOutputGst - totalInputGst);
 
-    const tdsPayableRow = coaPeriodRows.find((r) => r.account_code === '2040');
-    const tdsReceivableRow = coaPeriodRows.find((r) => r.account_code === '1080');
+    const tdsPayableRow = coaCumulativeRows.find((r) => r.account_code === '2040');
+    const tdsReceivableRow = coaCumulativeRows.find((r) => r.account_code === '1080');
     const tdsPayable = round2(Math.max(0, Number(tdsPayableRow?.c || 0) - Number(tdsPayableRow?.d || 0)));
     const tdsReceivable = round2(Math.max(0, Number(tdsReceivableRow?.d || 0) - Number(tdsReceivableRow?.c || 0)));
+    const lentLoans = round2(Math.max(0, lentLoansRow?.loan_bal || 0));
 
     const fixedAssetsList: FinancialLineItem[] = [
       { account_id: 14, label: 'Property, Plant & Equipment (Net Fixed Assets)', group: 'Fixed Assets', amount: totalFixedAssets },
@@ -1100,6 +1286,12 @@ export class LedgerRepository {
       { account_id: 3, label: 'Sundry Debtors (Receivables)', group: 'Sundry Debtors', amount: round2(debtorsRow?.debtors || 0) },
       { account_id: 1, label: 'Cash-in-Hand', group: 'Cash-in-Hand', amount: round2(cashRow?.cash || 0) },
       { account_id: 2, label: 'Bank Accounts', group: 'Bank Accounts', amount: round2(bankRow?.bank_bal || 0) },
+      ...(chequesInHand > 0
+        ? [{ account_id: Number(cheqHandRow?.account_id || 0) || undefined, label: 'Cheques in Hand', group: 'Cash & Bank Equivalents', amount: chequesInHand }]
+        : []),
+      ...(lentLoans > 0
+        ? [{ label: 'Loans & Advances Given', group: 'Loans & Advances', amount: lentLoans }]
+        : []),
       ...(totalInputGst > 0
         ? [{ account_id: 5, label: 'Input Tax Credit (GST ITC)', group: 'Input Tax Credit', amount: totalInputGst }]
         : []),
@@ -1112,8 +1304,10 @@ export class LedgerRepository {
       fixedAssetsList.reduce((a, b) => a + b.amount, 0) + currentAssetsList.reduce((a, b) => a + b.amount, 0)
     );
 
-    const coaCapRows = coaPeriodRows.filter((r) => r.account_group === 'Capital Account' || r.account_group === 'Reserves & Surplus');
-    const explicitCapital = round2(coaCapRows.reduce((a, r) => a + (Number(r.c || 0) - Number(r.d || 0)), 0));
+    const coaCapitalRows = coaCumulativeRows.filter((r) => r.account_group === 'Capital Account');
+    const explicitCapital = round2(coaCapitalRows.reduce((a, r) => a + (Number(r.c || 0) - Number(r.d || 0)), 0));
+    const coaReserveRows = coaCumulativeRows.filter((r) => r.account_group === 'Reserves & Surplus');
+    const explicitReserves = round2(coaReserveRows.reduce((a, r) => a + (Number(r.c || 0) - Number(r.d || 0)), 0));
 
     const currentLiabilitiesList: FinancialLineItem[] = [
       { account_id: 6, label: 'Sundry Creditors (Payables)', group: 'Sundry Creditors', amount: round2(creditorsRow?.creditors || 0) },
@@ -1126,7 +1320,7 @@ export class LedgerRepository {
     ];
 
     const nonCurrentLiabilitiesList: FinancialLineItem[] = [
-      { label: 'Secured & Unsecured Loans', group: 'Loans', amount: round2(loansRow?.loan_bal || 0) },
+      { label: 'Secured & Unsecured Loans', group: 'Loans', amount: round2(borrowedLoansRow?.loan_bal || 0) },
     ];
 
     const totalLiabilities = round2(
@@ -1134,11 +1328,9 @@ export class LedgerRepository {
         nonCurrentLiabilitiesList.reduce((a, b) => a + b.amount, 0)
     );
 
-    // Owner Equity & Opening Reserves balance cleanly
-    const balancingReserves = round2(totalAssets - totalLiabilities - explicitCapital - netProfit);
     const capitalAndReservesList: FinancialLineItem[] = [
       { account_id: 8, label: "Owner's Capital Account", group: 'Capital Account', amount: explicitCapital },
-      { account_id: 9, label: 'Reserves & Surplus / Opening Capital Adjust.', group: 'Reserves & Surplus', amount: balancingReserves },
+      { account_id: 9, label: 'Reserves & Surplus / Opening Equity', group: 'Reserves & Surplus', amount: explicitReserves },
       { label: 'Current Period Net Profit / (Loss)', group: 'Profit & Loss A/c', amount: netProfit },
     ];
 
@@ -1202,9 +1394,9 @@ export class LedgerRepository {
 
   public getBankReconciliation(accountId: number, asOfDate?: string): BankReconciliationResult {
     const conn = this.getConn();
-    const dateLimit = asOfDate || new Date().toISOString().split('T')[0];
+    const dateLimit = cleanYMD(asOfDate, todayLocalYMD());
 
-    const accRow = conn.prepare('SELECT * FROM chart_of_accounts WHERE account_id = ?').get(accountId) as any;
+    const accRow = conn.prepare('SELECT * FROM chart_of_accounts WHERE account_id = ? AND COALESCE(is_deleted, 0) = 0').get(accountId) as any;
     if (!accRow) throw new Error(`Account #${accountId} not found`);
 
     const rows = conn
@@ -1222,7 +1414,11 @@ export class LedgerRepository {
           ) as contra_particulars
         FROM journal_entry_lines l
         JOIN journal_entries e ON l.entry_id = e.entry_id
-        WHERE COALESCE(e.is_cancelled, 0) = 0 AND l.account_id = ? AND e.entry_date <= ?
+        WHERE COALESCE(e.is_cancelled, 0) = 0
+          AND COALESCE(e.is_deleted, 0) = 0
+          AND COALESCE(l.is_deleted, 0) = 0
+          AND l.account_id = ?
+          AND DATE(SUBSTR(e.entry_date, 1, 10)) <= DATE(?)
         ORDER BY e.entry_date DESC, l.line_id DESC
       `)
       .all(accountId, dateLimit) as any[];
@@ -1292,11 +1488,15 @@ export class LedgerRepository {
   ): number {
     const conn = this.getConn();
     return conn.transaction(() => {
+      const settingsRepo = new SettingsRepository(conn);
       const stmt = conn.prepare(`
         UPDATE journal_entry_lines SET reconciled_date = ?, bank_ref_no = ? WHERE line_id = ?
       `);
       let count = 0;
       for (const u of updates) {
+        if (u.reconciled_date) {
+          settingsRepo.assertDateNotLocked(u.reconciled_date);
+        }
         stmt.run(u.reconciled_date || null, u.bank_ref_no || '', u.line_id);
         count++;
       }

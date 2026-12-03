@@ -25,6 +25,11 @@ import { CHEQUE_STATUS_PENDING } from '../../../src/types/banking';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
 import { SettingsRepository } from './settings.repo';
+import {
+  deleteJournalsByTxnId,
+  postBalancedJournal,
+  resolveStandardCoaId,
+} from './ledger-posting';
 
 export class PaymentRepository {
   private db?: SQLiteConnection;
@@ -61,6 +66,7 @@ export class PaymentRepository {
         AND ${typeFilter}
         AND t.txn_balance_amount > 0.001
         AND t.txn_status IN (${TXN_STATUS_UNPAID}, ${TXN_STATUS_PARTIAL})
+        AND COALESCE(t.is_deleted, 0) = 0
       ORDER BY t.txn_date ASC, t.txn_id ASC
     `;
 
@@ -244,34 +250,34 @@ export class PaymentRepository {
         }
       }
 
-      // 6. Double-Entry Posting
-      const jvRes = conn
-        .prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
-          VALUES (?, ?, ?, ?, ?)
-        `)
-        .run(`JV-${refNumber}`, input.payment_date, refNumber, paymentTxnId, desc);
+      // 6. Double-Entry Posting (Cheques post to 1015 Cheques in Hand until cleared)
+      const settleCoaId =
+        input.payment_mode === 'CHEQUE'
+          ? resolveStandardCoaId(conn, '1015')
+          : resolveStandardCoaId(conn, bankAccountId === 1 ? '1010' : '1020');
+      const arId = resolveStandardCoaId(conn, '1030');
+      const apId = resolveStandardCoaId(conn, '2010');
 
-      const jvId = Number(jvRes.lastInsertRowid);
-      const bankOrCashAccountId = bankAccountId === 1 ? 1 : 2; // 1010 Cash or 1020 Bank
+      const lines =
+        input.txn_type === TXN_TYPE_PAYMENT_IN
+          ? [
+              { accountId: settleCoaId, debitAmount: input.total_amount, narration: `Received via ${input.payment_mode}` },
+              { accountId: arId, creditAmount: input.total_amount, narration: 'Settled Accounts Receivable' },
+            ]
+          : [
+              { accountId: apId, debitAmount: input.total_amount, narration: 'Settled Accounts Payable' },
+              { accountId: settleCoaId, creditAmount: input.total_amount, narration: `Paid via ${input.payment_mode}` },
+            ];
 
-      if (input.txn_type === TXN_TYPE_PAYMENT_IN) {
-        // Debit Cash/Bank, Credit Accounts Receivable (1030)
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-          .run(jvId, bankOrCashAccountId, input.total_amount, `Received in ${input.payment_mode}`);
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-          .run(jvId, 3, input.total_amount, 'Settled Accounts Receivable');
-      } else {
-        // Debit Accounts Payable (2010), Credit Cash/Bank
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-          .run(jvId, 6, input.total_amount, 'Settled Accounts Payable');
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-          .run(jvId, bankOrCashAccountId, input.total_amount, `Paid via ${input.payment_mode}`);
-      }
+      postBalancedJournal(conn, {
+        entryNumber: `JV-${refNumber}`,
+        entryDate: input.payment_date,
+        referenceNumber: refNumber,
+        txnId: paymentTxnId,
+        voucherType: input.txn_type === TXN_TYPE_PAYMENT_IN ? 'RCPT' : 'PYMT',
+        notes: desc,
+        lines,
+      });
 
       // Fetch party info for return
       const party = conn.prepare('SELECT full_name, phone_number FROM kb_names WHERE name_id = ?').get(input.party_id) as any;
@@ -399,15 +405,23 @@ export class PaymentRepository {
   private rollbackPaymentEffects(txnId: number): any {
     const conn = this.getConn();
     const p = conn
-      .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_type IN (?, ?)')
-      .get(txnId, TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT) as any;
+      .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_type IN (?, ?, ?)')
+      .get(txnId, TXN_TYPE_PAYMENT_IN, TXN_TYPE_PAYMENT_OUT, TXN_TYPE_EXPENSE) as any;
     if (!p || p.txn_status === TXN_STATUS_CANCELLED) {
       return null;
     }
 
+    new SettingsRepository(conn).assertDateNotLocked(p.txn_date);
+
     const totalAmt = Number(p.txn_total_amount || p.txn_cash_amount || 0);
     const partyId = p.txn_name_id;
     const bankAccountId = p.bank_account_id || 1;
+
+    if (p.txn_type === TXN_TYPE_EXPENSE) {
+      conn.prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?').run(totalAmt, bankAccountId);
+      deleteJournalsByTxnId(conn, txnId);
+      return p;
+    }
 
     // 1. Rollback linked invoices
     const links = conn
@@ -453,11 +467,7 @@ export class PaymentRepository {
 
     conn.prepare('DELETE FROM kb_cheque_register WHERE txn_id = ?').run(txnId);
 
-    const jv = conn.prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?').get(txnId) as any;
-    if (jv) {
-      conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(jv.entry_id);
-      conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(jv.entry_id);
-    }
+    deleteJournalsByTxnId(conn, txnId);
 
     return p;
   }
@@ -467,6 +477,7 @@ export class PaymentRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(input.payment_date);
       const existing = this.rollbackPaymentEffects(txnId);
       if (!existing) {
         throw new Error('Payment voucher not found or cancelled');
@@ -668,16 +679,17 @@ export class PaymentRepository {
       const insTxn = conn
         .prepare(`
           INSERT INTO kb_transactions (
-            txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_balance_amount,
+            txn_type, txn_date, txn_cash_amount, txn_total_amount, txn_tax_amount, txn_balance_amount,
             txn_ref_number_char, txn_status, bank_account_id, expense_category_id,
             txn_description, txn_firm_id
-          ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)
         `)
         .run(
           TXN_TYPE_EXPENSE,
           input.expense_date,
           totalExpenseAmount,
           totalExpenseAmount,
+          taxAmount,
           refNumber,
           TXN_STATUS_PAID,
           bankAccountId,
@@ -693,32 +705,23 @@ export class PaymentRepository {
         .run(totalExpenseAmount, bankAccountId);
 
       // 5. Double-Entry Posting
-      const jvRes = conn
-        .prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes)
-          VALUES (?, ?, ?, ?, ?)
-        `)
-        .run(`JV-${refNumber}`, input.expense_date, refNumber, txnId, desc);
+      const expCoaId = resolveStandardCoaId(conn, '5020');
+      const itcCoaId = resolveStandardCoaId(conn, '1050');
+      const bankOrCashAccId = resolveStandardCoaId(conn, bankAccountId === 1 ? '1010' : '1020');
 
-      const jvId = Number(jvRes.lastInsertRowid);
-      const bankOrCashAccId = bankAccountId === 1 ? 1 : 2;
-
-      // Debit Operating Expenses (5020 / account_id 13)
-      conn
-        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 13, ?, 0, ?)')
-        .run(jvId, taxableAmount, 'Operating Expense');
-
-      // Debit Input GST Credit (1050 / account_id 5) if tax applied
-      if (taxAmount > 0) {
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 5, ?, 0, ?)')
-          .run(jvId, taxAmount, 'Input GST on Expense');
-      }
-
-      // Credit Bank / Cash
-      conn
-        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-        .run(jvId, bankOrCashAccId, totalExpenseAmount, `Payment via ${input.payment_mode}`);
+      postBalancedJournal(conn, {
+        entryNumber: `JV-${refNumber}`,
+        entryDate: input.expense_date,
+        referenceNumber: refNumber,
+        txnId,
+        voucherType: 'PYMT',
+        notes: desc,
+        lines: [
+          { accountId: expCoaId, debitAmount: taxableAmount, narration: 'Operating Expense' },
+          ...(taxAmount > 0 ? [{ accountId: itcCoaId, debitAmount: taxAmount, narration: 'Input GST on Expense' }] : []),
+          { accountId: bankOrCashAccId, creditAmount: totalExpenseAmount, narration: `Payment via ${input.payment_mode}` },
+        ],
+      });
 
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
@@ -761,22 +764,21 @@ export class PaymentRepository {
     const conn = this.getConn();
 
     return conn.transaction(() => {
+      const settingsRepo = new SettingsRepository(conn);
+      settingsRepo.assertDateNotLocked(input.expense_date);
       const existing = conn
         .prepare('SELECT * FROM kb_transactions WHERE txn_id = ? AND txn_type = ? AND txn_status != ?')
         .get(txnId, TXN_TYPE_EXPENSE, TXN_STATUS_CANCELLED) as any;
       if (!existing) {
         throw new Error('Expense transaction not found or cancelled.');
       }
+      settingsRepo.assertDateNotLocked(existing.txn_date);
 
       const oldAmount = Number(existing.txn_total_amount || existing.txn_cash_amount || 0);
       const oldBankId = existing.bank_account_id || 1;
       conn.prepare('UPDATE kb_bank_accounts SET current_balance = current_balance + ? WHERE account_id = ?').run(oldAmount, oldBankId);
 
-      const oldJv = conn.prepare('SELECT entry_id FROM journal_entries WHERE txn_id = ?').get(txnId) as any;
-      if (oldJv) {
-        conn.prepare('DELETE FROM journal_entry_lines WHERE entry_id = ?').run(oldJv.entry_id);
-        conn.prepare('DELETE FROM journal_entries WHERE entry_id = ?').run(oldJv.entry_id);
-      }
+      deleteJournalsByTxnId(conn, txnId);
 
       const taxRate = input.tax_rate || 0;
       let taxableAmount = input.amount;
@@ -798,7 +800,7 @@ export class PaymentRepository {
       conn
         .prepare(`
           UPDATE kb_transactions SET
-            txn_date = ?, txn_cash_amount = ?, txn_total_amount = ?,
+            txn_date = ?, txn_cash_amount = ?, txn_total_amount = ?, txn_tax_amount = ?,
             bank_account_id = ?, expense_category_id = ?, txn_description = ?,
             txn_date_modified = CURRENT_TIMESTAMP
           WHERE txn_id = ?
@@ -807,6 +809,7 @@ export class PaymentRepository {
           input.expense_date,
           totalExpenseAmount,
           totalExpenseAmount,
+          taxAmount,
           bankAccountId,
           input.category_id,
           desc,
@@ -815,16 +818,23 @@ export class PaymentRepository {
 
       conn.prepare('UPDATE kb_bank_accounts SET current_balance = current_balance - ? WHERE account_id = ?').run(totalExpenseAmount, bankAccountId);
 
-      const jvRes = conn
-        .prepare('INSERT INTO journal_entries (entry_number, entry_date, reference_number, txn_id, notes) VALUES (?, ?, ?, ?, ?)')
-        .run(`JV-${refNumber}`, input.expense_date, refNumber, txnId, desc);
-      const jvId = Number(jvRes.lastInsertRowid);
-      const bankOrCashAccId = bankAccountId === 1 ? 1 : 2;
-      conn.prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 13, ?, 0, ?)').run(jvId, taxableAmount, 'Operating Expense');
-      if (taxAmount > 0) {
-        conn.prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, 5, ?, 0, ?)').run(jvId, taxAmount, 'Input GST on Expense');
-      }
-      conn.prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)').run(jvId, bankOrCashAccId, totalExpenseAmount, `Payment via ${input.payment_mode}`);
+      const expCoaId = resolveStandardCoaId(conn, '5020');
+      const itcCoaId = resolveStandardCoaId(conn, '1050');
+      const bankOrCashAccId = resolveStandardCoaId(conn, bankAccountId === 1 ? '1010' : '1020');
+
+      postBalancedJournal(conn, {
+        entryNumber: `JV-${refNumber}`,
+        entryDate: input.expense_date,
+        referenceNumber: refNumber,
+        txnId,
+        voucherType: 'PYMT',
+        notes: desc,
+        lines: [
+          { accountId: expCoaId, debitAmount: taxableAmount, narration: 'Operating Expense' },
+          ...(taxAmount > 0 ? [{ accountId: itcCoaId, debitAmount: taxAmount, narration: 'Input GST on Expense' }] : []),
+          { accountId: bankOrCashAccId, creditAmount: totalExpenseAmount, narration: `Payment via ${input.payment_mode}` },
+        ],
+      });
 
       const cat = conn.prepare('SELECT category_name FROM kb_expense_categories WHERE category_id = ?').get(input.category_id) as any;
       const bank = conn.prepare('SELECT account_name FROM kb_bank_accounts WHERE account_id = ?').get(bankAccountId) as any;
@@ -864,7 +874,11 @@ export class PaymentRepository {
 
   public listPayments(filter?: { txn_type?: number; party_id?: number; start_date?: string; end_date?: string }): PaymentTransaction[] {
     const conn = this.getConn();
-    const where: string[] = [`t.txn_type IN (${TXN_TYPE_PAYMENT_IN}, ${TXN_TYPE_PAYMENT_OUT})`, 't.txn_status != 4'];
+    const where: string[] = [
+      `t.txn_type IN (${TXN_TYPE_PAYMENT_IN}, ${TXN_TYPE_PAYMENT_OUT})`,
+      't.txn_status != 4',
+      'COALESCE(t.is_deleted, 0) = 0',
+    ];
     const params: any[] = [];
 
     if (filter?.txn_type) {
@@ -944,7 +958,11 @@ export class PaymentRepository {
 
   public listExpenses(filter?: { category_id?: number; start_date?: string; end_date?: string }): ExpenseTransaction[] {
     const conn = this.getConn();
-    const where: string[] = [`t.txn_type = ${TXN_TYPE_EXPENSE}`, 't.txn_status != 4'];
+    const where: string[] = [
+      `t.txn_type = ${TXN_TYPE_EXPENSE}`,
+      't.txn_status != 4',
+      'COALESCE(t.is_deleted, 0) = 0',
+    ];
     const params: any[] = [];
 
     if (filter?.category_id) {

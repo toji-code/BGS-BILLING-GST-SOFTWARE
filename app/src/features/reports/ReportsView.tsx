@@ -25,6 +25,8 @@ import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
 import { useBankingStore } from '../../store/banking.store';
 import { useUIStore } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
+import { normalizeRole } from '../../utils/role-permissions';
 import {
   REPORT_CATALOG,
   ReportCategory,
@@ -137,6 +139,7 @@ export const ReportsView: React.FC = () => {
     selectedPartyId,
     selectedItemId,
     selectedBankAccountId,
+    selectedStoreId,
     selectedTxnId,
     voucherTypeFilter,
     paymentModeFilter,
@@ -155,9 +158,11 @@ export const ReportsView: React.FC = () => {
     setReport,
     setDatePreset,
     setDateRange,
+    setFyStartMonth,
     setSelectedPartyId,
     setSelectedItemId,
     setSelectedBankAccountId,
+    setSelectedStoreId,
     setSelectedTxnId,
     setVoucherTypeFilter,
     setPaymentModeFilter,
@@ -169,7 +174,10 @@ export const ReportsView: React.FC = () => {
   const { items, loadItems } = useItemStore();
   const { accounts, loadAccounts } = useBankingStore();
   const { openEditableTransaction } = useUIStore();
+  const { currentUser } = useAuthStore();
+  const isAccountantRole = normalizeRole(currentUser?.role) === 'ACCOUNTANT';
 
+  const [stores, setStores] = useState<Array<{ store_id: number; store_name: string }>>([]);
   const [navSearch, setNavSearch] = useState('');
   const [tableSearch, setTableSearch] = useState('');
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
@@ -180,7 +188,22 @@ export const ReportsView: React.FC = () => {
     void loadItems();
     void loadAccounts();
     void loadActiveReport();
-  }, [loadParties, loadItems, loadAccounts, loadActiveReport]);
+    window.api?.listStores?.().then((list: any[]) => {
+      if (Array.isArray(list)) setStores(list);
+    }).catch(() => {});
+    window.api?.getSettings?.().then((settings: any) => {
+      const m = Number(settings?.acc_fiscal_year_start_month);
+      if (m >= 1 && m <= 12) setFyStartMonth(m);
+    }).catch(() => {});
+  }, [loadParties, loadItems, loadAccounts, loadActiveReport, setFyStartMonth]);
+
+  useEffect(() => {
+    const onDataChanged = () => {
+      void loadActiveReport();
+    };
+    window.addEventListener('bgs:data-changed', onDataChanged);
+    return () => window.removeEventListener('bgs:data-changed', onDataChanged);
+  }, [loadActiveReport]);
 
   useEffect(() => {
     setTableSearch('');
@@ -193,17 +216,25 @@ export const ReportsView: React.FC = () => {
   }, [parties, selectedPartyId, setSelectedPartyId]);
 
   useEffect(() => {
-    if (!selectedItemId && items.length > 0) {
-      setSelectedItemId(items[0].item_id);
+    const goods = items.filter((it) => it.item_type === 1);
+    if (!selectedItemId && goods.length > 0) {
+      setSelectedItemId(goods[0].item_id);
     }
   }, [items, selectedItemId, setSelectedItemId]);
 
   useEffect(() => {
-    const bankList = accounts.filter((a) => a.account_id > 1);
+    const bankList = accounts.filter((a) => a.account_id > 1 && a.account_type !== 'CASH');
     if (!selectedBankAccountId && bankList.length > 0) {
       setSelectedBankAccountId(bankList[0].account_id);
     }
   }, [accounts, selectedBankAccountId, setSelectedBankAccountId]);
+
+  useEffect(() => {
+    if (report === 'eway_bill' && !selectedTxnId && activeResult?.rows?.length) {
+      const firstTxnId = Number(activeResult.rows[0]?.txnId || 0);
+      if (firstTxnId > 0) setSelectedTxnId(firstTxnId);
+    }
+  }, [report, selectedTxnId, activeResult, setSelectedTxnId]);
 
   const activeCatalogItem = useMemo(() => {
     for (const g of REPORT_CATALOG) {
@@ -362,11 +393,14 @@ export const ReportsView: React.FC = () => {
             { Particular: 'Gross Sales', Amount: pnl.tradingAccount.grossSales },
             { Particular: 'Sale Returns', Amount: pnl.tradingAccount.saleReturns },
             { Particular: 'Net Sales Revenue', Amount: pnl.tradingAccount.salesRevenue },
+            { Particular: 'Direct Incomes', Amount: pnl.tradingAccount.directIncomes || 0 },
             { Particular: 'Opening Stock', Amount: pnl.tradingAccount.openingStockValue },
             { Particular: 'Net Purchases', Amount: pnl.tradingAccount.purchasesCost },
+            { Particular: 'Direct Expenses', Amount: pnl.tradingAccount.directExpenses || 0 },
             { Particular: 'Closing Stock', Amount: pnl.tradingAccount.closingStockValue },
             { Particular: 'COGS', Amount: pnl.tradingAccount.costOfGoodsSold },
             { Particular: 'Gross Profit', Amount: pnl.tradingAccount.grossProfit },
+            { Particular: 'Other Incomes', Amount: pnl.pnlAccount.otherIncomes || 0 },
             { Particular: 'Indirect Expenses', Amount: pnl.pnlAccount.totalIndirectExpenses },
             { Particular: 'Net Profit', Amount: pnl.pnlAccount.netProfit },
           ],
@@ -387,9 +421,11 @@ export const ReportsView: React.FC = () => {
             { Side: 'Assets', Head: 'Cash in Hand', Amount: balanceSheet.assets.currentAssets.cashInHand },
             { Side: 'Assets', Head: 'Bank Balances', Amount: balanceSheet.assets.currentAssets.bankBalances },
             { Side: 'Assets', Head: 'ITC Receivable', Amount: balanceSheet.assets.currentAssets.itcReceivable },
+            { Side: 'Assets', Head: 'TDS / Other Current Assets', Amount: balanceSheet.assets.currentAssets.otherCurrentAssets },
             { Side: 'Assets', Head: 'TOTAL ASSETS', Amount: balanceSheet.assets.totalAssets },
             { Side: 'Liabilities', Head: 'Sundry Creditors', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.sundryCreditors },
             { Side: 'Liabilities', Head: 'Output GST Payable', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.outputGstPayable },
+            { Side: 'Liabilities', Head: 'Other Current Liabilities', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.otherCurrentLiabilities || 0 },
             { Side: 'Liabilities', Head: 'Loans & Borrowings', Amount: balanceSheet.liabilitiesAndEquity.currentLiabilities.loansAndBorrowings },
             { Side: 'Equity', Head: "Owner's Capital", Amount: balanceSheet.liabilitiesAndEquity.equity.ownersCapital },
             { Side: 'Equity', Head: 'Retained Earnings', Amount: balanceSheet.liabilitiesAndEquity.equity.retainedEarnings },
@@ -408,7 +444,11 @@ export const ReportsView: React.FC = () => {
             { Activity: 'Operating Expenses Paid', Amount: -cashFlow.operatingActivities.operatingExpensesPaid },
             { Activity: 'Net Operating Cash Flow', Amount: cashFlow.operatingActivities.netOperatingCashFlow },
             { Activity: 'Fixed Asset Purchases', Amount: -cashFlow.investingActivities.fixedAssetPurchases },
+            { Activity: 'Net Investing Cash Flow', Amount: cashFlow.investingActivities.netInvestingCashFlow },
+            { Activity: 'Capital Introduced', Amount: cashFlow.financingActivities.capitalIntroduced },
+            { Activity: 'Drawings / Dividends', Amount: -cashFlow.financingActivities.drawingsOrDividends },
             { Activity: 'Net Financing Cash Flow', Amount: cashFlow.financingActivities.netFinancingCashFlow },
+            { Activity: 'Net Change in Cash', Amount: cashFlow.netCashFlow },
             { Activity: 'Closing Cash + Bank', Amount: cashFlow.closingCashAndBank },
           ],
         },
@@ -484,6 +524,72 @@ export const ReportsView: React.FC = () => {
           b.itcEligibility,
         ])
       );
+    } else if (report === 'pnl' && pnl) {
+      exportToCsv(
+        fileBase,
+        ['Section', 'Particulars', 'Amount'],
+        [
+          ['Trading', 'Gross Sales', pnl.tradingAccount.grossSales],
+          ['Trading', 'Sale Returns', pnl.tradingAccount.saleReturns],
+          ['Trading', 'Net Sales Revenue', pnl.tradingAccount.salesRevenue],
+          ['Trading', 'Opening Stock', pnl.tradingAccount.openingStockValue],
+          ['Trading', 'Net Purchases', pnl.tradingAccount.purchasesCost],
+          ['Trading', 'Closing Stock', pnl.tradingAccount.closingStockValue],
+          ['Trading', 'Gross Profit', pnl.tradingAccount.grossProfit],
+          ['P&L', 'Other Incomes', pnl.pnlAccount.otherIncomes || 0],
+          ['P&L', 'Indirect Expenses', pnl.pnlAccount.totalIndirectExpenses],
+          ['P&L', 'Net Profit / (Loss)', pnl.pnlAccount.netProfit],
+        ]
+      );
+    } else if (report === 'balance_sheet' && balanceSheet) {
+      exportToCsv(
+        fileBase,
+        ['Side', 'Account Head', 'Amount'],
+        [
+          ['Assets', 'Fixed Assets', balanceSheet.assets.fixedAssets],
+          ['Assets', 'Closing Stock', balanceSheet.assets.currentAssets.closingStockValue],
+          ['Assets', 'Sundry Debtors', balanceSheet.assets.currentAssets.sundryDebtors],
+          ['Assets', 'Cash in Hand', balanceSheet.assets.currentAssets.cashInHand],
+          ['Assets', 'Bank Balances', balanceSheet.assets.currentAssets.bankBalances],
+          ['Assets', 'ITC Receivable', balanceSheet.assets.currentAssets.itcReceivable],
+          ['Assets', 'TDS / Other Current Assets', balanceSheet.assets.currentAssets.otherCurrentAssets],
+          ['Assets', 'TOTAL ASSETS', balanceSheet.assets.totalAssets],
+          ['Liabilities', 'Sundry Creditors', balanceSheet.liabilitiesAndEquity.currentLiabilities.sundryCreditors],
+          ['Liabilities', 'Output GST Payable', balanceSheet.liabilitiesAndEquity.currentLiabilities.outputGstPayable],
+          ['Liabilities', 'Other Current Liabilities', balanceSheet.liabilitiesAndEquity.currentLiabilities.otherCurrentLiabilities || 0],
+          ['Liabilities', 'Loans & Borrowings', balanceSheet.liabilitiesAndEquity.currentLiabilities.loansAndBorrowings],
+          ['Equity', "Owner's Capital", balanceSheet.liabilitiesAndEquity.equity.ownersCapital],
+          ['Equity', 'Retained Earnings', balanceSheet.liabilitiesAndEquity.equity.retainedEarnings],
+          ['Liabilities & Equity', 'TOTAL LIABILITIES & EQUITY', balanceSheet.liabilitiesAndEquity.totalLiabilitiesAndEquity],
+        ]
+      );
+    } else if (report === 'cash_flow' && cashFlow) {
+      exportToCsv(
+        fileBase,
+        ['Activity', 'Amount'],
+        [
+          ['Opening Cash + Bank', cashFlow.openingCashAndBank],
+          ['Receipts from Customers', cashFlow.operatingActivities.receiptsFromCustomers],
+          ['Payments to Suppliers', -cashFlow.operatingActivities.paymentsToSuppliers],
+          ['Operating Expenses Paid', -cashFlow.operatingActivities.operatingExpensesPaid],
+          ['Net Operating Cash Flow', cashFlow.operatingActivities.netOperatingCashFlow],
+          ['Net Investing Cash Flow', cashFlow.investingActivities.netInvestingCashFlow],
+          ['Net Financing Cash Flow', cashFlow.financingActivities.netFinancingCashFlow],
+          ['Net Cash Change', cashFlow.netCashFlow],
+          ['Closing Cash + Bank', cashFlow.closingCashAndBank],
+        ]
+      );
+    } else if (report === 'gstr3b' && gstr3b) {
+      exportToCsv(
+        fileBase,
+        ['Table', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess'],
+        [
+          ['3.1(a) Outward Taxable', gstr3b.table31_outwardSupplies.taxableOutward.taxableValue, gstr3b.table31_outwardSupplies.taxableOutward.igst, gstr3b.table31_outwardSupplies.taxableOutward.cgst, gstr3b.table31_outwardSupplies.taxableOutward.sgst, gstr3b.table31_outwardSupplies.taxableOutward.cess],
+          ['4 Net ITC Available', 0, gstr3b.table4_eligibleItc.netItcAvailable.igst, gstr3b.table4_eligibleItc.netItcAvailable.cgst, gstr3b.table4_eligibleItc.netItcAvailable.sgst, gstr3b.table4_eligibleItc.netItcAvailable.cess],
+          ['6.1 Paid Through ITC', 0, gstr3b.table61_paymentOfTax.paidThroughItc.igst, gstr3b.table61_paymentOfTax.paidThroughItc.cgst, gstr3b.table61_paymentOfTax.paidThroughItc.sgst, gstr3b.table61_paymentOfTax.paidThroughItc.cess],
+          ['6.1 Cash Payable', 0, gstr3b.table61_paymentOfTax.taxPayableInCash.igst, gstr3b.table61_paymentOfTax.taxPayableInCash.cgst, gstr3b.table61_paymentOfTax.taxPayableInCash.sgst, gstr3b.table61_paymentOfTax.taxPayableInCash.cess],
+        ]
+      );
     } else {
       void exportReportToPdf(fileBase);
     }
@@ -515,6 +621,7 @@ export const ReportsView: React.FC = () => {
             summaryPairs: printable.summaryCards?.map((c) => ({ label: c.label, value: c.value })),
             columns: printable.columns.map((c) => ({ key: c.key, label: c.label, align: c.align })),
             rows: printable.rows,
+            totalsRow: printable.totalsRow,
           });
         }
         const dom = document.getElementById('reports-printable-area');
@@ -550,9 +657,13 @@ export const ReportsView: React.FC = () => {
           return;
         }
       }
-      openEditableTransaction(row.txnId, tp);
+      if (!isAccountantRole) {
+        openEditableTransaction(row.txnId, tp);
+      }
     } catch {
-      openEditableTransaction(row.txnId, tp);
+      if (!isAccountantRole) {
+        openEditableTransaction(row.txnId, tp);
+      }
     }
   };
 
@@ -657,7 +768,7 @@ export const ReportsView: React.FC = () => {
                   { id: 'last_month', label: 'Last Month' },
                   { id: 'this_quarter', label: 'Quarter' },
                   { id: 'half_year', label: 'Half Year' },
-                  { id: 'this_fy', label: 'FY 2026-27' },
+                  { id: 'this_fy', label: activeCompany?.fiscalYearLabel || 'This FY' },
                   { id: 'all_time', label: 'All Time' },
                 ] as { id: DatePreset; label: string }[]
               ).map((p) => (
@@ -754,7 +865,7 @@ export const ReportsView: React.FC = () => {
           )}
 
           {/* Contextual Filters & Inline Search inside Report Card */}
-          <div className="bg-card border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="no-print bg-card border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Inline Search */}
               <div className="relative w-64 sm:w-72">
@@ -822,6 +933,21 @@ export const ReportsView: React.FC = () => {
                 </select>
               )}
 
+              {activeCatalogItem.needsStoreSelector && (
+                <select
+                  value={selectedStoreId || ''}
+                  onChange={(e) => setSelectedStoreId(e.target.value ? Number(e.target.value) : undefined)}
+                  className="h-8 text-xs bg-secondary border border-border rounded-lg px-2.5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  <option value="">All Godowns / Warehouses</option>
+                  {stores.map((st) => (
+                    <option key={st.store_id} value={st.store_id}>
+                      {st.store_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {/* Voucher Type Filter */}
               {activeCatalogItem.needsVoucherFilter && (
                 <select
@@ -842,6 +968,7 @@ export const ReportsView: React.FC = () => {
                   <option value="DELIVERY_CHALLAN">Delivery Challans</option>
                   <option value="ESTIMATE">Estimates / Proforma</option>
                   <option value="CONTRA">Contra Transfers</option>
+                  <option value="JV">Accounting Journal (JV)</option>
                 </select>
               )}
 
@@ -902,7 +1029,9 @@ export const ReportsView: React.FC = () => {
           {report === 'pnl' && pnl && <ProfitAndLossView pnl={pnl} query={tableSearch} />}
           {report === 'balance_sheet' && balanceSheet && <BalanceSheetView bs={balanceSheet} />}
           {report === 'cash_flow' && cashFlow && <CashFlowView cashFlow={cashFlow} />}
-          {report === 'gstr1' && gstr1 && <Gstr1View gstr1={gstr1} query={tableSearch} />}
+          {report === 'gstr1' && gstr1 && (
+            <Gstr1View gstr1={gstr1} query={tableSearch} companyGstin={(activeCompany as any)?.gstin || ''} />
+          )}
           {report === 'gstr2' && gstr2 && <Gstr2View gstr2={gstr2} query={tableSearch} />}
           {report === 'gstr3b' && gstr3b && <Gstr3BView gstr3b={gstr3b} />}
 
@@ -963,7 +1092,7 @@ export const ReportsView: React.FC = () => {
                         )
                       )}
                       {tableSort.sortedItems.some((r) => Boolean(r.txnId)) && (
-                        <th className="py-2.5 px-3 text-right">Actions</th>
+                        <th className="no-print py-2.5 px-3 text-right">Actions</th>
                       )}
                     </tr>
                   </thead>
@@ -991,6 +1120,8 @@ export const ReportsView: React.FC = () => {
                               if (isInteractive) {
                                 if (report === 'eway_bill') {
                                   setSelectedTxnId(row.txnId);
+                                } else if (isAccountantRole) {
+                                  void handleRowPrint(row);
                                 } else {
                                   openEditableTransaction(row.txnId, row.txnType);
                                 }
@@ -1041,17 +1172,19 @@ export const ReportsView: React.FC = () => {
                             })}
 
                             {tableSort.sortedItems.some((r) => Boolean(r.txnId)) && (
-                              <td className="py-2 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                              <td className="no-print py-2 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                                 {isInteractive && (
                                   <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => openEditableTransaction(row.txnId, row.txnType)}
-                                      className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-primary"
-                                      title="Open Voucher"
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5" />
-                                    </button>
+                                    {!isAccountantRole && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditableTransaction(row.txnId, row.txnType)}
+                                        className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-primary"
+                                        title="Open Voucher"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => handleRowPrint(row)}

@@ -401,7 +401,11 @@ export const CashFlowView: React.FC<{ cashFlow: CashFlowStatement }> = ({ cashFl
   </div>
 );
 
-export const Gstr1View: React.FC<{ gstr1: GSTR1Report; query?: string }> = ({ gstr1, query = '' }) => {
+export const Gstr1View: React.FC<{ gstr1: GSTR1Report; query?: string; companyGstin?: string }> = ({
+  gstr1,
+  query = '',
+  companyGstin = '',
+}) => {
   const [tab, setTab] = useState<'b2b' | 'b2cl' | 'b2cs' | 'cdnr' | 'hsn' | 'docs'>('b2b');
   const q = query.trim().toLowerCase();
   const match = (...vals: any[]) => !q || vals.some((v) => String(v ?? '').toLowerCase().includes(q));
@@ -411,6 +415,96 @@ export const Gstr1View: React.FC<{ gstr1: GSTR1Report; query?: string }> = ({ gs
   const b2cs = gstr1.b2cs.filter((r) => match(r.placeOfSupply, r.taxRate));
   const cdnr = gstr1.cdnr.filter((r) => match(r.gstin, r.partyName, r.noteNumber));
   const hsn = gstr1.hsnSummary.filter((r) => match(r.hsnCode, r.description, r.uqc));
+
+  const exportGstnFormat = () => {
+    const dtParts = String(gstr1.endDate || gstr1.startDate || '').split('-');
+    const fp = dtParts.length >= 2 ? `${dtParts[1]}${dtParts[0]}` : '042026';
+    const b2bGrouped = new Map<string, any[]>();
+    for (const inv of gstr1.b2b) {
+      const list = b2bGrouped.get(inv.gstin) || [];
+      const halfRate = inv.igst > 0 ? inv.taxRate : inv.taxRate / 2;
+      list.push({
+        inum: inv.invoiceNumber,
+        idt: inv.invoiceDate.split('-').reverse().join('-'),
+        val: inv.invoiceValue,
+        pos: inv.placeOfSupply.slice(0, 2) || '29',
+        rchrg: inv.reverseCharge ? 'Y' : 'N',
+        inv_typ: 'R',
+        itms: [
+          {
+            num: 1,
+            itm_det: {
+              rt: inv.taxRate,
+              txval: inv.taxableValue,
+              iamt: inv.igst,
+              camt: inv.cgst,
+              samt: inv.sgst,
+              csamt: inv.cess || 0,
+              ...(halfRate >= 0 ? {} : {}),
+            },
+          },
+        ],
+      });
+      b2bGrouped.set(inv.gstin, list);
+    }
+    const payload = {
+      gstin: companyGstin || '29AAACB0000A1Z5',
+      fp,
+      version: 'GST3.1.6',
+      b2b: Array.from(b2bGrouped.entries()).map(([ctin, inv]) => ({ ctin, inv })),
+      b2cl: gstr1.b2cl.map((inv) => ({
+        pos: inv.placeOfSupply.slice(0, 2) || '27',
+        inv: [{ inum: inv.invoiceNumber, idt: inv.invoiceDate.split('-').reverse().join('-'), val: inv.invoiceValue, itms: [{ num: 1, itm_det: { rt: inv.taxRate, txval: inv.taxableValue, iamt: inv.igst, csamt: 0 } }] }],
+      })),
+      b2cs: gstr1.b2cs.map((r) => ({
+        sply_ty: r.igst > 0 ? 'INTER' : 'INTRA',
+        rt: r.taxRate,
+        typ: 'OE',
+        pos: r.placeOfSupply.slice(0, 2) || '29',
+        txval: r.taxableValue,
+        iamt: r.igst,
+        camt: r.cgst,
+        samt: r.sgst,
+        csamt: 0,
+      })),
+      cdnr: gstr1.cdnr.map((n) => ({
+        ctin: n.gstin,
+        nt: [{
+          ntty: n.noteType || 'C',
+          nt_num: n.noteNumber,
+          nt_dt: n.noteDate.split('-').reverse().join('-'),
+          val: n.noteValue,
+          itms: [{
+            num: 1,
+            itm_det: {
+              rt: n.taxableValue > 0 ? Math.round(((n.cgst + n.sgst + n.igst) / n.taxableValue) * 100) : 0,
+              txval: n.taxableValue,
+              iamt: n.igst,
+              camt: n.cgst,
+              samt: n.sgst,
+              csamt: 0,
+            },
+          }],
+        }],
+      })),
+      hsn: {
+        data: gstr1.hsnSummary.map((h, i) => ({
+          num: i + 1,
+          hsn_sc: h.hsnCode,
+          desc: h.description,
+          uqc: h.uqc,
+          qty: h.totalQty,
+          val: h.totalValue,
+          txval: h.taxableValue,
+          iamt: h.igst,
+          camt: h.cgst,
+          samt: h.sgst,
+          csamt: h.cess || 0,
+        })),
+      },
+    };
+    exportJsonFile(`GSTR1_GSTN_${gstr1.startDate}_${gstr1.endDate}`, payload);
+  };
 
   return (
     <div className="space-y-4">
@@ -425,8 +519,8 @@ export const Gstr1View: React.FC<{ gstr1: GSTR1Report; query?: string }> = ({ gs
         <Button
           size="sm"
           variant="outline"
-          onClick={() => exportJsonFile(`GSTR1_${gstr1.startDate}_${gstr1.endDate}`, gstr1)}
-          className="gap-1.5 text-xs"
+          onClick={exportGstnFormat}
+          className="no-print gap-1.5 text-xs"
         >
           <Download className="w-3.5 h-3.5 text-blue-500" />
           Export GSTR-1 JSON
@@ -452,7 +546,7 @@ export const Gstr1View: React.FC<{ gstr1: GSTR1Report; query?: string }> = ({ gs
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 bg-secondary/50 p-1 rounded-xl border border-border w-fit">
+      <div className="no-print flex flex-wrap gap-1.5 bg-secondary/50 p-1 rounded-xl border border-border w-fit">
         {(
           [
             { id: 'b2b', label: `B2B (${b2b.length})` },
@@ -895,7 +989,7 @@ export const NicPayloadInspector: React.FC<{
   const activePayload = mode === 'eway' ? ewayPayload : einvoicePayload;
 
   return (
-    <Card className="mt-4 border-primary/20">
+    <Card className="no-print mt-4 border-primary/20">
       <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-xs font-bold flex items-center gap-2">
           <FileJson className="w-4 h-4 text-primary" />

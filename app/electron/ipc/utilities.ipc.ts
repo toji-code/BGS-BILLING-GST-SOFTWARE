@@ -1,5 +1,6 @@
 import { dialog, ipcMain } from 'electron';
 import { UtilitiesRepository } from '../db/repositories/utilities.repo';
+import { ActivityLoggerService } from '../services/activity-logger.service';
 import {
   BulkSpreadsheetItemUpdate,
   DuplicateImportPolicy,
@@ -70,6 +71,10 @@ export function registerUtilitiesIPC(): void {
     'utilities:closeYear',
     async (_, closingDate: string, options?: { resetVoucherSequences?: boolean }) => {
       try {
+        const actor = ActivityLoggerService.getCurrentActor();
+        if (actor.userRole !== 'OWNER') {
+          return { success: false, error: 'Access denied: Only OWNER can close the financial year.' };
+        }
         const result = repo.closeFinancialYear(closingDate, options);
         return { success: true, ...result };
       } catch (err: any) {

@@ -36,6 +36,11 @@ interface LedgerState {
   isCreateAccountOpen: boolean;
   editingAccount: ChartOfAccount | null;
   selectedAccountId: number | null;
+  lastTrialParams?: { asOfDate?: string; startDate?: string };
+  lastDayBookRange?: any;
+  lastLedgerRange?: any;
+  lastStatementRange?: { startDate?: string; endDate?: string };
+  lastAuditFilter?: { search?: string; action?: string; startDate?: string; endDate?: string };
 
   // Actions
   setIsJournalModalOpen: (open: boolean, kind?: AccountingVoucherKind, editEntry?: JournalEntry | null) => void;
@@ -104,7 +109,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
   },
 
   loadTrialBalance: async (asOfDate?: string, startDate?: string) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastTrialParams: { asOfDate, startDate } });
     try {
       const res = await window.api.getTrialBalance(asOfDate, startDate);
       if (res.success && res.trialBalance) {
@@ -118,7 +123,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
   },
 
   loadDayBook: async (dateRange?: any) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastDayBookRange: dateRange });
     try {
       const res = await window.api.getDayBook(dateRange);
       if (res.success && res.items) {
@@ -132,7 +137,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
   },
 
   loadAccountLedger: async (accountId: number, dateRange?: any) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastLedgerRange: dateRange });
     try {
       const res = await window.api.getAccountLedger(accountId, dateRange);
       if (res.success && res.ledger) {
@@ -146,7 +151,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
   },
 
   loadFinancialStatements: async (startDate?: string, endDate?: string) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastStatementRange: { startDate, endDate } });
     try {
       const res = await window.api.getFinancialStatements(startDate, endDate);
       if (res.success && res.statements) {
@@ -186,7 +191,7 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
   },
 
   loadAuditLogs: async (filter) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, lastAuditFilter: filter });
     try {
       const res = await window.api.listAccountingAuditLogs(filter);
       if (res.success && res.logs) {
@@ -204,7 +209,12 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.createAccount(data);
       if (res.success) {
-        await Promise.all([get().loadAccounts(), get().loadTrialBalance()]);
+        const s = get();
+        await Promise.all([
+          s.loadAccounts(),
+          s.loadTrialBalance(s.lastTrialParams?.asOfDate, s.lastTrialParams?.startDate),
+          s.loadFinancialStatements(s.lastStatementRange?.startDate, s.lastStatementRange?.endDate),
+        ]);
         set({ isCreateAccountOpen: false, editingAccount: null, loading: false });
         return true;
       }
@@ -221,7 +231,12 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.updateAccount(id, updates);
       if (res.success) {
-        await get().loadAccounts();
+        const s = get();
+        await Promise.all([
+          s.loadAccounts(),
+          s.loadTrialBalance(s.lastTrialParams?.asOfDate, s.lastTrialParams?.startDate),
+          s.loadFinancialStatements(s.lastStatementRange?.startDate, s.lastStatementRange?.endDate),
+        ]);
         set({ isCreateAccountOpen: false, editingAccount: null, loading: false });
         return true;
       }
@@ -238,12 +253,14 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.createManualJournalEntry(data);
       if (res.success && res.entry) {
+        const s = get();
         await Promise.all([
-          get().loadAccounts(),
-          get().loadDayBook(),
-          get().loadTrialBalance(),
-          get().loadFinancialStatements(),
-          get().loadAuditLogs(),
+          s.loadAccounts(),
+          s.loadDayBook(s.lastDayBookRange),
+          s.loadTrialBalance(s.lastTrialParams?.asOfDate, s.lastTrialParams?.startDate),
+          s.loadFinancialStatements(s.lastStatementRange?.startDate, s.lastStatementRange?.endDate),
+          s.loadAuditLogs(s.lastAuditFilter),
+          s.selectedAccountId ? s.loadAccountLedger(s.selectedAccountId, s.lastLedgerRange) : Promise.resolve(),
         ]);
         set({ isJournalModalOpen: false, editingVoucher: null, loading: false });
         return res.entry;
@@ -261,12 +278,14 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.updateJournalEntry(entryId, data);
       if (res.success && res.entry) {
+        const s = get();
         await Promise.all([
-          get().loadAccounts(),
-          get().loadDayBook(),
-          get().loadTrialBalance(),
-          get().loadFinancialStatements(),
-          get().loadAuditLogs(),
+          s.loadAccounts(),
+          s.loadDayBook(s.lastDayBookRange),
+          s.loadTrialBalance(s.lastTrialParams?.asOfDate, s.lastTrialParams?.startDate),
+          s.loadFinancialStatements(s.lastStatementRange?.startDate, s.lastStatementRange?.endDate),
+          s.loadAuditLogs(s.lastAuditFilter),
+          s.selectedAccountId ? s.loadAccountLedger(s.selectedAccountId, s.lastLedgerRange) : Promise.resolve(),
         ]);
         set({ isJournalModalOpen: false, editingVoucher: null, loading: false });
         return res.entry;
@@ -284,12 +303,14 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     try {
       const res = await window.api.deleteJournalEntry(entryId);
       if (res.success) {
+        const s = get();
         await Promise.all([
-          get().loadAccounts(),
-          get().loadDayBook(),
-          get().loadTrialBalance(),
-          get().loadFinancialStatements(),
-          get().loadAuditLogs(),
+          s.loadAccounts(),
+          s.loadDayBook(s.lastDayBookRange),
+          s.loadTrialBalance(s.lastTrialParams?.asOfDate, s.lastTrialParams?.startDate),
+          s.loadFinancialStatements(s.lastStatementRange?.startDate, s.lastStatementRange?.endDate),
+          s.loadAuditLogs(s.lastAuditFilter),
+          s.selectedAccountId ? s.loadAccountLedger(s.selectedAccountId, s.lastLedgerRange) : Promise.resolve(),
         ]);
         set({ loading: false });
         return true;

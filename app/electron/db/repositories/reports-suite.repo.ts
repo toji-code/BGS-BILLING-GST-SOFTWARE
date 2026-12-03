@@ -86,6 +86,7 @@ const VOUCHER_FILTER_MAP: Record<string, number[]> = {
   ESTIMATE: [TXN_TYPE_ESTIMATE, TXN_TYPE_PROFORMA_INVOICE],
   DELIVERY_CHALLAN: [TXN_TYPE_DELIVERY_CHALLAN],
   CONTRA: [TXN_TYPE_BANK_TO_BANK],
+  CASH_ADJ: [19, 20],
 };
 
 function computeTotals(columns: ReportColumnDef[], rows: Record<string, any>[], labelColKey?: string): Record<string, any> | undefined {
@@ -374,6 +375,7 @@ export class ReportsSuiteBuilder {
     const where: string[] = [
       `t.txn_type IN (${placeholders})`,
       't.txn_status != 4',
+      'COALESCE(t.is_deleted, 0) = 0',
       'DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)',
     ];
     const args: any[] = [...opts.txnTypes, opts.sDate, opts.eDate];
@@ -518,10 +520,13 @@ export class ReportsSuiteBuilder {
     isAllTime: boolean,
     params: ReportFilterParams
   ): ReportQueryResult {
-    const typeFilterSql =
-      params.voucherType && params.voucherType !== 'ALL' && VOUCHER_FILTER_MAP[params.voucherType]
-        ? `AND t.txn_type IN (${VOUCHER_FILTER_MAP[params.voucherType].join(',')})`
-        : '';
+    const isExplicitVoucherFilter = Boolean(params.voucherType && params.voucherType !== 'ALL');
+    const isJvOnlyFilter = params.voucherType === 'JV';
+    const typeFilterSql = isJvOnlyFilter
+      ? 'AND 1 = 0'
+      : isExplicitVoucherFilter && VOUCHER_FILTER_MAP[params.voucherType!]
+        ? `AND t.txn_type IN (${VOUCHER_FILTER_MAP[params.voucherType!].join(',')})`
+        : 'AND t.txn_type IN (1, 101, 2, 3, 4, 7, 19, 20, 21, 23, 25)';
 
     const txnRows = this.conn
       .prepare(`
@@ -542,6 +547,7 @@ export class ReportsSuiteBuilder {
         LEFT JOIN kb_expense_categories ec ON t.expense_category_id = ec.category_id
         LEFT JOIN kb_bank_accounts b ON t.bank_account_id = b.account_id
         WHERE t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
           ${typeFilterSql}
         ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) DESC, t.txn_id DESC
@@ -551,6 +557,7 @@ export class ReportsSuiteBuilder {
     const rows: Record<string, any>[] = txnRows.map((r) => {
       const tp = Number(r.txn_type);
       const amt = round2(r.amount);
+      const isContra = tp === TXN_TYPE_BANK_TO_BANK;
       const isInflow =
         tp === TXN_TYPE_SALE_INVOICE ||
         tp === TXN_TYPE_POS_SALE ||
@@ -565,13 +572,14 @@ export class ReportsSuiteBuilder {
         voucherType: TXN_TYPE_NAMES[tp] || 'Voucher',
         partyOrAccount: r.party_name,
         particulars: `${r.account_name}${r.notes ? ` • ${r.notes}` : ''}`,
-        debitIn: isInflow ? amt : 0,
-        creditOut: !isInflow ? amt : 0,
+        debitIn: isContra || isInflow ? amt : 0,
+        creditOut: isContra || !isInflow ? amt : 0,
       };
     });
 
-    // Include manual General Ledger Journal Entries (txn_id IS NULL) if showing ALL or matching
-    if (!params.voucherType || params.voucherType === 'ALL') {
+    // Include manual General Ledger Journal Entries (txn_id IS NULL, excluding system opening balance JVs)
+    if (!params.voucherType || params.voucherType === 'ALL' || isJvOnlyFilter || params.voucherType === 'CONTRA') {
+      const jvKindClause = params.voucherType === 'CONTRA' ? "AND e.voucher_type = 'CNTR'" : '';
       const jvRows = this.conn
         .prepare(`
           SELECT
@@ -584,10 +592,14 @@ export class ReportsSuiteBuilder {
             COALESCE(SUM(l.debit_amount), 0.0) as d_amt,
             COALESCE(SUM(l.credit_amount), 0.0) as c_amt
           FROM journal_entries e
-          LEFT JOIN journal_entry_lines l ON e.entry_id = l.entry_id
-          LEFT JOIN chart_of_accounts a ON l.account_id = a.account_id
-          WHERE e.txn_id IS NULL AND COALESCE(e.is_cancelled, 0) = 0
+          LEFT JOIN journal_entry_lines l ON e.entry_id = l.entry_id AND COALESCE(l.is_deleted, 0) = 0
+          LEFT JOIN chart_of_accounts a ON l.account_id = a.account_id AND COALESCE(a.is_deleted, 0) = 0
+          WHERE e.txn_id IS NULL
+            AND COALESCE(e.is_cancelled, 0) = 0
+            AND COALESCE(e.is_deleted, 0) = 0
+            AND COALESCE(e.entry_number, '') NOT LIKE 'OB-%'
             AND DATE(SUBSTR(e.entry_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+            ${jvKindClause}
           GROUP BY e.entry_id
           ORDER BY DATE(SUBSTR(e.entry_date, 1, 10)) DESC, e.entry_id DESC
         `)
@@ -595,6 +607,7 @@ export class ReportsSuiteBuilder {
 
       for (const j of jvRows) {
         rows.push({
+          entryId: j.entry_id,
           date: j.entry_date,
           voucherNo: j.entry_number,
           voucherType: `Accounting (${j.vkind})`,
@@ -646,6 +659,7 @@ export class ReportsSuiteBuilder {
     params: ReportFilterParams
   ): ReportQueryResult {
     const where: string[] = [
+      'COALESCE(t.is_deleted, 0) = 0',
       'DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)',
     ];
     const args: any[] = [sDate, eDate];
@@ -769,9 +783,9 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0.0)), 0.0) as cogs
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id
+        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id AND COALESCE(l.is_deleted, 0) = 0
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY t.txn_id
         ORDER BY DATE(SUBSTR(t.txn_date, 1, 10)) DESC, t.txn_id DESC
@@ -843,6 +857,8 @@ export class ReportsSuiteBuilder {
         FROM kb_transactions t
         JOIN kb_names n ON t.txn_name_id = n.name_id
         WHERE ${txnTypeFilter} AND t.txn_status IN (1, 2) AND t.txn_balance_amount > 0.01
+          AND COALESCE(t.is_deleted, 0) = 0
+          AND COALESCE(n.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) <= DATE(?)
         ORDER BY due_date ASC
       `)
@@ -1065,9 +1081,10 @@ export class ReportsSuiteBuilder {
           END), 0.0) as net_cogs
         FROM kb_transactions t
         JOIN kb_names n ON t.txn_name_id = n.name_id
-        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id
+        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id AND COALESCE(l.is_deleted, 0) = 0
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
+          AND COALESCE(n.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY n.name_id
         ORDER BY net_sales DESC
@@ -1132,14 +1149,14 @@ export class ReportsSuiteBuilder {
           COALESCE(n.name_gstin_number, '') as gstin,
           COALESCE(pg.group_name, 'General') as group_name,
           COALESCE(n.amount, 0.0) as current_amount,
-          COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101) AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
             THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0.0) as period_sales,
-          COALESCE(SUM(CASE WHEN t.txn_type = 2 AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          COALESCE(SUM(CASE WHEN t.txn_type = 2 AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
             THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0.0) as period_purchases
         FROM kb_names n
         LEFT JOIN kb_party_groups pg ON n.party_group_id = pg.group_id
         LEFT JOIN kb_transactions t ON n.name_id = t.txn_name_id
-        WHERE n.name_is_active = 1
+        WHERE n.name_is_active = 1 AND COALESCE(n.is_deleted, 0) = 0
         GROUP BY n.name_id
         ORDER BY ABS(n.amount) DESC, n.full_name ASC
       `)
@@ -1213,7 +1230,7 @@ export class ReportsSuiteBuilder {
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(n.full_name, 'Walk-In / Cash'), COALESCE(i.item_name, l.item_name, 'Item')
         ORDER BY ${mode === 'PARTY_FIRST' ? 'party_name ASC, sale_val DESC' : 'item_name ASC, sale_val DESC'}
@@ -1286,7 +1303,7 @@ export class ReportsSuiteBuilder {
           COALESCE(n.amount, 0.0) as cur_bal
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(n.full_name, 'Walk-In / Cash'), COALESCE(n.amount, 0.0)
         ORDER BY (sale_amt + pur_amt) DESC
@@ -1342,8 +1359,8 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101) THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0.0) as sale_amt,
           COALESCE(SUM(CASE WHEN t.txn_type = 2 THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0.0) as pur_amt
         FROM kb_party_groups pg
-        LEFT JOIN kb_names n ON n.party_group_id = pg.group_id AND n.name_is_active = 1
-        LEFT JOIN kb_transactions t ON t.txn_name_id = n.name_id AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        LEFT JOIN kb_names n ON n.party_group_id = pg.group_id AND n.name_is_active = 1 AND COALESCE(n.is_deleted, 0) = 0
+        LEFT JOIN kb_transactions t ON t.txn_name_id = n.name_id AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY pg.group_id, pg.group_name
         ORDER BY sale_amt DESC
       `)
@@ -1353,7 +1370,7 @@ export class ReportsSuiteBuilder {
       .prepare(`
         SELECT COALESCE(pg.group_name, 'General') as group_name, COALESCE(SUM(n.amount), 0.0) as net_bal
         FROM kb_party_groups pg
-        LEFT JOIN kb_names n ON n.party_group_id = pg.group_id AND n.name_is_active = 1
+        LEFT JOIN kb_names n ON n.party_group_id = pg.group_id AND n.name_is_active = 1 AND COALESCE(n.is_deleted, 0) = 0
         GROUP BY pg.group_id, pg.group_name
       `)
       .all() as any[];
@@ -1403,12 +1420,13 @@ export class ReportsSuiteBuilder {
           COUNT(*) as cnt,
           COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as tot_val,
           COALESCE(SUM(COALESCE(txn_tax_amount, 0.0)), 0.0) as tax_val,
-          COALESCE(SUM(COALESCE(txn_cgst_amount, 0.0)), 0.0) as cgst,
-          COALESCE(SUM(COALESCE(txn_sgst_amount, 0.0)), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount/2.0, 2) ELSE COALESCE(txn_cgst_amount, 0.0) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount - ROUND(txn_tax_amount/2.0, 2), 2) ELSE COALESCE(txn_sgst_amount, 0.0) END), 0.0) as sgst,
           COALESCE(SUM(COALESCE(txn_igst_amount, 0.0)), 0.0) as igst,
           COALESCE(SUM(COALESCE(txn_cess_amount, 0.0)), 0.0) as cess
         FROM kb_transactions
-        WHERE txn_type IN (1, 101) AND txn_status != 4 AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        WHERE txn_type IN (1, 101) AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0 AND COALESCE(txn_reverse_charge, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
 
@@ -1417,27 +1435,33 @@ export class ReportsSuiteBuilder {
         SELECT COUNT(*) as cnt,
           COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as tot_val,
           COALESCE(SUM(COALESCE(txn_tax_amount, 0.0)), 0.0) as tax_val,
-          COALESCE(SUM(COALESCE(txn_cgst_amount, 0.0)), 0.0) as cgst,
-          COALESCE(SUM(COALESCE(txn_sgst_amount, 0.0)), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount/2.0, 2) ELSE COALESCE(txn_cgst_amount, 0.0) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount - ROUND(txn_tax_amount/2.0, 2), 2) ELSE COALESCE(txn_sgst_amount, 0.0) END), 0.0) as sgst,
           COALESCE(SUM(COALESCE(txn_igst_amount, 0.0)), 0.0) as igst
         FROM kb_transactions
-        WHERE txn_type = 21 AND txn_status != 4 AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        WHERE txn_type = 21 AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
       `)
       .get(sDate, eDate) as any;
 
     const inw = this.conn
       .prepare(`
-        SELECT COUNT(*) as cnt,
-          COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as tot_val,
-          COALESCE(SUM(COALESCE(txn_tax_amount, 0.0)), 0.0) as tax_val,
-          COALESCE(SUM(COALESCE(txn_cgst_amount, 0.0)), 0.0) as cgst,
-          COALESCE(SUM(COALESCE(txn_sgst_amount, 0.0)), 0.0) as sgst,
-          COALESCE(SUM(COALESCE(txn_igst_amount, 0.0)), 0.0) as igst,
-          COALESCE(SUM(COALESCE(txn_cess_amount, 0.0)), 0.0) as cess
+        SELECT
+          COUNT(CASE WHEN txn_type IN (2, 7) THEN 1 END) as cnt,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END)
+            ELSE (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END) END), 0.0) as tot_val,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -COALESCE(txn_tax_amount, 0.0) ELSE COALESCE(txn_tax_amount, 0.0) END), 0.0) as tax_val,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount/2.0, 2) ELSE COALESCE(txn_cgst_amount, 0.0) END)
+            ELSE (CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount/2.0, 2) ELSE COALESCE(txn_cgst_amount, 0.0) END) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount - ROUND(txn_tax_amount/2.0, 2), 2) ELSE COALESCE(txn_sgst_amount, 0.0) END)
+            ELSE (CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount - ROUND(txn_tax_amount/2.0, 2), 2) ELSE COALESCE(txn_sgst_amount, 0.0) END) END), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -COALESCE(txn_igst_amount, 0.0) ELSE COALESCE(txn_igst_amount, 0.0) END), 0.0) as igst,
+          COALESCE(SUM(CASE WHEN txn_type = 23 THEN -COALESCE(txn_cess_amount, 0.0) ELSE COALESCE(txn_cess_amount, 0.0) END), 0.0) as cess
         FROM kb_transactions
-        WHERE txn_type = 2 AND txn_status != 4 AND COALESCE(txn_itc_applicable, 1) = 1
-          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
-      `.replace('t.txn_date', 'txn_date'))
+        WHERE (txn_type IN (2, 23) OR (txn_type = 7 AND COALESCE(txn_tax_amount, 0.0) > 0))
+          AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0 AND COALESCE(txn_itc_applicable, 1) = 1
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
       .get(sDate, eDate) as any;
 
     const outTaxable = round2((out?.tot_val || 0) - (out?.tax_val || 0));
@@ -1549,19 +1573,22 @@ export class ReportsSuiteBuilder {
           COALESCE(NULLIF(l.lineitem_hsn_sac_code, ''), NULLIF(i.item_hsn_sac_code, ''), 'N/A') as code,
           GROUP_CONCAT(DISTINCT COALESCE(i.item_name, l.item_name)) as descriptions,
           COALESCE(u.unit_short_name, 'NOS') as uqc,
-          COALESCE(SUM(l.quantity), 0.0) as qty,
-          COALESCE(SUM(l.total_amount), 0.0) as total_val,
-          COALESCE(SUM(COALESCE(l.lineitem_taxable_amount, l.total_amount - COALESCE(l.lineitem_tax_amount, 0))), 0.0) as taxable_val,
-          COALESCE(SUM(COALESCE(l.lineitem_tax_amount, 0.0)), 0.0) as tax_val,
-          COALESCE(SUM(COALESCE(l.lineitem_cgst_amount, 0.0)), 0.0) as cgst,
-          COALESCE(SUM(COALESCE(l.lineitem_sgst_amount, 0.0)), 0.0) as sgst,
-          COALESCE(SUM(COALESCE(l.lineitem_igst_amount, 0.0)), 0.0) as igst,
-          COALESCE(SUM(COALESCE(l.lineitem_cess_amount, 0.0)), 0.0) as cess
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -l.quantity ELSE l.quantity END), 0.0) as qty,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -l.total_amount ELSE l.total_amount END), 0.0) as total_val,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -COALESCE(l.lineitem_taxable_amount, l.total_amount - COALESCE(l.lineitem_tax_amount, 0)) ELSE COALESCE(l.lineitem_taxable_amount, l.total_amount - COALESCE(l.lineitem_tax_amount, 0)) END), 0.0) as taxable_val,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -COALESCE(l.lineitem_tax_amount, 0.0) ELSE COALESCE(l.lineitem_tax_amount, 0.0) END), 0.0) as tax_val,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -(CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount/2.0, 2) ELSE COALESCE(l.lineitem_cgst_amount, 0.0) END)
+            ELSE (CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount/2.0, 2) ELSE COALESCE(l.lineitem_cgst_amount, 0.0) END) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -(CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount - ROUND(l.lineitem_tax_amount/2.0, 2), 2) ELSE COALESCE(l.lineitem_sgst_amount, 0.0) END)
+            ELSE (CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount - ROUND(l.lineitem_tax_amount/2.0, 2), 2) ELSE COALESCE(l.lineitem_sgst_amount, 0.0) END) END), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -COALESCE(l.lineitem_igst_amount, 0.0) ELSE COALESCE(l.lineitem_igst_amount, 0.0) END), 0.0) as igst,
+          COALESCE(SUM(CASE WHEN t.txn_type = 21 THEN -COALESCE(l.lineitem_cess_amount, 0.0) ELSE COALESCE(l.lineitem_cess_amount, 0.0) END), 0.0) as cess
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
         LEFT JOIN kb_item_units u ON COALESCE(l.lineitem_unit_id, i.base_unit_id) = u.unit_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
           ${serviceCondition}
         GROUP BY code, uqc
@@ -1643,7 +1670,7 @@ export class ReportsSuiteBuilder {
           COALESCE(t.txn_ack_number, '') as ack_no
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY idate DESC, t.txn_id DESC
       `)
@@ -1705,7 +1732,7 @@ export class ReportsSuiteBuilder {
   // ------------------------------------------------------------------
 
   private queryStockSummary(sDate: string, eDate: string, isAllTime: boolean, categoryId?: number): ReportQueryResult {
-    const where: string[] = ['i.item_is_active = 1', 'i.item_type = 1'];
+    const where: string[] = ['i.item_is_active = 1', 'COALESCE(i.is_deleted, 0) = 0', 'i.item_type = 1'];
     const args: any[] = [sDate, eDate, sDate, eDate];
     if (categoryId) {
       where.push('i.category_id = ?');
@@ -1723,14 +1750,14 @@ export class ReportsSuiteBuilder {
           COALESCE(u.unit_short_name, 'PCS') as unit_name,
           COALESCE((
             SELECT SUM(ss.quantity) FROM store_stock ss
-            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1
-            WHERE ss.item_id = i.item_id
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
           ), i.item_stock_quantity, 0.0) as closing_qty,
           COALESCE(i.item_purchase_unit_price, 0.0) as purchase_price,
           COALESCE(i.item_sale_unit_price, 0.0) as sale_price,
           COALESCE(i.item_min_stock_quantity, 0.0) as min_stock,
-          COALESCE(SUM(CASE WHEN t.txn_type IN (2, 21) AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as inward_qty,
-          COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101, 23) AND t.txn_status != 4 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as outward_qty
+          COALESCE(SUM(CASE WHEN t.txn_type IN (2, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as inward_qty,
+          COALESCE(SUM(CASE WHEN t.txn_type IN (1, 101, 23) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0 AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN l.quantity ELSE 0 END), 0.0) as outward_qty
         FROM kb_items i
         LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
         LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
@@ -1800,7 +1827,7 @@ export class ReportsSuiteBuilder {
   }
 
   private queryWarehouseStock(sDate: string, eDate: string, isAllTime: boolean, storeId?: number): ReportQueryResult {
-    const where: string[] = ['s.is_active = 1', 'i.item_is_active = 1', 'i.item_type = 1'];
+    const where: string[] = ['s.is_active = 1', 'COALESCE(s.is_deleted, 0) = 0', 'COALESCE(ss.is_deleted, 0) = 0', 'i.item_is_active = 1', 'COALESCE(i.is_deleted, 0) = 0', 'i.item_type = 1'];
     const args: any[] = [];
     if (storeId) {
       where.push('s.store_id = ?');
@@ -1895,7 +1922,7 @@ export class ReportsSuiteBuilder {
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
         LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
-        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(i.item_name, l.item_name, 'Item'), COALESCE(c.category_name, 'General')
         HAVING ABS(net_qty) > 0 OR ABS(revenue) > 0
@@ -1971,7 +1998,7 @@ export class ReportsSuiteBuilder {
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
         LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
-        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 21) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(c.category_name, 'General')
         ORDER BY (revenue - cost) DESC
@@ -2032,16 +2059,20 @@ export class ReportsSuiteBuilder {
           COALESCE(u.unit_short_name, 'PCS') as unit_name,
           COALESCE((
             SELECT SUM(ss.quantity) FROM store_stock ss
-            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1
-            WHERE ss.item_id = i.item_id
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
           ), i.item_stock_quantity, 0.0) as current_qty,
           COALESCE(i.item_min_stock_quantity, 0.0) as min_qty,
           COALESCE(i.item_purchase_unit_price, 0.0) as purchase_price
         FROM kb_items i
         LEFT JOIN kb_item_categories c ON i.category_id = c.category_id
         LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-        WHERE i.item_is_active = 1 AND i.item_type = 1
-          AND COALESCE(i.item_stock_quantity, 0.0) <= COALESCE(i.item_min_stock_quantity, 0.0)
+        WHERE i.item_is_active = 1 AND COALESCE(i.is_deleted, 0) = 0 AND i.item_type = 1
+          AND COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) <= COALESCE(i.item_min_stock_quantity, 0.0)
         ORDER BY current_qty ASC, i.item_name ASC
       `)
       .all() as any[];
@@ -2099,14 +2130,19 @@ export class ReportsSuiteBuilder {
           i.item_id,
           i.item_name,
           COALESCE(u.unit_short_name, 'PCS') as unit_name,
-          COALESCE(i.item_stock_quantity, 0.0) as current_stock,
-          COALESCE(SUM(CASE WHEN DATE(SUBSTR(m.created_at, 1, 10)) BETWEEN DATE(?) AND DATE(?) AND m.quantity_delta > 0 THEN m.quantity_delta ELSE 0 END), 0.0) as in_qty,
-          COALESCE(SUM(CASE WHEN DATE(SUBSTR(m.created_at, 1, 10)) BETWEEN DATE(?) AND DATE(?) AND m.quantity_delta < 0 THEN ABS(m.quantity_delta) ELSE 0 END), 0.0) as out_qty,
-          COUNT(CASE WHEN DATE(SUBSTR(m.created_at, 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN 1 END) as mov_cnt
+          COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) as current_stock,
+          COALESCE(SUM(CASE WHEN COALESCE(m.is_deleted, 0) = 0 AND (t.txn_id IS NULL OR (t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0)) AND DATE(SUBSTR(COALESCE(t.txn_date, m.created_at), 1, 10)) BETWEEN DATE(?) AND DATE(?) AND m.quantity_delta > 0 THEN m.quantity_delta ELSE 0 END), 0.0) as in_qty,
+          COALESCE(SUM(CASE WHEN COALESCE(m.is_deleted, 0) = 0 AND (t.txn_id IS NULL OR (t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0)) AND DATE(SUBSTR(COALESCE(t.txn_date, m.created_at), 1, 10)) BETWEEN DATE(?) AND DATE(?) AND m.quantity_delta < 0 THEN ABS(m.quantity_delta) ELSE 0 END), 0.0) as out_qty,
+          COUNT(CASE WHEN COALESCE(m.is_deleted, 0) = 0 AND (t.txn_id IS NULL OR (t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0)) AND DATE(SUBSTR(COALESCE(t.txn_date, m.created_at), 1, 10)) BETWEEN DATE(?) AND DATE(?) THEN 1 END) as mov_cnt
         FROM kb_items i
         LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
         LEFT JOIN kb_stock_movements m ON m.item_id = i.item_id
-        WHERE i.item_is_active = 1 AND i.item_type = 1
+        LEFT JOIN kb_transactions t ON m.reference_txn_id = t.txn_id
+        WHERE i.item_is_active = 1 AND COALESCE(i.is_deleted, 0) = 0 AND i.item_type = 1
         GROUP BY i.item_id
         ORDER BY mov_cnt DESC, i.item_name ASC
       `)
@@ -2167,7 +2203,7 @@ export class ReportsSuiteBuilder {
     let targetId = itemId;
     if (!targetId) {
       const first = this.conn
-        .prepare('SELECT item_id FROM kb_items WHERE item_is_active = 1 AND item_type = 1 ORDER BY item_name ASC LIMIT 1')
+        .prepare('SELECT item_id FROM kb_items WHERE item_is_active = 1 AND COALESCE(is_deleted, 0) = 0 AND item_type = 1 ORDER BY item_name ASC LIMIT 1')
         .get() as any;
       targetId = first?.item_id;
     }
@@ -2183,7 +2219,18 @@ export class ReportsSuiteBuilder {
       };
     }
 
-    const item = this.conn.prepare('SELECT item_id, item_name, item_stock_quantity FROM kb_items WHERE item_id = ?').get(targetId) as any;
+    const item = this.conn
+      .prepare(`
+        SELECT i.item_id, i.item_name,
+          COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) as item_stock_quantity
+        FROM kb_items i
+        WHERE i.item_id = ? AND COALESCE(i.is_deleted, 0) = 0
+      `)
+      .get(targetId) as any;
     if (!item) {
       return {
         reportId: 'stock_ledger',
@@ -2212,7 +2259,8 @@ export class ReportsSuiteBuilder {
         FROM kb_stock_movements m
         LEFT JOIN stores s ON m.store_id = s.store_id
         LEFT JOIN kb_transactions t ON m.reference_txn_id = t.txn_id
-        WHERE m.item_id = ?
+        WHERE m.item_id = ? AND COALESCE(m.is_deleted, 0) = 0
+          AND (t.txn_id IS NULL OR (t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND t.txn_type NOT IN (24, 27, 28, 30, 83)))
           AND DATE(SUBSTR(COALESCE(t.txn_date, m.created_at), 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY mdate ASC, m.movement_id ASC
       `)
@@ -2247,7 +2295,8 @@ export class ReportsSuiteBuilder {
           JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
           LEFT JOIN stores s ON COALESCE(l.lineitem_store_id, t.store_id, 1) = s.store_id
           LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-          WHERE l.item_id = ? AND t.txn_status != 4
+          WHERE l.item_id = ? AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
+            AND t.txn_type IN (1, 101, 2, 21, 23)
             AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
           ORDER BY tdate ASC, t.txn_id ASC
         `)
@@ -2308,9 +2357,9 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(CASE WHEN t.txn_type = 2 THEN l.quantity ELSE 0 END), 0.0) as pur_qty,
           COALESCE(SUM(CASE WHEN t.txn_type = 2 THEN l.total_amount ELSE 0 END), 0.0) as pur_val
         FROM kb_item_categories c
-        LEFT JOIN kb_items i ON i.category_id = c.category_id AND i.item_is_active = 1
-        LEFT JOIN kb_lineitems l ON l.item_id = i.item_id
-        LEFT JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id AND t.txn_status != 4
+        LEFT JOIN kb_items i ON i.category_id = c.category_id AND i.item_is_active = 1 AND COALESCE(i.is_deleted, 0) = 0
+        LEFT JOIN kb_lineitems l ON l.item_id = i.item_id AND COALESCE(l.is_deleted, 0) = 0
+        LEFT JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY c.category_id, c.category_name
         ORDER BY sale_val DESC
@@ -2356,10 +2405,18 @@ export class ReportsSuiteBuilder {
         SELECT
           COALESCE(c.category_name, 'General') as category_name,
           COUNT(i.item_id) as sku_count,
-          COALESCE(SUM(COALESCE(i.item_stock_quantity, 0.0)), 0.0) as closing_qty,
-          COALESCE(SUM(COALESCE(i.item_stock_quantity, 0.0) * COALESCE(i.item_purchase_unit_price, 0.0)), 0.0) as stock_val
+          COALESCE(SUM(COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0)), 0.0) as closing_qty,
+          COALESCE(SUM(COALESCE((
+            SELECT SUM(ss.quantity) FROM store_stock ss
+            JOIN stores s ON ss.store_id = s.store_id AND s.is_active = 1 AND COALESCE(s.is_deleted, 0) = 0
+            WHERE ss.item_id = i.item_id AND COALESCE(ss.is_deleted, 0) = 0
+          ), i.item_stock_quantity, 0.0) * COALESCE(i.item_purchase_unit_price, 0.0)), 0.0) as stock_val
         FROM kb_item_categories c
-        LEFT JOIN kb_items i ON i.category_id = c.category_id AND i.item_is_active = 1 AND i.item_type = 1
+        LEFT JOIN kb_items i ON i.category_id = c.category_id AND i.item_is_active = 1 AND COALESCE(i.is_deleted, 0) = 0 AND i.item_type = 1
         GROUP BY c.category_id, c.category_name
         ORDER BY stock_val DESC
       `)
@@ -2414,7 +2471,7 @@ export class ReportsSuiteBuilder {
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY COALESCE(i.item_name, l.item_name, 'Item')
         HAVING disc_amt > 0 OR gross_val > 0
@@ -2478,7 +2535,7 @@ export class ReportsSuiteBuilder {
         FROM kb_item_batches b
         LEFT JOIN kb_items i ON b.item_id = i.item_id
         LEFT JOIN stores s ON b.store_id = s.store_id
-        WHERE COALESCE(b.is_active, 1) = 1
+        WHERE COALESCE(b.is_active, 1) = 1 AND COALESCE(i.is_deleted, 0) = 0 AND COALESCE(s.is_deleted, 0) = 0
         ORDER BY CASE WHEN b.expiry_date IS NULL OR b.expiry_date = '' THEN 1 ELSE 0 END, b.expiry_date ASC
       `)
       .all() as any[];
@@ -2486,8 +2543,9 @@ export class ReportsSuiteBuilder {
     const rows = raw.map((r) => {
       let daysText = 'No Expiry';
       let status = 'Healthy';
-      if (r.expiry_date) {
-        const expMs = new Date(r.expiry_date).getTime();
+      const expYmd = cleanYMD(r.expiry_date);
+      if (expYmd) {
+        const expMs = new Date(expYmd).getTime();
         const days = Math.floor((expMs - todayMs) / 86400000);
         if (days < 0) {
           daysText = `${days}d`;
@@ -2617,10 +2675,10 @@ export class ReportsSuiteBuilder {
           COALESCE(n.full_name, 'Cash Customer') as party_name,
           CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END as total_amount,
           COALESCE(t.txn_discount_amount, 0.0) as bill_disc,
-          COALESCE((SELECT SUM(COALESCE(l.lineitem_discount_amount, 0.0)) FROM kb_lineitems l WHERE l.lineitem_txn_id = t.txn_id), 0.0) as item_disc
+          COALESCE((SELECT SUM(COALESCE(l.lineitem_discount_amount, 0.0)) FROM kb_lineitems l WHERE l.lineitem_txn_id = t.txn_id AND COALESCE(l.is_deleted, 0) = 0), 0.0) as item_disc
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4
+        WHERE t.txn_type IN (1, 101, 2) AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY tdate DESC, t.txn_id DESC
       `)
@@ -2694,7 +2752,8 @@ export class ReportsSuiteBuilder {
         FROM kb_cheque_register c
         LEFT JOIN kb_names n ON c.party_id = n.name_id
         LEFT JOIN kb_bank_accounts b ON c.target_bank_id = b.account_id
-        WHERE DATE(SUBSTR(c.cheque_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        WHERE COALESCE(c.is_deleted, 0) = 0
+          AND DATE(SUBSTR(c.cheque_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY c.cheque_date DESC, c.cheque_id DESC
       `)
       .all(sDate, eDate) as any[];
@@ -2762,12 +2821,13 @@ export class ReportsSuiteBuilder {
           COUNT(*) as docs,
           COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END), 0.0) as tot_val,
           COALESCE(SUM(COALESCE(txn_tax_amount, 0.0)), 0.0) as tax,
-          COALESCE(SUM(COALESCE(txn_cgst_amount, 0.0)), 0.0) as cgst,
-          COALESCE(SUM(COALESCE(txn_sgst_amount, 0.0)), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount/2.0, 2) ELSE COALESCE(txn_cgst_amount, 0.0) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN COALESCE(txn_cgst_amount,0)=0 AND COALESCE(txn_sgst_amount,0)=0 AND COALESCE(txn_igst_amount,0)=0 AND COALESCE(txn_tax_amount,0)>0 THEN ROUND(txn_tax_amount - ROUND(txn_tax_amount/2.0, 2), 2) ELSE COALESCE(txn_sgst_amount, 0.0) END), 0.0) as sgst,
           COALESCE(SUM(COALESCE(txn_igst_amount, 0.0)), 0.0) as igst,
           COALESCE(SUM(COALESCE(txn_cess_amount, 0.0)), 0.0) as cess
         FROM kb_transactions
-        WHERE txn_type IN (1, 101, 21, 2, 23) AND txn_status != 4
+        WHERE (txn_type IN (1, 101, 21, 2, 23) OR (txn_type = 7 AND COALESCE(txn_tax_amount, 0.0) > 0 AND COALESCE(txn_itc_applicable, 1) = 1))
+          AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
           AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY txn_type
       `)
@@ -2781,19 +2841,18 @@ export class ReportsSuiteBuilder {
         if (!r) continue;
         docs += Number(r.docs || 0);
         taxable += (r.tot_val || 0) - (r.tax || 0);
-        const tTax = r.tax || 0;
-        let c = r.cgst || 0, s = r.sgst || 0, ig = r.igst || 0;
-        if (tTax > 0 && c === 0 && s === 0 && ig === 0) {
-          c = tTax / 2; s = tTax - c;
-        }
-        cgst += c; sgst += s; igst += ig; cess += r.cess || 0; tax += tTax;
+        cgst += r.cgst || 0;
+        sgst += r.sgst || 0;
+        igst += r.igst || 0;
+        cess += r.cess || 0;
+        tax += r.tax || 0;
       }
       return { docs, taxable: round2(taxable), cgst: round2(cgst), sgst: round2(sgst), igst: round2(igst), cess: round2(cess), tax: round2(tax) };
     };
 
     const sales = sumTypes([1, 101]);
     const saleRet = sumTypes([21]);
-    const pur = sumTypes([2]);
+    const pur = sumTypes([2, 7]);
     const purRet = sumTypes([23]);
 
     const netOutput = round2(sales.tax - saleRet.tax);
@@ -2853,13 +2912,16 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -COALESCE(l.lineitem_taxable_amount, l.total_amount - COALESCE(l.lineitem_tax_amount,0))
             ELSE COALESCE(l.lineitem_taxable_amount, l.total_amount - COALESCE(l.lineitem_tax_amount,0)) END), 0.0) as taxable,
           COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -COALESCE(l.lineitem_tax_amount,0) ELSE COALESCE(l.lineitem_tax_amount,0) END), 0.0) as tax_amt,
-          COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -COALESCE(l.lineitem_cgst_amount,0) ELSE COALESCE(l.lineitem_cgst_amount,0) END), 0.0) as cgst,
-          COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -COALESCE(l.lineitem_sgst_amount,0) ELSE COALESCE(l.lineitem_sgst_amount,0) END), 0.0) as sgst,
+          COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -(CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount/2.0, 2) ELSE COALESCE(l.lineitem_cgst_amount,0) END)
+            ELSE (CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount/2.0, 2) ELSE COALESCE(l.lineitem_cgst_amount,0) END) END), 0.0) as cgst,
+          COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -(CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount - ROUND(l.lineitem_tax_amount/2.0, 2), 2) ELSE COALESCE(l.lineitem_sgst_amount,0) END)
+            ELSE (CASE WHEN COALESCE(l.lineitem_cgst_amount,0)=0 AND COALESCE(l.lineitem_sgst_amount,0)=0 AND COALESCE(l.lineitem_igst_amount,0)=0 AND COALESCE(l.lineitem_tax_amount,0)>0 THEN ROUND(l.lineitem_tax_amount - ROUND(l.lineitem_tax_amount/2.0, 2), 2) ELSE COALESCE(l.lineitem_sgst_amount,0) END) END), 0.0) as sgst,
           COALESCE(SUM(CASE WHEN t.txn_type IN (21, 23) THEN -COALESCE(l.lineitem_igst_amount,0) ELSE COALESCE(l.lineitem_igst_amount,0) END), 0.0) as igst
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_tax_code tc ON l.lineitem_tax_id = tc.tax_code_id
         WHERE t.txn_type IN (1, 101, 21, 2, 23) AND t.txn_status != 4
+          AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY direction, rate_pct
         ORDER BY direction DESC, rate_pct ASC
@@ -2937,6 +2999,9 @@ export class ReportsSuiteBuilder {
         JOIN journal_entries e ON l.entry_id = e.entry_id
         JOIN chart_of_accounts a ON l.account_id = a.account_id
         WHERE COALESCE(e.is_cancelled, 0) = 0
+          AND COALESCE(e.is_deleted, 0) = 0
+          AND COALESCE(l.is_deleted, 0) = 0
+          AND COALESCE(a.is_deleted, 0) = 0
           AND (a.account_code = ? OR LOWER(l.narration) LIKE ?)
           AND DATE(SUBSTR(e.entry_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY edate DESC, l.line_id DESC
@@ -3015,7 +3080,7 @@ export class ReportsSuiteBuilder {
         LEFT JOIN kb_expense_categories ec ON t.expense_category_id = ec.category_id
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         LEFT JOIN kb_paymentTypes pt ON t.txn_payment_type_id = pt.payment_type_id
-        WHERE t.txn_type = 7 AND t.txn_status != 4
+        WHERE t.txn_type = 7 AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY edate DESC, t.txn_id DESC
       `)
@@ -3073,7 +3138,7 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END), 0.0) as amount
         FROM kb_expense_categories c
         LEFT JOIN kb_transactions t ON t.expense_category_id = c.category_id
-          AND t.txn_type = 7 AND t.txn_status != 4
+          AND t.txn_type = 7 AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         GROUP BY c.category_id, c.category_name
         HAVING amount > 0
@@ -3130,9 +3195,9 @@ export class ReportsSuiteBuilder {
           COALESCE(l.lineitem_tax_amount, t.txn_tax_amount, 0.0) as tax,
           COALESCE(l.total_amount, CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) as total_amt
         FROM kb_transactions t
-        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id
+        LEFT JOIN kb_lineitems l ON l.lineitem_txn_id = t.txn_id AND COALESCE(l.is_deleted, 0) = 0
         LEFT JOIN kb_expense_categories ec ON t.expense_category_id = ec.category_id
-        WHERE t.txn_type = 7 AND t.txn_status != 4
+        WHERE t.txn_type = 7 AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY edate DESC, t.txn_id DESC
       `)
@@ -3209,11 +3274,11 @@ export class ReportsSuiteBuilder {
           COALESCE(s.store_name, 'Main Warehouse') as store_name,
           CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END as total_amt,
           t.txn_status,
-          (SELECT COUNT(*) FROM kb_transactions c WHERE c.converted_from_txn_id = t.txn_id AND c.txn_status != 4) as converted_count
+          (SELECT COUNT(*) FROM kb_transactions c WHERE c.converted_from_txn_id = t.txn_id AND c.txn_status != 4 AND COALESCE(c.is_deleted, 0) = 0) as converted_count
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         LEFT JOIN stores s ON COALESCE(t.store_id, 1) = s.store_id
-        WHERE t.txn_type = ?
+        WHERE t.txn_type = ? AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY tdate DESC, t.txn_id DESC
       `)
@@ -3296,12 +3361,12 @@ export class ReportsSuiteBuilder {
           l.quantity as ordered_qty,
           l.priceperunit as rate,
           l.total_amount as line_val,
-          (SELECT COUNT(*) FROM kb_transactions c WHERE c.converted_from_txn_id = t.txn_id AND c.txn_status != 4) as converted_count
+          (SELECT COUNT(*) FROM kb_transactions c WHERE c.converted_from_txn_id = t.txn_id AND c.txn_status != 4 AND COALESCE(c.is_deleted, 0) = 0) as converted_count
         FROM kb_lineitems l
         JOIN kb_transactions t ON l.lineitem_txn_id = t.txn_id
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
         LEFT JOIN kb_items i ON l.item_id = i.item_id
-        WHERE t.txn_type = ? AND t.txn_status != 4
+        WHERE t.txn_type = ? AND t.txn_status != 4 AND COALESCE(t.is_deleted, 0) = 0 AND COALESCE(l.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY odate DESC, t.txn_id DESC
       `)
@@ -3374,7 +3439,8 @@ export class ReportsSuiteBuilder {
           COALESCE(SUM(CASE WHEN COALESCE(lt.txn_kind, 'EMI') = 'EMI' THEN lt.principal_paid ELSE 0 END), 0.0) as principal_repaid,
           COALESCE(SUM(CASE WHEN COALESCE(lt.txn_kind, 'EMI') = 'EMI' THEN lt.interest_paid ELSE 0 END), 0.0) as interest_paid
         FROM kb_loans l
-        LEFT JOIN kb_loan_transactions lt ON l.loan_id = lt.loan_id
+        LEFT JOIN kb_loan_transactions lt ON l.loan_id = lt.loan_id AND COALESCE(lt.is_deleted, 0) = 0
+        WHERE COALESCE(l.is_deleted, 0) = 0
         GROUP BY l.loan_id
         ORDER BY l.is_closed ASC, l.current_balance DESC
       `)
@@ -3437,6 +3503,7 @@ export class ReportsSuiteBuilder {
           COALESCE(current_value, purchase_cost) as book_val,
           COALESCE(status, 'ACTIVE') as status
         FROM kb_fixed_assets
+        WHERE COALESCE(is_deleted, 0) = 0
         ORDER BY pdate DESC, asset_id DESC
       `)
       .all() as any[];
@@ -3494,7 +3561,7 @@ export class ReportsSuiteBuilder {
           COALESCE(t.txn_description, '') as notes
         FROM kb_transactions t
         LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-        WHERE t.txn_status = 4
+        WHERE t.txn_status = 4 AND COALESCE(t.is_deleted, 0) = 0
           AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
         ORDER BY tdate DESC, t.txn_id DESC
       `)
@@ -3644,7 +3711,7 @@ export function computeExactPartyStatement(
         COALESCE(txn_cash_amount, 0.0) as cash_amount,
         COALESCE(txn_balance_amount, 0.0) as balance_amount
       FROM kb_transactions
-      WHERE txn_name_id = ? AND txn_status != 4
+      WHERE txn_name_id = ? AND txn_status != 4 AND COALESCE(is_deleted, 0) = 0
       ORDER BY SUBSTR(txn_date, 1, 10) ASC, txn_id ASC
     `)
     .all(partyId) as any[];
@@ -3675,6 +3742,7 @@ export function computeExactPartyStatement(
     } else if (t.txn_type === 23) {
       voucher_type = 'Debit Note (Return)';
       debit = total;
+      credit = cash;
     }
     return {
       debit: round2(debit),

@@ -25,6 +25,12 @@ export function registerSettingsIPC(): void {
 
   ipcMain.handle('settings:set', async (_, key: string, value: string) => {
     try {
+      if (key === 'acc_lock_before_date') {
+        const actor = ActivityLoggerService.getCurrentActor();
+        if (actor.userRole !== 'OWNER') {
+          throw new Error('Access denied: Only OWNER can change accounting period lock dates.');
+        }
+      }
       repo.set(key, value);
       return true;
     } catch (err: any) {
@@ -35,6 +41,12 @@ export function registerSettingsIPC(): void {
 
   ipcMain.handle('settings:setMany', async (_, entries: Record<string, string>) => {
     try {
+      if (entries && Object.prototype.hasOwnProperty.call(entries, 'acc_lock_before_date')) {
+        const actor = ActivityLoggerService.getCurrentActor();
+        if (actor.userRole !== 'OWNER') {
+          return { success: false, count: 0, error: 'Access denied: Only OWNER can change accounting period lock dates.' };
+        }
+      }
       const updated = repo.setMany(entries || {});
       try {
         ActivityLoggerService.log({

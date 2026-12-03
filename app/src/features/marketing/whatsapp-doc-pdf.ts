@@ -181,6 +181,7 @@ export function buildPaymentReceiptAttachmentHtml(params: {
   const p = params.payment;
   const isIn = p.txn_type === 3;
   const title = isIn ? 'PAYMENT RECEIPT' : 'PAYMENT VOUCHER';
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -250,6 +251,7 @@ export function buildExpenseAttachmentHtml(params: {
   companyGstin?: string;
 }): string {
   const e = params.expense;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -309,6 +311,7 @@ export function buildGenericReportAttachmentHtml(params: {
   summaryPairs?: Array<{ label: string; value: string }>;
   columns: Array<{ key: string; label: string; align?: 'left' | 'right' | 'center' }>;
   rows: Array<Record<string, string | number>>;
+  totalsRow?: Record<string, string | number>;
 }): string {
   const thCells = params.columns
     .map(
@@ -345,6 +348,17 @@ export function buildGenericReportAttachmentHtml(params: {
         </div>`
       : '';
 
+  const footerHtml = params.totalsRow
+    ? `<tfoot><tr style="background:#f1f5f9;font-weight:800;border-top:2px solid #94a3b8;">${params.columns
+        .map(
+          (c) =>
+            `<td style="text-align:${c.align || 'left'};padding:7px 8px;font-size:11px;">${escapeHtml(
+              params.totalsRow?.[c.key] ?? ''
+            )}</td>`
+        )
+        .join('')}</tr></tfoot>`
+    : '';
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -374,6 +388,7 @@ export function buildGenericReportAttachmentHtml(params: {
   <table>
     <thead><tr>${thCells}</tr></thead>
     <tbody>${bodyRows || `<tr><td colspan="${Math.max(1, params.columns.length)}" style="text-align:center;padding:12px;color:#64748b;">No records found</td></tr>`}</tbody>
+    ${footerHtml}
   </table>
 </body>
 </html>`;

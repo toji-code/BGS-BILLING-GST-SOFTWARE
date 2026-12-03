@@ -139,6 +139,7 @@ export interface ReportCatalogItem {
   needsBankSelector?: boolean;
   needsVoucherFilter?: boolean;
   needsStatusFilter?: boolean;
+  needsStoreSelector?: boolean;
   customView?: 'pnl' | 'balance_sheet' | 'cash_flow' | 'gstr1' | 'gstr2' | 'gstr3b' | 'eway_bill';
 }
 
@@ -196,7 +197,7 @@ export const REPORT_CATALOG: ReportCatalogGroup[] = [
     title: '4. Item & Multi-Warehouse Stock',
     items: [
       { id: 'stock_summary', label: 'Stock Summary', category: 'INVENTORY', keywords: 'opening inward outward closing valuation' },
-      { id: 'warehouse_stock', label: 'Godown / Warehouse-Wise Stock', category: 'INVENTORY', keywords: 'stores godown rack bin location' },
+      { id: 'warehouse_stock', label: 'Godown / Warehouse-Wise Stock', category: 'INVENTORY', keywords: 'stores godown rack bin location', needsStoreSelector: true },
       { id: 'item_report_by_party', label: 'Item Report by Party', category: 'INVENTORY', keywords: 'item customer supplier sales purchase' },
       { id: 'item_wise_pnl', label: 'Item-Wise Profit & Loss', category: 'INVENTORY', keywords: 'item margin profitability' },
       { id: 'item_category_pnl', label: 'Item Category-Wise Profit & Loss', category: 'INVENTORY', keywords: 'category profit margin' },

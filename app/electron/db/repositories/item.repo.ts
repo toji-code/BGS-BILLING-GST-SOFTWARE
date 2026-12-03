@@ -18,6 +18,7 @@ import {
 } from './stock-sync';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
+import { syncOpeningBalanceJournals } from './ledger-posting';
 
 export class ItemRepository {
   private db?: SQLiteConnection;
@@ -344,6 +345,7 @@ export class ItemRepository {
         `).run(itemId, data.base_unit_id ?? 1, data.secondary_unit_id, data.conversion_rate);
       }
 
+      syncOpeningBalanceJournals(conn);
       SyncEngineService.recordItemGraph(itemId, conn);
       const created = this.getItemById(itemId)!;
       ActivityLoggerService.log(

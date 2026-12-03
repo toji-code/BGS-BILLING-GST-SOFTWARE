@@ -17,6 +17,7 @@ import { ChartOfAccount } from '../../types/ledger';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { toLocalYMD } from '../../utils/date';
 
 interface StatementsTabProps {
   onDrillAccount: (accountId: number) => void;
@@ -31,8 +32,13 @@ const fmtINR = (val: number) =>
   })}${val < 0 ? ' (Dr/Loss)' : ''}`;
 
 export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount }) => {
-  const { financialStatements } = useLedgerStore();
+  const { financialStatements, accounts } = useLedgerStore();
   const [layout, setLayout] = useState<'horizontal' | 'vertical'>('horizontal');
+
+  const drillByCode = (code: string, fallbackId: number) => {
+    const match = accounts.find((a) => a.account_code === code);
+    onDrillAccount(match ? match.account_id : fallbackId);
+  };
 
   if (!financialStatements) {
     return <div className="p-8 text-center text-xs text-muted-foreground">Loading Profit &amp; Loss Statement...</div>;
@@ -97,11 +103,11 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
                   <span>Particulars (Dr.)</span>
                   <span>Amount (₹)</span>
                 </div>
-                <div onClick={() => onDrillAccount(4)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
+                <div onClick={() => drillByCode('1040', 4)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
                   <span>To Opening Stock</span>
                   <span className="font-mono font-semibold">{fmtINR(tr.openingStock)}</span>
                 </div>
-                <div onClick={() => onDrillAccount(12)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
+                <div onClick={() => drillByCode('5010', 12)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
                   <span>To Purchases (Net of Returns)</span>
                   <span className="font-mono font-semibold">{fmtINR(tr.purchasesNet)}</span>
                 </div>
@@ -127,7 +133,7 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
                   <span>Particulars (Cr.)</span>
                   <span>Amount (₹)</span>
                 </div>
-                <div onClick={() => onDrillAccount(10)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
+                <div onClick={() => drillByCode('4010', 10)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
                   <span>By Sales Accounts (Net of Returns)</span>
                   <span className="font-mono font-semibold">{fmtINR(tr.salesNet)}</span>
                 </div>
@@ -135,7 +141,7 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
                   <span>By Direct Incomes</span>
                   <span className="font-mono font-semibold">{fmtINR(tr.directIncomes)}</span>
                 </div>
-                <div onClick={() => onDrillAccount(4)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
+                <div onClick={() => drillByCode('1040', 4)} className="px-4 py-2.5 flex justify-between hover:bg-primary/5 cursor-pointer">
                   <span>By Closing Stock (Godown Valuation)</span>
                   <span className="font-mono font-semibold">{fmtINR(tr.closingStock)}</span>
                 </div>
@@ -248,7 +254,7 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              <tr onClick={() => onDrillAccount(10)} className="hover:bg-primary/5 cursor-pointer font-semibold">
+              <tr onClick={() => drillByCode('4010', 10)} className="hover:bg-primary/5 cursor-pointer font-semibold">
                 <td className="py-2.5 px-4">I. Revenue from Operations (Sales Net)</td>
                 <td className="py-2.5 px-4 text-muted-foreground">Direct Income</td>
                 <td className="py-2.5 px-4 text-right font-mono">{fmtINR(tr.salesNet)}</td>
@@ -265,7 +271,7 @@ export const ProfitAndLossTab: React.FC<StatementsTabProps> = ({ onDrillAccount 
                   {fmtINR(tr.salesNet + tr.directIncomes + pl.totalIndirectIncome)}
                 </td>
               </tr>
-              <tr onClick={() => onDrillAccount(12)} className="hover:bg-primary/5 cursor-pointer">
+              <tr onClick={() => drillByCode('5010', 12)} className="hover:bg-primary/5 cursor-pointer">
                 <td className="py-2.5 px-4">Cost of Goods Sold (Op Stock + Purchases - Cl Stock)</td>
                 <td className="py-2.5 px-4 text-muted-foreground">COGS</td>
                 <td className="py-2.5 px-4 text-right font-mono">{fmtINR(tr.cogs)}</td>
@@ -523,7 +529,7 @@ export const BankReconciliationTab: React.FC<{ accounts: ChartOfAccount[] }> = (
   );
 
   const [selectedBankCoaId, setSelectedBankCoaId] = useState<number>(bankLedgers[0]?.account_id || 2);
-  const [asOfDate, setAsOfDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [asOfDate, setAsOfDate] = useState<string>(toLocalYMD(new Date()));
   const [draftDates, setDraftDates] = useState<Record<number, string>>({});
   const [draftRefs, setDraftRefs] = useState<Record<number, string>>({});
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -680,12 +686,13 @@ export const BankReconciliationTab: React.FC<{ accounts: ChartOfAccount[] }> = (
                       </td>
                       <td className="py-2 px-4">
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="date"
-                            value={draftDates[line.line_id] || ''}
-                            onChange={(e) => setDraftDates({ ...draftDates, [line.line_id]: e.target.value })}
-                            className="px-2 py-1 rounded bg-secondary border border-border font-mono text-xs"
-                          />
+                          <div className="w-36">
+                            <CalendarDatePicker
+                              value={draftDates[line.line_id] || ''}
+                              onChange={(d) => setDraftDates({ ...draftDates, [line.line_id]: d })}
+                              variant="form"
+                            />
+                          </div>
                           {!draftDates[line.line_id] && (
                             <button
                               type="button"
@@ -825,7 +832,9 @@ export const AuditAndTaxTab: React.FC = () => {
                       <td className="py-2.5 px-4 text-muted-foreground">
                         {isExp ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-[11px] text-muted-foreground">{log.created_at}</td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-muted-foreground">
+                        {String(log.created_at || '').replace('T', ' ').slice(0, 19)}
+                      </td>
                       <td className="py-2.5 px-4">
                         <Badge
                           variant="outline"

@@ -19,6 +19,7 @@ import {
 import { useLedgerStore } from '../../store/ledger.store';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { Button } from '../../components/ui/button';
+import { toLocalYMD } from '../../utils/date';
 
 interface VoucherLineDraft {
   side: 'Dr' | 'Cr';
@@ -52,7 +53,7 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
   const { accounts, createJournalEntry, updateJournalEntry, loading } = useLedgerStore();
 
   const [voucherType, setVoucherType] = useState<AccountingVoucherKind>(initialKind);
-  const [entryDate, setEntryDate] = useState(new Date().toISOString().split('T')[0]);
+  const [entryDate, setEntryDate] = useState(toLocalYMD(new Date()));
   const [referenceNumber, setReferenceNumber] = useState('');
   const [partyName, setPartyName] = useState('');
   const [notes, setNotes] = useState('');
@@ -90,7 +91,7 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
     const src = editingVoucher || duplicateFrom;
     if (src) {
       setVoucherType(src.voucher_type || initialKind);
-      setEntryDate(editingVoucher ? src.entry_date : new Date().toISOString().split('T')[0]);
+      setEntryDate(editingVoucher ? src.entry_date : toLocalYMD(new Date()));
       setReferenceNumber(editingVoucher ? src.reference_number || '' : '');
       setPartyName(src.party_name || '');
       setNotes(src.notes || '');
@@ -109,7 +110,7 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
     }
 
     setVoucherType(initialKind);
-    setEntryDate(new Date().toISOString().split('T')[0]);
+    setEntryDate(toLocalYMD(new Date()));
     setReferenceNumber('');
     setPartyName('');
     setNotes('');
@@ -124,7 +125,9 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
       { side: 'Dr', account_id: firstCash, cost_center: '', party_bill_ref: '', narration: '', debit_amount: 0, credit_amount: 0 },
       { side: 'Cr', account_id: secondAcc, cost_center: '', party_bill_ref: '', narration: '', debit_amount: 0, credit_amount: 0 },
     ]);
-  }, [isOpen, initialKind, editingVoucher, duplicateFrom, accounts, cashBankAccounts]);
+    // Intentionally initialize only when opening modal or changing source entry so background reloads preserve user draft
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialKind, editingVoucher, duplicateFrom]);
 
   const { totalDebit, totalCredit, diff, isBalanced } = useMemo(() => {
     const td = Math.round(lines.reduce((s, l) => s + (l.debit_amount || 0), 0) * 100) / 100;
@@ -214,13 +217,19 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
       return;
     }
 
+    const activeLines = lines.filter((l) => (l.debit_amount || 0) > 0 || (l.credit_amount || 0) > 0);
+    if (activeLines.length < 2) {
+      setErrorMsg('Please enter amounts for at least two Dr/Cr ledger lines.');
+      return;
+    }
+
     const payload: CreateJournalEntryInput = {
       voucher_type: voucherType,
       entry_date: entryDate,
       reference_number: referenceNumber.trim(),
       party_name: partyName.trim(),
       notes: notes.trim(),
-      lines: lines.map((l) => ({
+      lines: activeLines.map((l) => ({
         account_id: Number(l.account_id),
         debit_amount: Number(l.debit_amount || 0),
         credit_amount: Number(l.credit_amount || 0),
@@ -282,7 +291,24 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
               <button
                 key={k}
                 type="button"
-                onClick={() => setVoucherType(k)}
+                onClick={() => {
+                  setVoucherType(k);
+                  if (k === 'CNTR' && cashBankAccounts.length > 0) {
+                    const validIds = new Set(cashBankAccounts.map((c) => c.account_id));
+                    setLines((prev) =>
+                      prev.map((l, idx) =>
+                        validIds.has(l.account_id)
+                          ? l
+                          : {
+                              ...l,
+                              account_id:
+                                (idx === 0 ? cashBankAccounts[0]?.account_id : cashBankAccounts[1]?.account_id) ||
+                                cashBankAccounts[0].account_id,
+                            }
+                      )
+                    );
+                  }
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                   active
                     ? 'bg-primary text-primary-foreground border-primary shadow-xs'
@@ -381,7 +407,7 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
                   <tr>
                     <th className="py-2.5 px-3 w-20">Dr / Cr</th>
                     <th className="py-2.5 px-3">Account Ledger</th>
-                    <th className="py-2.5 px-3 w-36">Cost Center / Tag</th>
+                    <th className="py-2.5 px-3 w-36">Cost Center / Bill Ref</th>
                     <th className="py-2.5 px-3 w-48">Line Narration</th>
                     <th className="py-2.5 px-3 w-32 text-right">Debit (₹)</th>
                     <th className="py-2.5 px-3 w-32 text-right">Credit (₹)</th>
@@ -422,7 +448,7 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
                           ))}
                         </select>
                       </td>
-                      <td className="py-2 px-3">
+                      <td className="py-2 px-3 space-y-1">
                         <input
                           type="text"
                           value={line.cost_center}
@@ -432,7 +458,18 @@ export const AccountingVoucherModal: React.FC<AccountingVoucherModalProps> = ({
                             )
                           }
                           placeholder="Dept / Branch"
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-foreground"
+                          className="w-full px-2.5 py-1 rounded-lg bg-secondary border border-border text-foreground text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={line.party_bill_ref}
+                          onChange={(e) =>
+                            setLines((prev) =>
+                              prev.map((l, i) => (i === idx ? { ...l, party_bill_ref: e.target.value } : l))
+                            )
+                          }
+                          placeholder="Bill Ref #"
+                          className="w-full px-2.5 py-1 rounded-lg bg-secondary border border-border text-foreground font-mono text-[10.5px]"
                         />
                       </td>
                       <td className="py-2 px-3">

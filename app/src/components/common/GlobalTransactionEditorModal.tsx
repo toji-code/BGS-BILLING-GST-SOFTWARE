@@ -444,11 +444,11 @@ export const GlobalTransactionEditorModal: React.FC = () => {
         amount: amt,
         payment_mode: expForm.payment_mode,
         bank_account_id: expForm.payment_mode === 'BANK' ? expForm.bank_account_id : 1,
-        tax_rate: 0,
-        is_tax_inclusive: false,
-        vendor_name: '',
-        vendor_gstin: '',
-        reference_number: '',
+        tax_rate: expenseTxn.tax_rate || 0,
+        is_tax_inclusive: Boolean((expenseTxn as any).is_tax_inclusive),
+        vendor_name: expenseTxn.vendor_name || '',
+        vendor_gstin: expenseTxn.vendor_gstin || '',
+        reference_number: expenseTxn.reference_number || '',
         notes: expForm.notes,
       });
       setIsSaving(false);
@@ -551,5 +551,31 @@ export const GlobalTransactionEditorModal: React.FC = () => {
     );
   }
 
-  return null;
+  return (
+    <div
+      onClick={closeEditableTransaction}
+      className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 text-foreground"
+      >
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h3 className="font-bold text-sm">Transaction Editor Notice</h3>
+          <button onClick={closeEditableTransaction} className="text-muted-foreground hover:text-foreground">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Contra, Bank/Cash Adjustment, or Stock Adjustment entries (type #{globalEditorTarget.txnType}) are edited from
+          the Banking Ledger or Accounting Journal rather than the quick invoice modal.
+        </p>
+        <div className="flex justify-end">
+          <Button type="button" size="sm" onClick={closeEditableTransaction}>
+            Close
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 };

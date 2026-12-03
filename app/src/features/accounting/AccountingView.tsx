@@ -29,6 +29,9 @@ import { buildGenericReportAttachmentHtml } from '../marketing/whatsapp-doc-pdf'
 import { useLedgerStore } from '../../store/ledger.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { useAuthStore } from '../../store/auth.store';
+import { normalizeRole } from '../../utils/role-permissions';
+import { toLocalYMD } from '../../utils/date';
 import {
   ACCOUNTING_VOUCHER_META,
   AccountingVoucherKind,
@@ -99,9 +102,11 @@ export const AccountingView: React.FC = () => {
     trialBalance,
     dayBook,
     financialStatements,
+    bankReconciliation,
     auditLogs,
     currentLedger,
     loading,
+    error: ledgerError,
     selectedAccountId,
     setSelectedAccountId,
     loadAccounts,
@@ -118,6 +123,8 @@ export const AccountingView: React.FC = () => {
 
   const { activeCompany } = useCompanyStore();
   const { openEditableTransaction } = useUIStore();
+  const { currentUser } = useAuthStore();
+  const isAccountantRole = normalizeRole(currentUser?.role) === 'ACCOUNTANT';
 
   const [activeTab, setActiveTab] = useState<AccountingTab>('daybook');
 
@@ -154,7 +161,7 @@ export const AccountingView: React.FC = () => {
   const [ledgerSearch, setLedgerSearch] = useState('');
 
   // Trial Balance View Options
-  const [trialAsOfDate, setTrialAsOfDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [trialAsOfDate, setTrialAsOfDate] = useState<string>(toLocalYMD(new Date()));
   const [trialStartDate, setTrialStartDate] = useState<string>(defaultRange.startDate);
   const [trialViewMode, setTrialViewMode] = useState<'detailed' | 'grouped'>('detailed');
   const [trialSixCol, setTrialSixCol] = useState<boolean>(false);
@@ -204,6 +211,37 @@ export const AccountingView: React.FC = () => {
     trialAsOfDate,
     trialStartDate,
     trialSixCol,
+  ]);
+
+  // Refresh Accounting ledgers & statements immediately when billing vouchers are edited elsewhere
+  useEffect(() => {
+    const onDataChanged = () => {
+      void loadAccounts();
+      void loadDayBook({ startDate, endDate });
+      void loadTrialBalance(trialAsOfDate, trialSixCol ? trialStartDate : undefined);
+      void loadFinancialStatements(startDate, endDate);
+      void loadAuditLogs();
+      if (selectedAccountId) {
+        void loadAccountLedger(selectedAccountId, { startDate: ledgerStart, endDate: ledgerEnd });
+      }
+    };
+    window.addEventListener('bgs:data-changed', onDataChanged);
+    return () => window.removeEventListener('bgs:data-changed', onDataChanged);
+  }, [
+    loadAccounts,
+    loadDayBook,
+    loadTrialBalance,
+    loadFinancialStatements,
+    loadAuditLogs,
+    loadAccountLedger,
+    startDate,
+    endDate,
+    trialAsOfDate,
+    trialStartDate,
+    trialSixCol,
+    selectedAccountId,
+    ledgerStart,
+    ledgerEnd,
   ]);
 
   // Select first COA account automatically when entering COA tab
@@ -365,7 +403,27 @@ export const AccountingView: React.FC = () => {
         },
       });
     } else if (row.txn_id) {
-      openEditableTransaction(row.txn_id, row.voucher_type);
+      try {
+        const tp = row.voucher_kind === 'P-JV' || row.voucher_kind === 'DN' ? 'purchase' : 'sale';
+        if (tp === 'purchase') {
+          const pur = await window.api.getPurchaseTransaction(row.txn_id);
+          if (pur) {
+            setPrintTarget({ kind: 'purchase', transaction: pur });
+            return;
+          }
+        } else {
+          const sale = await window.api.getSalesTransaction(row.txn_id);
+          if (sale) {
+            setPrintTarget({ kind: 'sale', transaction: sale });
+            return;
+          }
+        }
+      } catch {
+        // Fallback below if direct voucher isn't sales/purchase invoice
+      }
+      if (!isAccountantRole) {
+        openEditableTransaction(row.txn_id, row.voucher_type);
+      }
     }
   };
 
@@ -453,14 +511,69 @@ export const AccountingView: React.FC = () => {
           ],
           rows: [
             { head: 'Sales Accounts (Net)', cat: 'Trading Income', amount: tr.salesNet },
+            ...(tr.directIncomes > 0 ? [{ head: 'Direct Incomes', cat: 'Trading Income', amount: tr.directIncomes }] : []),
             { head: 'Opening Stock', cat: 'COGS', amount: tr.openingStock },
             { head: 'Purchases (Net)', cat: 'COGS', amount: tr.purchasesNet },
+            ...(tr.directExpenses > 0 ? [{ head: 'Direct Expenses', cat: 'COGS', amount: tr.directExpenses }] : []),
             { head: 'Closing Stock', cat: 'Asset Credit', amount: tr.closingStock },
             { head: 'Gross Profit', cat: 'Trading Result', amount: tr.grossProfit },
             ...pl.indirectExpenses.map((e) => ({ head: e.label, cat: 'Indirect Expense', amount: e.amount })),
             ...pl.indirectIncomes.map((i) => ({ head: i.label, cat: 'Indirect Income', amount: i.amount })),
             { head: 'NET PROFIT / (LOSS)', cat: 'Bottom Line', amount: pl.netProfit },
           ],
+        },
+      };
+    }
+
+    if (activeTab === 'brs' && bankReconciliation) {
+      const variance = Math.round((bankReconciliation.bookBalance - bankReconciliation.bankStatementBalance) * 100) / 100;
+      return {
+        kind: 'report',
+        report: {
+          title: `Bank Reconciliation Statement — ${bankReconciliation.account.account_name}`,
+          subtitle: `Book: ${fmtINR(bankReconciliation.bookBalance)} • Bank: ${fmtINR(bankReconciliation.bankStatementBalance)} • Variance: ${fmtINR(variance)}`,
+          dateRange: `As Of ${bankReconciliation.asOfDate}`,
+          columns: [
+            { key: 'entry_date', label: 'Date', isMono: true },
+            { key: 'entry_number', label: 'Ref #', isMono: true },
+            { key: 'party_name', label: 'Particulars / Narration' },
+            { key: 'bank_ref_no', label: 'UTR / Chq #' },
+            { key: 'debit', label: 'Deposit Dr (₹)', align: 'right', isCurrency: true },
+            { key: 'credit', label: 'Withdrawal Cr (₹)', align: 'right', isCurrency: true },
+            { key: 'reconciled_date', label: 'Cleared Date', isMono: true },
+          ],
+          rows: bankReconciliation.lines.map((l) => ({
+            entry_date: l.entry_date,
+            entry_number: l.entry_number,
+            party_name: l.contra_particulars || l.narration || '—',
+            bank_ref_no: l.bank_ref_no || '—',
+            debit: l.debit_amount,
+            credit: l.credit_amount,
+            reconciled_date: l.reconciled_date || 'Pending',
+          })),
+        },
+      };
+    }
+
+    if (activeTab === 'audit') {
+      return {
+        kind: 'report',
+        report: {
+          title: 'MCA Statutory Audit Trail Log',
+          columns: [
+            { key: 'created_at', label: 'Timestamp', isMono: true },
+            { key: 'action', label: 'Action' },
+            { key: 'entity_type', label: 'Entity' },
+            { key: 'voucher_number', label: 'Voucher #' },
+            { key: 'user_name', label: 'Recorded By' },
+          ],
+          rows: auditLogs.map((l) => ({
+            created_at: String(l.created_at || '').replace('T', ' ').slice(0, 19),
+            action: l.action,
+            entity_type: l.entity_type,
+            voucher_number: l.voucher_number || `#${l.entity_id}`,
+            user_name: l.user_name,
+          })),
         },
       };
     }
@@ -538,7 +651,7 @@ export const AccountingView: React.FC = () => {
           columns: reportData.columns.map((c) => ({ key: c.key, label: c.label, align: c.align })),
           rows: reportData.rows,
         }),
-      pdfFileName: `Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`,
+      pdfFileName: `Accounting_${activeTab}_${toLocalYMD(new Date())}`,
     });
   };
 
@@ -586,8 +699,8 @@ export const AccountingView: React.FC = () => {
                   {
                     account: row.party_name || 'Voucher Entry',
                     narration: rowDesc || String(row.voucher_type),
-                    debit: fmtINR(row.debit_amount || rowAmt),
-                    credit: fmtINR(row.credit_amount || rowAmt),
+                    debit: row.debit_amount > 0 ? fmtINR(row.debit_amount) : '—',
+                    credit: row.credit_amount > 0 ? fmtINR(row.credit_amount) : '—',
                   },
                 ],
         }),
@@ -598,7 +711,7 @@ export const AccountingView: React.FC = () => {
   const handleExportExcel = () => {
     const p = buildPrintableForActiveTab();
     if (p.kind !== 'report') return;
-    exportReportToExcel(`Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`, [
+    exportReportToExcel(`Accounting_${activeTab}_${toLocalYMD(new Date())}`, [
       {
         name: activeTab.toUpperCase(),
         data: p.report.rows,
@@ -612,12 +725,12 @@ export const AccountingView: React.FC = () => {
     const headers = p.report.columns.map((c) => c.label);
     const keys = p.report.columns.map((c) => c.key);
     const rows = p.report.rows.map((r) => keys.map((k) => r[k] ?? ''));
-    exportToCsv(`Accounting_${activeTab}_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    exportToCsv(`Accounting_${activeTab}_${toLocalYMD(new Date())}`, headers, rows);
   };
 
   const handleExportTallyXml = () => {
     exportTallyXml(
-      `TallyPrime_Export_${new Date().toISOString().slice(0, 10)}`,
+      `TallyPrime_Export_${toLocalYMD(new Date())}`,
       activeCompany?.name || 'My Company',
       accounts,
       dayBookSort.sortedItems
@@ -767,6 +880,14 @@ export const AccountingView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Ledger Error Banner */}
+      {ledgerError && (
+        <div className="mx-6 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{ledgerError}</span>
+        </div>
+      )}
 
       {/* 4 EXECUTIVE ACCOUNTING KPI CARDS */}
       <div className="px-6 py-3 grid grid-cols-2 lg:grid-cols-4 gap-3 border-b border-border bg-card/10 shrink-0">
@@ -956,7 +1077,11 @@ export const AccountingView: React.FC = () => {
                                 setVoucherModalOpen(true);
                               }
                             } else if (row.txn_id) {
-                              openEditableTransaction(row.txn_id, row.voucher_type);
+                              if (isAccountantRole) {
+                                void handlePrintVoucher(row);
+                              } else {
+                                openEditableTransaction(row.txn_id, row.voucher_type);
+                              }
                             }
                           }}
                           className="hover:bg-secondary/30 cursor-pointer transition-colors"
@@ -1008,7 +1133,11 @@ export const AccountingView: React.FC = () => {
                                           setVoucherModalOpen(true);
                                         }
                                       } else if (row.txn_id) {
-                                        openEditableTransaction(row.txn_id, row.voucher_type);
+                                        if (isAccountantRole) {
+                                          void handlePrintVoucher(row);
+                                        } else {
+                                          openEditableTransaction(row.txn_id, row.voucher_type);
+                                        }
                                       }
                                     }}
                                     className="w-full px-3 py-1.5 text-xs hover:bg-secondary flex items-center gap-2"

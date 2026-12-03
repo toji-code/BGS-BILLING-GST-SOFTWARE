@@ -1,5 +1,12 @@
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { BankingRepository } from './banking.repo';
+import { SettingsRepository } from './settings.repo';
+import {
+  deleteJournalEntriesWhere,
+  postBalancedJournal,
+  repairCoaMetadata,
+  todayLocalYMD,
+} from './ledger-posting';
 
 export interface LoanInput {
   account_name: string;
@@ -53,6 +60,7 @@ export class LoanRepository {
     accountName: string,
     accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
   ): number {
+    repairCoaMetadata(conn);
     const existing = conn
       .prepare('SELECT account_id FROM chart_of_accounts WHERE account_code = ?')
       .get(accountCode) as { account_id?: number } | undefined;
@@ -102,7 +110,8 @@ export class LoanRepository {
   public createLoan(data: LoanInput): any {
     const conn = this.getConn();
     return conn.transaction(() => {
-      const startDate = data.start_date || new Date().toISOString().split('T')[0];
+      const startDate = data.start_date || todayLocalYMD();
+      new SettingsRepository(conn).assertDateNotLocked(startDate);
       const bankAccountId = data.bank_account_id || 1;
 
       const loanCols = conn.prepare('PRAGMA table_info(kb_loans)').all() as any[];
@@ -194,20 +203,19 @@ export class LoanRepository {
             ? this.getOrCreateCoaId(conn, '2030', 'Business Loans Payable', 'LIABILITY')
             : this.getOrCreateCoaId(conn, '1070', 'Loans & Advances Given', 'ASSET');
 
-        const jvRes = conn.prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, notes)
-          VALUES (?, ?, ?, ?)
-        `).run(`JV-LN-${loanId}`, startDate, `LN-${loanId}`, `Loan ${data.loan_type}: ${data.account_name}`);
-        const entryId = Number(jvRes.lastInsertRowid);
-
         const debitId = data.loan_type === 'BORROWED' ? bankCoaId : loanCoaId;
         const creditId = data.loan_type === 'BORROWED' ? loanCoaId : bankCoaId;
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-          .run(entryId, debitId, data.principal_amount, `Loan Disbursal - ${data.account_name}`);
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-          .run(entryId, creditId, data.principal_amount, `Loan Liability/Asset - ${data.account_name}`);
+        postBalancedJournal(conn, {
+          entryNumber: `JV-LN-${loanId}`,
+          entryDate: startDate,
+          referenceNumber: `LN-${loanId}`,
+          voucherType: 'JV',
+          notes: `Loan ${data.loan_type}: ${data.account_name}`,
+          lines: [
+            { accountId: debitId, debitAmount: data.principal_amount, narration: `Loan Disbursal - ${data.account_name}` },
+            { accountId: creditId, creditAmount: data.principal_amount, narration: `Loan Liability/Asset - ${data.account_name}` },
+          ],
+        });
       }
 
       return this.getLoan(loanId);
@@ -248,6 +256,7 @@ export class LoanRepository {
   public topUpLoan(data: LoanTopUpInput): any {
     const conn = this.getConn();
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(data.payment_date);
       const existing = conn.prepare('SELECT * FROM kb_loans WHERE loan_id = ?').get(data.loan_id) as any;
       if (!existing) throw new Error(`Loan ${data.loan_id} not found`);
 
@@ -298,18 +307,17 @@ export class LoanRepository {
           ? this.getOrCreateCoaId(conn, '2030', 'Business Loans Payable', 'LIABILITY')
           : this.getOrCreateCoaId(conn, '1070', 'Loans & Advances Given', 'ASSET');
 
-      const jvRes = conn.prepare(`
-        INSERT INTO journal_entries (entry_number, entry_date, reference_number, notes)
-        VALUES (?, ?, ?, ?)
-      `).run(`JV-LNTOP-${data.loan_id}-${Date.now().toString(36).slice(-4)}`, data.payment_date, `TOPUP-${data.loan_id}`, data.notes || 'Loan Top-Up');
-      const entryId = Number(jvRes.lastInsertRowid);
-
-      conn
-        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-        .run(entryId, existing.loan_type === 'BORROWED' ? bankCoaId : loanCoaId, data.amount, 'Loan Top-Up');
-      conn
-        .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-        .run(entryId, existing.loan_type === 'BORROWED' ? loanCoaId : bankCoaId, data.amount, 'Loan Top-Up');
+      postBalancedJournal(conn, {
+        entryNumber: `JV-LNTOP-${data.loan_id}-${Date.now().toString(36).slice(-4)}`,
+        entryDate: data.payment_date,
+        referenceNumber: `TOPUP-${data.loan_id}`,
+        voucherType: 'JV',
+        notes: data.notes || 'Loan Top-Up',
+        lines: [
+          { accountId: existing.loan_type === 'BORROWED' ? bankCoaId : loanCoaId, debitAmount: data.amount, narration: 'Loan Top-Up' },
+          { accountId: existing.loan_type === 'BORROWED' ? loanCoaId : bankCoaId, creditAmount: data.amount, narration: 'Loan Top-Up' },
+        ],
+      });
 
       return this.getLoan(data.loan_id);
     });
@@ -318,6 +326,7 @@ export class LoanRepository {
   public recordPayment(data: LoanPaymentInput): any {
     const conn = this.getConn();
     return conn.transaction(() => {
+      new SettingsRepository(conn).assertDateNotLocked(data.payment_date);
       const loan = conn.prepare('SELECT * FROM kb_loans WHERE loan_id = ?').get(data.loan_id) as any;
       if (!loan) throw new Error(`Loan ${data.loan_id} not found`);
 
@@ -330,8 +339,9 @@ export class LoanRepository {
       const hasKind = ltCols.some((c) => c.name === 'txn_kind');
       const hasLtBank = ltCols.some((c) => c.name === 'bank_account_id');
 
+      let ltId = 0;
       if (hasKind && hasLtBank) {
-        conn.prepare(`
+        const ltRes = conn.prepare(`
           INSERT INTO kb_loan_transactions (
             loan_id, payment_date, txn_kind, principal_paid, interest_paid, payment_mode, bank_account_id, ref_no, notes
           ) VALUES (?, ?, 'EMI', ?, ?, ?, ?, ?, ?)
@@ -345,8 +355,9 @@ export class LoanRepository {
           data.ref_no || '',
           data.notes || ''
         );
+        ltId = Number(ltRes.lastInsertRowid);
       } else {
-        conn.prepare(`
+        const ltRes = conn.prepare(`
           INSERT INTO kb_loan_transactions (
             loan_id, payment_date, principal_paid, interest_paid, payment_mode, ref_no, notes
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -359,6 +370,7 @@ export class LoanRepository {
           data.ref_no || '',
           data.notes || ''
         );
+        ltId = Number(ltRes.lastInsertRowid);
       }
 
       const remaining = Math.max(0, Number(loan.current_balance || 0) - Number(data.principal_paid || 0));
@@ -397,42 +409,36 @@ export class LoanRepository {
             ? this.getOrCreateCoaId(conn, '5030', 'Loan Interest Expense', 'EXPENSE')
             : this.getOrCreateCoaId(conn, '4030', 'Bank Interest & Other Income', 'INCOME');
 
-        const ref = data.ref_no || `EMI-${data.loan_id}-${Date.now().toString(36).slice(-4)}`;
-        const jvRes = conn.prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, notes)
-          VALUES (?, ?, ?, ?)
-        `).run(`JV-${ref}`, data.payment_date, ref, `Loan EMI (${loan.account_name}): Principal ₹${data.principal_paid}, Interest ₹${data.interest_paid}`);
-        const entryId = Number(jvRes.lastInsertRowid);
+        const ref = `LNTXN-${ltId}`;
+        const jvLines =
+          loan.loan_type === 'BORROWED'
+            ? [
+                ...(data.principal_paid > 0
+                  ? [{ accountId: loanCoaId, debitAmount: data.principal_paid, narration: `Principal Repaid - ${loan.account_name}` }]
+                  : []),
+                ...(data.interest_paid > 0
+                  ? [{ accountId: interestCoaId, debitAmount: data.interest_paid, narration: `Interest Paid - ${loan.account_name}` }]
+                  : []),
+                { accountId: bankCoaId, creditAmount: totalEmi, narration: `EMI Paid via ${data.payment_mode}` },
+              ]
+            : [
+                { accountId: bankCoaId, debitAmount: totalEmi, narration: `Loan Repayment Received via ${data.payment_mode}` },
+                ...(data.principal_paid > 0
+                  ? [{ accountId: loanCoaId, creditAmount: data.principal_paid, narration: `Principal Recovered - ${loan.account_name}` }]
+                  : []),
+                ...(data.interest_paid > 0
+                  ? [{ accountId: interestCoaId, creditAmount: data.interest_paid, narration: `Interest Income - ${loan.account_name}` }]
+                  : []),
+              ];
 
-        if (loan.loan_type === 'BORROWED') {
-          if (data.principal_paid > 0) {
-            conn
-              .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-              .run(entryId, loanCoaId, data.principal_paid, `Principal Repaid - ${loan.account_name}`);
-          }
-          if (data.interest_paid > 0) {
-            conn
-              .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-              .run(entryId, interestCoaId, data.interest_paid, `Interest Paid - ${loan.account_name}`);
-          }
-          conn
-            .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-            .run(entryId, bankCoaId, totalEmi, `EMI Paid via ${data.payment_mode}`);
-        } else {
-          conn
-            .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-            .run(entryId, bankCoaId, totalEmi, `Loan Repayment Received via ${data.payment_mode}`);
-          if (data.principal_paid > 0) {
-            conn
-              .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-              .run(entryId, loanCoaId, data.principal_paid, `Principal Recovered - ${loan.account_name}`);
-          }
-          if (data.interest_paid > 0) {
-            conn
-              .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-              .run(entryId, interestCoaId, data.interest_paid, `Interest Income - ${loan.account_name}`);
-          }
-        }
+        postBalancedJournal(conn, {
+          entryNumber: `JV-${ref}`,
+          entryDate: data.payment_date,
+          referenceNumber: ref,
+          voucherType: 'PYMT',
+          notes: `Loan EMI (${loan.account_name}): Principal ₹${data.principal_paid}, Interest ₹${data.interest_paid}`,
+          lines: jvLines,
+        });
       }
 
       return this.getLoan(data.loan_id);
@@ -442,8 +448,20 @@ export class LoanRepository {
   public deleteLoan(loanId: number): boolean {
     const conn = this.getConn();
     return conn.transaction(() => {
+      const loan = conn.prepare('SELECT bank_account_id, start_date FROM kb_loans WHERE loan_id = ?').get(loanId) as any;
+      if (loan?.start_date) {
+        new SettingsRepository(conn).assertDateNotLocked(loan.start_date);
+      }
+      const ltRows = conn.prepare('SELECT txn_id FROM kb_loan_transactions WHERE loan_id = ?').all(loanId) as any[];
+      for (const r of ltRows) {
+        deleteJournalEntriesWhere(conn, 'reference_number = ?', [`LNTXN-${r.txn_id}`]);
+      }
+      deleteJournalEntriesWhere(conn, 'reference_number IN (?, ?)', [`LN-${loanId}`, `TOPUP-${loanId}`]);
       conn.prepare('DELETE FROM kb_loan_transactions WHERE loan_id = ?').run(loanId);
       conn.prepare('DELETE FROM kb_loans WHERE loan_id = ?').run(loanId);
+      if (loan?.bank_account_id) {
+        new BankingRepository(conn).syncAccountBalanceFromLedger(Number(loan.bank_account_id));
+      }
       return true;
     });
   }
@@ -455,6 +473,9 @@ export class LoanRepository {
         .prepare('SELECT * FROM kb_loan_transactions WHERE txn_id = ?')
         .get(txnId) as any;
       if (!row) throw new Error(`Loan entry #${txnId} not found`);
+      if (row.payment_date) {
+        new SettingsRepository(conn).assertDateNotLocked(row.payment_date);
+      }
 
       const loan = conn
         .prepare('SELECT * FROM kb_loans WHERE loan_id = ?')
@@ -463,15 +484,18 @@ export class LoanRepository {
 
       const principal = Number(row.principal_paid || 0);
       const curBal = Number(loan.current_balance || 0);
-      const nextBal =
-        row.txn_kind === 'TOP_UP' || row.txn_kind === 'DISBURSAL'
-          ? Math.max(0, curBal - principal)
-          : curBal + principal;
+      const isAdvance = row.txn_kind === 'TOP_UP' || row.txn_kind === 'DISBURSAL';
+      const nextBal = isAdvance ? Math.max(0, curBal - principal) : curBal + principal;
+      const nextPrincipal =
+        row.txn_kind === 'TOP_UP'
+          ? Math.max(0, Number(loan.principal_amount || 0) - principal)
+          : Number(loan.principal_amount || 0);
 
       conn
-        .prepare('UPDATE kb_loans SET current_balance = ?, is_closed = 0 WHERE loan_id = ?')
-        .run(nextBal, row.loan_id);
+        .prepare('UPDATE kb_loans SET principal_amount = ?, current_balance = ?, is_closed = 0 WHERE loan_id = ?')
+        .run(nextPrincipal, nextBal, row.loan_id);
 
+      deleteJournalEntriesWhere(conn, 'reference_number = ?', [`LNTXN-${txnId}`]);
       conn.prepare('DELETE FROM kb_loan_transactions WHERE txn_id = ?').run(txnId);
 
       if (row.bank_account_id) {
@@ -630,7 +654,8 @@ export class LoanRepository {
 
     const newValue = Math.max(0, Math.round((currentVal - depAmount) * 100) / 100);
     const newAccum = Math.round((purchaseCost - newValue) * 100) / 100;
-    const depDate = input.dep_date || new Date().toISOString().split('T')[0];
+    const depDate = input.dep_date || todayLocalYMD();
+    new SettingsRepository(conn).assertDateNotLocked(depDate);
 
     const cols = conn.prepare('PRAGMA table_info(kb_fixed_assets)').all() as any[];
     const hasAccum = cols.some((c) => c.name === 'accumulated_depreciation');
@@ -647,18 +672,17 @@ export class LoanRepository {
     const assetCoaId = this.getOrCreateCoaId(conn, '1060', 'Fixed Assets', 'ASSET');
 
     const ref = `DEP-${input.asset_id}-${Date.now().toString(36).slice(-4)}`;
-    const jvRes = conn.prepare(`
-      INSERT INTO journal_entries (entry_number, entry_date, reference_number, notes)
-      VALUES (?, ?, ?, ?)
-    `).run(`JV-${ref}`, depDate, ref, input.notes || `Depreciation on ${asset.asset_name}`);
-    const entryId = Number(jvRes.lastInsertRowid);
-
-    conn
-      .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-      .run(entryId, depExpId, depAmount, `Depreciation - ${asset.asset_name}`);
-    conn
-      .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-      .run(entryId, assetCoaId, depAmount, `Accumulated Depreciation - ${asset.asset_name}`);
+    postBalancedJournal(conn, {
+      entryNumber: `JV-${ref}`,
+      entryDate: depDate,
+      referenceNumber: ref,
+      voucherType: 'JV',
+      notes: input.notes || `Depreciation on ${asset.asset_name}`,
+      lines: [
+        { accountId: depExpId, debitAmount: depAmount, narration: `Depreciation - ${asset.asset_name}` },
+        { accountId: assetCoaId, creditAmount: depAmount, narration: `Accumulated Depreciation - ${asset.asset_name}` },
+      ],
+    });
 
     return conn.prepare('SELECT * FROM kb_fixed_assets WHERE asset_id = ?').get(input.asset_id);
   }
@@ -713,7 +737,8 @@ export class LoanRepository {
       const asset = conn.prepare('SELECT * FROM kb_fixed_assets WHERE asset_id = ?').get(input.asset_id) as any;
       if (!asset) throw new Error(`Fixed asset ${input.asset_id} not found`);
 
-      const disposedDate = input.disposed_date || new Date().toISOString().split('T')[0];
+      const disposedDate = input.disposed_date || todayLocalYMD();
+      new SettingsRepository(conn).assertDateNotLocked(disposedDate);
       const saleProceeds = Math.max(0, Number(input.disposal_amount || 0));
       const bankAccountId = input.bank_account_id || 1;
 
@@ -739,18 +764,17 @@ export class LoanRepository {
         const assetCoaId = this.getOrCreateCoaId(conn, '1060', 'Fixed Assets', 'ASSET');
 
         const ref = `DISP-${input.asset_id}`;
-        const jvRes = conn.prepare(`
-          INSERT INTO journal_entries (entry_number, entry_date, reference_number, notes)
-          VALUES (?, ?, ?, ?)
-        `).run(`JV-${ref}-${Date.now().toString(36).slice(-4)}`, disposedDate, ref, `Asset Disposal: ${asset.asset_name}`);
-        const entryId = Number(jvRes.lastInsertRowid);
-
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, ?, 0, ?)')
-          .run(entryId, bankCoaId, saleProceeds, `Proceeds from selling ${asset.asset_name}`);
-        conn
-          .prepare('INSERT INTO journal_entry_lines (entry_id, account_id, debit_amount, credit_amount, narration) VALUES (?, ?, 0, ?, ?)')
-          .run(entryId, assetCoaId, saleProceeds, `Disposal of ${asset.asset_name}`);
+        postBalancedJournal(conn, {
+          entryNumber: `JV-${ref}-${Date.now().toString(36).slice(-4)}`,
+          entryDate: disposedDate,
+          referenceNumber: ref,
+          voucherType: 'JV',
+          notes: `Asset Disposal: ${asset.asset_name}`,
+          lines: [
+            { accountId: bankCoaId, debitAmount: saleProceeds, narration: `Proceeds from selling ${asset.asset_name}` },
+            { accountId: assetCoaId, creditAmount: saleProceeds, narration: `Disposal of ${asset.asset_name}` },
+          ],
+        });
       }
 
       return conn.prepare('SELECT * FROM kb_fixed_assets WHERE asset_id = ?').get(input.asset_id);
