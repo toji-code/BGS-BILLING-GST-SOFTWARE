@@ -4,6 +4,8 @@ import path from 'path';
 import QRCode from 'qrcode';
 import {
   MarketingCampaignLogRecord,
+  OnlineStoreOrder,
+  WhatsAppAutomationSettings,
   WhatsAppBulkProgressEvent,
   WhatsAppMediaPayload,
   WhatsAppSendBulkRequest,
@@ -15,6 +17,8 @@ import {
   MarketingRepository,
   sanitizePhoneForWhatsApp,
 } from '../db/repositories/marketing.repo';
+import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
+import { SettingsRepository } from '../db/repositories/settings.repo';
 import { PrintService } from './print.service';
 import { ActivityLoggerService } from './activity-logger.service';
 
@@ -77,6 +81,10 @@ class WhatsAppServiceImpl {
     lastError: null,
     browserDetected: detectChromiumExecutablePath() || null,
     connectedAt: null,
+    profilePicUrl: null,
+    battery: null,
+    platform: null,
+    listeningForOrders: true,
   };
 
   private activeJob: {
@@ -100,6 +108,96 @@ class WhatsAppServiceImpl {
       if (!win.isDestroyed()) {
         win.webContents.send('whatsapp:bulk-progress', progress);
       }
+    }
+  }
+
+  private emitStoreOrderReceived(order: OnlineStoreOrder): void {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('whatsapp:store-order-received', order);
+      }
+    }
+  }
+
+  public getAutomationSettings(): WhatsAppAutomationSettings {
+    try {
+      const settingsRepo = new SettingsRepository();
+      const minDelayMs = Number(settingsRepo.get('wa_min_delay_ms', '3500')) || 3500;
+      const maxDelayMs = Math.max(
+        minDelayMs,
+        Number(settingsRepo.get('wa_max_delay_ms', '7500')) || 7500
+      );
+      return {
+        minDelayMs,
+        maxDelayMs,
+        defaultSignature: settingsRepo.get('wa_default_signature', ''),
+        autoAttachUpiQr: settingsRepo.get('wa_auto_attach_upi_qr', '1') !== '0',
+        autoListenStoreOrders: settingsRepo.get('wa_auto_listen_store_orders', '1') !== '0',
+      };
+    } catch {
+      return {
+        minDelayMs: 3500,
+        maxDelayMs: 7500,
+        defaultSignature: '',
+        autoAttachUpiQr: true,
+        autoListenStoreOrders: true,
+      };
+    }
+  }
+
+  public saveAutomationSettings(
+    partial: Partial<WhatsAppAutomationSettings>
+  ): WhatsAppAutomationSettings {
+    const current = this.getAutomationSettings();
+    const next: WhatsAppAutomationSettings = {
+      ...current,
+      ...partial,
+      minDelayMs: Math.max(500, Number(partial.minDelayMs ?? current.minDelayMs) || 3500),
+      maxDelayMs: Math.max(
+        Math.max(500, Number(partial.minDelayMs ?? current.minDelayMs) || 3500),
+        Number(partial.maxDelayMs ?? current.maxDelayMs) || 7500
+      ),
+    };
+
+    try {
+      const settingsRepo = new SettingsRepository();
+      settingsRepo.setMany({
+        wa_min_delay_ms: String(next.minDelayMs),
+        wa_max_delay_ms: String(next.maxDelayMs),
+        wa_default_signature: String(next.defaultSignature || ''),
+        wa_auto_attach_upi_qr: next.autoAttachUpiQr ? '1' : '0',
+        wa_auto_listen_store_orders: next.autoListenStoreOrders ? '1' : '0',
+      });
+      new MarketingRepository().recordSessionLog({
+        eventType: 'SETTINGS_SAVED',
+        status: 'SUCCESS',
+        phoneNumber: this.state.phoneNumber,
+        pushName: this.state.pushName,
+        details: `Delay ${next.minDelayMs}-${next.maxDelayMs}ms | Order Listener: ${next.autoListenStoreOrders ? 'ON' : 'OFF'}`,
+      });
+    } catch {
+      // Ignore if DB not initialized
+    }
+
+    this.state = {
+      ...this.state,
+      listeningForOrders: next.autoListenStoreOrders,
+    };
+    this.emitState();
+    return next;
+  }
+
+  private safeRecordSessionLog(input: {
+    eventType: string;
+    status?: 'SUCCESS' | 'WARNING' | 'ERROR' | 'INFO';
+    phoneNumber?: string;
+    pushName?: string;
+    details?: string;
+  }): void {
+    try {
+      new MarketingRepository().recordSessionLog(input);
+    } catch {
+      // Ignore if DB not active yet
     }
   }
 
@@ -187,6 +285,11 @@ class WhatsAppServiceImpl {
           qrDataUrl: dataUrl,
           lastError: null,
         };
+        this.safeRecordSessionLog({
+          eventType: 'QR_READY',
+          status: 'INFO',
+          details: 'WhatsApp multi-device pairing QR code generated.',
+        });
         this.emitState();
       } catch (err: any) {
         this.state = {
@@ -194,6 +297,11 @@ class WhatsAppServiceImpl {
           status: 'ERROR',
           lastError: `Failed to render WhatsApp QR: ${err?.message || String(err)}`,
         };
+        this.safeRecordSessionLog({
+          eventType: 'QR_ERROR',
+          status: 'ERROR',
+          details: this.state.lastError || 'QR render failed',
+        });
         this.emitState();
       }
     });
@@ -208,10 +316,32 @@ class WhatsAppServiceImpl {
       this.emitState();
     });
 
-    client.on('ready', () => {
+    client.on('ready', async () => {
       const info = client.info || {};
       const phone = info?.wid?.user ? String(info.wid.user) : '';
       const push = info?.pushname ? String(info.pushname) : 'WhatsApp Business';
+      const platform = info?.platform ? String(info.platform) : 'WhatsApp Web';
+      let profilePicUrl: string | null = null;
+      let battery: number | null = null;
+
+      try {
+        if (info?.wid?._serialized) {
+          profilePicUrl = (await client.getProfilePicUrl(info.wid._serialized)) || null;
+        }
+      } catch {
+        profilePicUrl = null;
+      }
+
+      try {
+        if (typeof info?.getBatteryStatus === 'function') {
+          const bat = await info.getBatteryStatus();
+          if (bat && typeof bat.battery === 'number') battery = bat.battery;
+        }
+      } catch {
+        battery = null;
+      }
+
+      const autoCfg = this.getAutomationSettings();
       this.state = {
         ...this.state,
         status: 'CONNECTED',
@@ -220,7 +350,18 @@ class WhatsAppServiceImpl {
         qrDataUrl: null,
         lastError: null,
         connectedAt: new Date().toISOString(),
+        profilePicUrl,
+        battery,
+        platform,
+        listeningForOrders: autoCfg.autoListenStoreOrders,
       };
+      this.safeRecordSessionLog({
+        eventType: 'CONNECTED',
+        status: 'SUCCESS',
+        phoneNumber: phone,
+        pushName: push,
+        details: `Connected (${platform})`,
+      });
       this.emitState();
     });
 
@@ -231,6 +372,11 @@ class WhatsAppServiceImpl {
         qrDataUrl: null,
         lastError: `WhatsApp authentication failed: ${msg || 'Session rejected'}`,
       };
+      this.safeRecordSessionLog({
+        eventType: 'AUTH_FAILURE',
+        status: 'ERROR',
+        details: this.state.lastError || 'Auth failed',
+      });
       this.emitState();
     });
 
@@ -242,10 +388,81 @@ class WhatsAppServiceImpl {
         pushName: '',
         qrDataUrl: null,
         connectedAt: null,
+        profilePicUrl: null,
+        battery: null,
+        platform: null,
         lastError: reason ? `Disconnected: ${reason}` : null,
       };
       this.client = null;
+      this.safeRecordSessionLog({
+        eventType: 'DISCONNECTED',
+        status: 'WARNING',
+        details: reason ? `Disconnected: ${reason}` : 'Disconnected',
+      });
       this.emitState();
+    });
+
+    // Listen for incoming Online Store orders on WhatsApp
+    client.on('message', async (msg: any) => {
+      try {
+        if (!msg || msg.fromMe) return;
+        const body = String(msg.body || '');
+        if (!body) return;
+
+        const autoCfg = this.getAutomationSettings();
+        if (!autoCfg.autoListenStoreOrders) return;
+
+        const storeRepo = new OnlineStoreRepository();
+        const senderRaw = String(msg.from || '').replace(/@c\.us$/i, '');
+        let contactName = '';
+        try {
+          const contact = await msg.getContact();
+          contactName = contact?.pushname || contact?.name || '';
+        } catch {
+          contactName = '';
+        }
+
+        const parsed = storeRepo.parseIncomingWhatsAppOrder(body, senderRaw, contactName);
+        if (!parsed) return;
+
+        const savedOrder = storeRepo.createOrImportOrder({
+          orderCode: parsed.orderCode,
+          customerName: parsed.customerName,
+          customerPhone: parsed.customerPhone || senderRaw,
+          customerAddress: parsed.customerAddress,
+          customerNotes: parsed.customerNotes,
+          paymentMode: parsed.paymentMode,
+          items: parsed.items,
+          deliveryCharge: parsed.deliveryCharge,
+          source: 'WHATSAPP',
+          rawMessage: body,
+        });
+
+        try {
+          new MarketingRepository().createCampaignLog({
+            partyName: savedOrder.customer_name,
+            phoneNumber: savedOrder.customer_phone,
+            messageType: 'STORE_ORDER',
+            refNumber: savedOrder.order_code,
+            messagePreview: `Incoming order: ${savedOrder.items.length} items — ₹${savedOrder.total_amount.toFixed(2)}`,
+            status: 'SENT',
+          });
+        } catch {
+          // ignore log failure
+        }
+
+        this.safeRecordSessionLog({
+          eventType: 'ORDER_DETECTED',
+          status: 'SUCCESS',
+          phoneNumber: savedOrder.customer_phone,
+          pushName: savedOrder.customer_name,
+          details: `Auto-imported WhatsApp Store Order ${savedOrder.order_code} (₹${savedOrder.total_amount.toFixed(2)})`,
+        });
+
+        this.emitStoreOrderReceived(savedOrder);
+      } catch (err) {
+        console.warn('[WhatsApp] Incoming order parse warning:', err);
+      }
     });
 
     this.client = client;
@@ -310,9 +527,84 @@ class WhatsAppServiceImpl {
       lastError: null,
       browserDetected: detectChromiumExecutablePath() || null,
       connectedAt: null,
+      profilePicUrl: null,
+      battery: null,
+      platform: null,
+      listeningForOrders: this.getAutomationSettings().autoListenStoreOrders,
     };
+    this.safeRecordSessionLog({
+      eventType: 'LOGOUT',
+      status: 'INFO',
+      details: 'Disconnected and cleared WhatsApp session folder.',
+    });
     this.emitState();
     return this.getStatus();
+  }
+
+  public async resetSession(): Promise<WhatsAppSessionState> {
+    if (this.activeJob) {
+      this.activeJob.cancelled = true;
+    }
+    this.initPromise = null;
+    if (this.client) {
+      try {
+        await this.client.destroy();
+      } catch {
+        // Ignore cleanup failure
+      }
+      this.client = null;
+    }
+    const sessionDir = getSessionStorageDir();
+    try {
+      if (fs.existsSync(sessionDir)) {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+      }
+    } catch (err) {
+      console.warn('[WhatsApp] Reset session cleanup warning:', err);
+    }
+
+    this.state = {
+      status: 'DISCONNECTED',
+      phoneNumber: '',
+      pushName: '',
+      qrDataUrl: null,
+      lastError: null,
+      browserDetected: detectChromiumExecutablePath() || null,
+      connectedAt: null,
+      profilePicUrl: null,
+      battery: null,
+      platform: null,
+      listeningForOrders: this.getAutomationSettings().autoListenStoreOrders,
+    };
+    this.safeRecordSessionLog({
+      eventType: 'SESSION_RESET',
+      status: 'WARNING',
+      details: 'Cleared stuck WhatsApp session cache for fresh pairing.',
+    });
+    this.emitState();
+    return this.getStatus();
+  }
+
+  public async sendSelfTestMessage(): Promise<{ success: boolean; error?: string }> {
+    if (!this.client || this.state.status !== 'CONNECTED' || !this.state.phoneNumber) {
+      return { success: false, error: 'Connect WhatsApp via QR scan before sending a test ping.' };
+    }
+    const msg = `✅ *WhatsApp Connection Test Passed!*\nConnected Device: ${this.state.pushName || 'Business Account'} (+${this.state.phoneNumber})\nTimestamp: ${new Date().toLocaleString('en-IN')}\n\nYour BGS Billing Software Marketing & Online Store dispatcher is ready.`;
+    const res = await this.sendMessage({
+      partyName: this.state.pushName || 'Self Test',
+      phoneNumber: this.state.phoneNumber,
+      message: msg,
+      messageType: 'CUSTOM_BROADCAST',
+      refNumber: 'SELF-TEST',
+    });
+    this.safeRecordSessionLog({
+      eventType: 'SELF_TEST',
+      status: res.success ? 'SUCCESS' : 'ERROR',
+      phoneNumber: this.state.phoneNumber,
+      pushName: this.state.pushName,
+      details: res.success ? 'Sent self-test verification message.' : res.error || 'Self-test failed',
+    });
+    return { success: res.success, error: res.error };
   }
 
   private buildMessageMedia(media?: WhatsAppMediaPayload | null): any | null {
@@ -715,9 +1007,12 @@ class WhatsAppServiceImpl {
           },
         });
 
-        // Human-like anti-ban delay between recipients (3s–7s by default)
+        // Human-like anti-ban delay between recipients (persisted defaults or caller overrides)
         if (i < total - 1 && this.activeJob && !this.activeJob.cancelled) {
-          const delay = randomHumanDelayMs(req.minDelayMs ?? 3000, req.maxDelayMs ?? 7000);
+          const autoCfg = this.getAutomationSettings();
+          const minD = req.minDelayMs ?? autoCfg.minDelayMs;
+          const maxD = req.maxDelayMs ?? autoCfg.maxDelayMs;
+          const delay = randomHumanDelayMs(minD, maxD);
           await new Promise((r) => setTimeout(r, delay));
         }
       }

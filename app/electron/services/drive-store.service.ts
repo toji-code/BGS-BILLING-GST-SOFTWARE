@@ -1,0 +1,349 @@
+import * as http from 'http';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as zlib from 'zlib';
+import { app } from 'electron';
+import QRCode from 'qrcode';
+import { SecureVaultService } from './secure-vault.service';
+import { buildDriveMultipartBody } from './google-drive-backup.service';
+import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
+
+const DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
+const STORE_FOLDER_NAME = 'BGS_Online_Store';
+const CATALOG_FILENAME = 'store_catalog.json';
+
+export class DriveStoreService {
+  private static previewServer: http.Server | null = null;
+  private static previewPort: number | null = null;
+
+  private static resolveStorefrontHtmlPath(): string | null {
+    const candidates = [
+      path.resolve(process.cwd(), 'storefront-web', 'index.html'),
+      path.resolve(process.cwd(), '..', 'storefront-web', 'index.html'),
+      path.resolve(app.getAppPath(), '..', 'storefront-web', 'index.html'),
+      path.resolve(app.getAppPath(), 'storefront-web', 'index.html'),
+      path.resolve(__dirname, '../../../storefront-web/index.html'),
+      path.resolve(__dirname, '../../../../storefront-web/index.html'),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) return p;
+    }
+    return null;
+  }
+
+  public static encodeCompactPayload(payload: Record<string, any>): string {
+    const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf-8');
+    const deflated = zlib.deflateRawSync(jsonBuf);
+    return deflated.toString('base64url');
+  }
+
+  public static decodeCompactPayload(encoded: string): Record<string, any> {
+    const buf = Buffer.from(encoded, 'base64url');
+    const inflated = zlib.inflateRawSync(buf);
+    return JSON.parse(inflated.toString('utf-8'));
+  }
+
+  public static buildShareUrls(): {
+    previewUrl: string;
+    hostedUrl: string;
+    compactLinkUrl: string;
+    driveDirectUrl: string;
+    qrDataUrl?: string;
+  } {
+    const repo = new OnlineStoreRepository();
+    const cfg = repo.getConfig();
+    const compactPayload = repo.buildStoreCatalogPayload(true);
+    const compressed = this.encodeCompactPayload(compactPayload);
+
+    const baseHosted = (cfg.custom_store_base_url || '').trim().replace(/\/+$/, '');
+    const idParam = cfg.drive_file_id ? `?id=${encodeURIComponent(cfg.drive_file_id)}` : '';
+    const compactParam = `?d=${compressed}`;
+
+    const hostedUrl = baseHosted
+      ? `${baseHosted}${idParam || compactParam}`
+      : cfg.drive_public_url || '';
+
+    const compactLinkUrl = baseHosted
+      ? `${baseHosted}${compactParam}`
+      : `http://127.0.0.1:${this.previewPort || 49152}/${compactParam}`;
+
+    const previewUrl = `http://127.0.0.1:${this.previewPort || 49152}/`;
+
+    const driveDirectUrl = cfg.drive_file_id
+      ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(cfg.drive_file_id)}`
+      : '';
+
+    return {
+      previewUrl,
+      hostedUrl,
+      compactLinkUrl,
+      driveDirectUrl,
+    };
+  }
+
+  public static async ensureLocalPreviewServer(): Promise<{
+    success: boolean;
+    url: string;
+    port: number;
+    error?: string;
+  }> {
+    if (this.previewServer && this.previewPort) {
+      return {
+        success: true,
+        url: `http://127.0.0.1:${this.previewPort}/`,
+        port: this.previewPort,
+      };
+    }
+
+    const htmlPath = this.resolveStorefrontHtmlPath();
+    if (!htmlPath) {
+      return {
+        success: false,
+        url: '',
+        port: 0,
+        error: 'Could not locate storefront-web/index.html in workspace.',
+      };
+    }
+
+    return new Promise((resolve) => {
+      const server = http.createServer((req, res) => {
+        const reqUrl = (req.url || '/').split('?')[0];
+        if (reqUrl === '/catalog.json') {
+          try {
+            const repo = new OnlineStoreRepository();
+            const payload = repo.buildStoreCatalogPayload(false);
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store',
+            });
+            res.end(JSON.stringify(payload));
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: err?.message || 'Catalog error' }));
+          }
+          return;
+        }
+
+        try {
+          const html = fs.readFileSync(htmlPath, 'utf-8');
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(html);
+        } catch (err: any) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' });
+          res.end(`Failed to read storefront HTML: ${err?.message || err}`);
+        }
+      });
+
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 49152;
+        this.previewServer = server;
+        this.previewPort = port;
+        resolve({
+          success: true,
+          url: `http://127.0.0.1:${port}/`,
+          port,
+        });
+      });
+
+      server.on('error', (err) => {
+        resolve({
+          success: false,
+          url: '',
+          port: 0,
+          error: err.message,
+        });
+      });
+    });
+  }
+
+  private static async findOrCreateStoreFolder(accessToken: string): Promise<string> {
+    const q = `name='${STORE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    const searchRes = await fetch(
+      `${DRIVE_API}?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!searchRes.ok) {
+      throw new Error(`Drive folder query failed (${searchRes.status}): ${await searchRes.text()}`);
+    }
+    const searchJson = (await searchRes.json()) as { files?: Array<{ id: string }> };
+    if (searchJson.files && searchJson.files.length > 0) {
+      return searchJson.files[0].id;
+    }
+
+    const createRes = await fetch(DRIVE_API, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: STORE_FOLDER_NAME,
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    });
+    if (!createRes.ok) {
+      throw new Error(`Drive folder create failed (${createRes.status}): ${await createRes.text()}`);
+    }
+    const folder = (await createRes.json()) as { id: string };
+    return folder.id;
+  }
+
+  public static async publishCatalogToDrive(): Promise<{
+    success: boolean;
+    fileId?: string;
+    publicUrl?: string;
+    hostedUrl?: string;
+    compactLinkUrl?: string;
+    qrDataUrl?: string;
+    itemsCount?: number;
+    error?: string;
+  }> {
+    const repo = new OnlineStoreRepository();
+    const cfg = repo.getConfig();
+    const payload = repo.buildStoreCatalogPayload(false);
+    const itemsCount = Array.isArray(payload.items) ? payload.items.length : 0;
+
+    try {
+      const accessToken = await SecureVaultService.getValidGoogleAccessToken();
+      if (!accessToken) {
+        const msg =
+          'Google Drive is not connected yet. Connect your Google Account in Sync & Backup first, or use Offline Compact Store Link.';
+        repo.addSyncLog({
+          action: 'PUBLISH_DRIVE',
+          status: 'FAILED',
+          itemsCount,
+          details: msg,
+        });
+        return { success: false, error: msg };
+      }
+
+      const folderId = cfg.drive_folder_id || (await this.findOrCreateStoreFolder(accessToken));
+      const jsonBuffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
+
+      let fileId = cfg.drive_file_id;
+      let uploaded: any = null;
+
+      // Update existing file if present, otherwise create a new file
+      if (fileId) {
+        const { body, boundary } = buildDriveMultipartBody(
+          { name: CATALOG_FILENAME, mimeType: 'application/json' },
+          jsonBuffer,
+          'application/json'
+        );
+        const patchRes = await fetch(
+          `${DRIVE_UPLOAD_API}/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
+          {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`,
+            },
+            body,
+          }
+        );
+        if (patchRes.ok) {
+          uploaded = await patchRes.json();
+        } else {
+          fileId = '';
+        }
+      }
+
+      if (!uploaded) {
+        const { body, boundary } = buildDriveMultipartBody(
+          {
+            name: CATALOG_FILENAME,
+            mimeType: 'application/json',
+            parents: [folderId],
+          },
+          jsonBuffer,
+          'application/json'
+        );
+        const createRes = await fetch(
+          `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,webContentLink,webViewLink`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`,
+            },
+            body,
+          }
+        );
+        if (!createRes.ok) {
+          throw new Error(`Drive upload failed (${createRes.status}): ${await createRes.text()}`);
+        }
+        uploaded = await createRes.json();
+        fileId = uploaded.id;
+      }
+
+      // Ensure public read permission so static storefront-web can fetch store_catalog.json
+      const permRes = await fetch(
+        `${DRIVE_API}/${encodeURIComponent(fileId)}/permissions`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+        }
+      );
+      if (!permRes.ok) {
+        console.warn('[DriveStore] Permission update warning:', await permRes.text());
+      }
+
+      const drivePublicUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+      const nowIso = new Date().toISOString();
+
+      repo.saveConfig(
+        {
+          drive_folder_id: folderId,
+          drive_file_id: fileId,
+          drive_public_url: drivePublicUrl,
+          last_published_at: nowIso,
+        },
+        false
+      );
+
+      await this.ensureLocalPreviewServer();
+      const urls = this.buildShareUrls();
+      const targetForQr = urls.hostedUrl || urls.compactLinkUrl || drivePublicUrl;
+      const qrDataUrl = await QRCode.toDataURL(targetForQr, {
+        width: 280,
+        margin: 1,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+
+      repo.addSyncLog({
+        action: 'PUBLISH_DRIVE',
+        status: 'SUCCESS',
+        itemsCount,
+        driveFileId: fileId,
+        shareUrl: targetForQr,
+        details: `Published ${itemsCount} catalog items to Google Drive (${CATALOG_FILENAME})`,
+      });
+
+      return {
+        success: true,
+        fileId,
+        publicUrl: drivePublicUrl,
+        hostedUrl: urls.hostedUrl,
+        compactLinkUrl: urls.compactLinkUrl,
+        qrDataUrl,
+        itemsCount,
+      };
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      repo.addSyncLog({
+        action: 'PUBLISH_DRIVE',
+        status: 'FAILED',
+        itemsCount,
+        details: msg,
+      });
+      return { success: false, error: msg };
+    }
+  }
+}

@@ -14,16 +14,42 @@ export interface WhatsAppSessionState {
   lastError: string | null;
   browserDetected: string | null;
   connectedAt: string | null;
+  profilePicUrl?: string | null;
+  battery?: number | null;
+  platform?: string | null;
+  listeningForOrders?: boolean;
 }
 
 export type MarketingMessageType =
   | 'PROMO_POSTER'
+  | 'POSTER_EXPORT'
+  | 'CUSTOM_BROADCAST'
   | 'INVOICE_PDF'
   | 'PAYMENT_REMINDER'
   | 'PAYMENT_RECEIPT'
+  | 'STORE_ORDER'
+  | 'STORE_CONFIRMATION'
   | 'LEDGER_STATEMENT'
   | 'REPORT_PDF'
   | 'TRANSFER_CHALLAN';
+
+export interface WhatsAppAutomationSettings {
+  minDelayMs: number;
+  maxDelayMs: number;
+  defaultSignature: string;
+  autoAttachUpiQr: boolean;
+  autoListenStoreOrders: boolean;
+}
+
+export interface WhatsAppSessionLogRecord {
+  session_log_id: number;
+  event_type: string;
+  status: 'SUCCESS' | 'WARNING' | 'ERROR' | 'INFO';
+  phone_number: string;
+  push_name: string;
+  details: string;
+  created_at: string;
+}
 
 export interface WhatsAppMediaPayload {
   base64Data: string; // Base64 without data URL prefix (or full data URL, sanitized in service)
@@ -146,9 +172,11 @@ export type OfferFormulaType =
   | 'FREE_DELIVERY'
   | 'WHOLESALE_PACK';
 
-export type PosterAspectRatio = '1080x1080' | '1080x1350';
-export type PosterFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-display' | 'impact-promo';
-export type PosterBadgeShape = 'pill' | 'starburst' | 'ribbon' | 'stamp';
+export type PosterAspectRatio = '1080x1080' | '1080x1350' | '1080x1920';
+export type PosterFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-display' | 'impact-promo' | 'script-festive';
+export type PosterBadgeShape = 'pill' | 'starburst' | 'ribbon' | 'stamp' | 'shield';
+export type PosterGraphicOverlay = 'none' | 'corners' | 'diwali-diyas' | 'confetti' | 'geometric-grid' | 'sunburst';
+export type PosterLogoPosition = 'footer-left' | 'top-left' | 'top-center';
 
 export interface DesignerPalette {
   id: string;
@@ -207,6 +235,8 @@ export interface PosterDesignState {
   validityText: string;
   ctaText: string;
   customBgDataUrl: string | null;
+  bgOpacity?: number;
+  graphicOverlay?: PosterGraphicOverlay;
   // Catalog links
   featuredItems: PosterFeaturedItem[];
   giftItem: PosterFeaturedItem | null;
@@ -216,16 +246,20 @@ export interface PosterDesignState {
   percentOff: number;
   // Business footer toggles synced with kb_firms / PrintConfig
   showLogo: boolean;
+  logoScale?: number;
+  logoPosition?: PosterLogoPosition;
   showBusinessName: boolean;
   showPhone: boolean;
   showAddress: boolean;
   showGstin: boolean;
   showUpiQr: boolean;
+  showStoreQr?: boolean;
   businessNameOverride: string;
   phoneOverride: string;
   addressOverride: string;
   gstinOverride: string;
   upiIdOverride: string;
+  storeUrlOverride?: string;
   logoDataUrl: string | null;
 }
 
@@ -256,4 +290,94 @@ export interface PaymentReceiptDispatchRow {
   party_name: string;
   party_phone: string;
   party_balance: number;
+}
+
+// =============================================================================
+// Phase 33: 1-Click Online Store & Auto-Order Receiver Types
+// =============================================================================
+
+export interface OnlineStoreConfig {
+  config_id: number;
+  store_name: string;
+  tagline: string;
+  whatsapp_number: string;
+  upi_id: string;
+  theme_color: string;
+  logo_data_url: string;
+  banner_message: string;
+  accept_cod: boolean;
+  accept_upi: boolean;
+  min_order_amount: number;
+  delivery_charge: number;
+  free_delivery_above: number;
+  custom_store_base_url: string;
+  drive_file_id: string;
+  drive_folder_id: string;
+  drive_public_url: string;
+  last_published_at: string;
+  is_live: boolean;
+  updated_at?: string;
+}
+
+export interface OnlineStoreItemRow {
+  item_id: number;
+  item_name: string;
+  item_code: string;
+  item_hsn_sac_code: string;
+  category_name: string;
+  unit_short_name: string;
+  mrp: number;
+  sale_price: number;
+  effective_price: number;
+  stock_qty: number;
+  tax_rate: number;
+  is_visible: boolean;
+  store_price_override: number | null;
+  store_description: string;
+  badge_text: string;
+  sort_order: number;
+}
+
+export interface OnlineStoreOrderItem {
+  item_id: number | null;
+  item_name: string;
+  qty: number;
+  rate: number;
+  amount: number;
+  unit_name?: string;
+  tax_rate?: number;
+}
+
+export type OnlineStoreOrderStatus = 'NEW' | 'CONFIRMED' | 'CONVERTED' | 'DISPATCHED' | 'CANCELLED';
+
+export interface OnlineStoreOrder {
+  order_id: number;
+  order_code: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_address: string;
+  customer_notes: string;
+  payment_mode: 'COD' | 'UPI' | 'PAY_LATER';
+  items: OnlineStoreOrderItem[];
+  subtotal_amount: number;
+  delivery_charge: number;
+  total_amount: number;
+  status: OnlineStoreOrderStatus;
+  converted_txn_id: number | null;
+  converted_ref_number: string;
+  source: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT';
+  raw_message: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OnlineStoreSyncLog {
+  sync_log_id: number;
+  action: string;
+  status: 'SUCCESS' | 'FAILED';
+  items_count: number;
+  drive_file_id: string;
+  share_url: string;
+  details: string;
+  created_at: string;
 }

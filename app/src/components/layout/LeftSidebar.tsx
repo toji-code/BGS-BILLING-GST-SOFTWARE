@@ -106,6 +106,7 @@ export const LeftSidebar: React.FC = () => {
   const [purchaseExpanded, setPurchaseExpanded] = useState(getInitialSubmenuState);
   const [bankingExpanded, setBankingExpanded] = useState(getInitialSubmenuState);
   const [inventoryExpanded, setInventoryExpanded] = useState(getInitialSubmenuState);
+  const [marketingExpanded, setMarketingExpanded] = useState(getInitialSubmenuState);
   const [utilitiesExpanded, setUtilitiesExpanded] = useState(getInitialSubmenuState);
 
   React.useEffect(() => {
@@ -121,6 +122,7 @@ export const LeftSidebar: React.FC = () => {
       setPurchaseExpanded(state);
       setBankingExpanded(state);
       setInventoryExpanded(state);
+      setMarketingExpanded(state);
       setUtilitiesExpanded(state);
     };
     window.addEventListener('sidebarSubmenusPreferenceChanged', handlePrefChange);
@@ -824,21 +826,88 @@ export const LeftSidebar: React.FC = () => {
         </button>
         )}
 
-        {/* 10. Grow Your Business */}
+        {/* 10. Grow Your Business — Marketing & Store Accordion */}
         {canAccessRoute('marketing') && (
-        <button
-          onClick={() => navigate('marketing')}
-          className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
-            currentRoute === 'marketing'
-              ? 'bg-red-600 text-white font-bold shadow-sm'
-              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+        <div>
+          <button
+            onClick={() => {
+              navigate('marketing-poster-studio');
+              if (!sidebarCollapsed) {
+                setMarketingExpanded(!marketingExpanded);
+              }
+            }}
+            className={cn(
+              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              currentRoute === 'marketing' ||
+                currentRoute === 'marketing-whatsapp' ||
+                currentRoute === 'marketing-poster-studio' ||
+                currentRoute === 'marketing-broadcast' ||
+                currentRoute === 'marketing-online-store'
+                ? 'text-white font-bold'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            )}
+            title={sidebarCollapsed ? 'Marketing & Store' : undefined}
+          >
+            <div className="flex items-center gap-3">
+              <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
+              {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
+            </div>
+            {!sidebarCollapsed && (
+              <ChevronDown
+                className={cn('w-3.5 h-3.5 transition-transform text-slate-400', !marketingExpanded && '-rotate-90')}
+              />
+            )}
+          </button>
+
+          {!sidebarCollapsed && marketingExpanded && (
+            <div className="ml-7 mt-1 pl-2.5 border-l border-slate-700/80 space-y-0.5">
+              <button
+                onClick={() => navigate('marketing-whatsapp')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'marketing-whatsapp'
+                    ? 'text-emerald-400 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                WhatsApp Connect
+              </button>
+              <button
+                onClick={() => navigate('marketing-poster-studio')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'marketing-poster-studio' || currentRoute === 'marketing'
+                    ? 'text-amber-300 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                Poster Studio
+              </button>
+              <button
+                onClick={() => navigate('marketing-broadcast')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'marketing-broadcast'
+                    ? 'text-blue-400 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                Broadcasting & Dispatch
+              </button>
+              <button
+                onClick={() => navigate('marketing-online-store')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'marketing-online-store'
+                    ? 'text-indigo-400 font-bold'
+                    : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                Online Store
+              </button>
+            </div>
           )}
-          title={sidebarCollapsed ? 'Marketing & Store' : undefined}
-        >
-          <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
-          {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
-        </button>
+        </div>
         )}
 
         {/* 11. Utilities & Data Operations (Expandable 14-Tool Submenu) */}

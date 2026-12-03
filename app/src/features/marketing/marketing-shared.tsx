@@ -1,0 +1,461 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  History,
+  Loader2,
+  RefreshCw,
+  Search,
+  Smartphone,
+} from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import { useCompanyStore } from '../../store/company.store';
+import { useBankingStore } from '../../store/banking.store';
+import { usePrintStore } from '../../store/print.store';
+import { useUIStore } from '../../store/ui.store';
+import { useMarketingSharedStore } from '../../store/marketing.store';
+import { resolveEffectiveUpi } from '../../utils/print-calculations';
+import {
+  MarketingCampaignLogRecord,
+  MarketingMessageType,
+  WhatsAppSessionState,
+} from '../../types/marketing';
+
+export interface SubTabDefinition<T extends string> {
+  id: T;
+  label: string;
+  badge?: number | string;
+  icon?: React.ReactNode;
+}
+
+export function useMarketingToast() {
+  const [toast, setToast] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(
+    null
+  );
+  const showToast = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
+    setToast({ kind, text });
+    window.setTimeout(() => {
+      setToast((cur) => (cur?.text === text ? null : cur));
+    }, 4200);
+  }, []);
+  return { toast, showToast, dismissToast: () => setToast(null) };
+}
+
+export function useWhatsAppLiveStatus(): WhatsAppSessionState {
+  const storeStatus = useMarketingSharedStore((s) => s.whatsappStatus);
+  const setStoreStatus = useMarketingSharedStore((s) => s.setWhatsAppStatus);
+
+  useEffect(() => {
+    let active = true;
+    void window.api.getWhatsAppStatus().then((st) => {
+      if (active && st) setStoreStatus(st);
+    });
+    const unsub = window.api.onWhatsAppStatusChanged((st) => {
+      if (st) setStoreStatus(st);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [setStoreStatus]);
+
+  return (
+    storeStatus || {
+      status: 'DISCONNECTED',
+      phoneNumber: '',
+      pushName: '',
+      qrDataUrl: null,
+      lastError: null,
+      browserDetected: null,
+      connectedAt: null,
+    }
+  );
+}
+
+export function useBusinessBranding() {
+  const { activeCompany, fetchCompanies } = useCompanyStore();
+  const { accounts: bankAccounts, loadAccounts } = useBankingStore();
+  const { config: printConfig, loadConfig: loadPrintConfig } = usePrintStore();
+  const [companyProfile, setCompanyProfile] = useState<any>(null);
+
+  useEffect(() => {
+    void fetchCompanies();
+    void loadAccounts();
+    void loadPrintConfig();
+    void window.api
+      .getCompanyProfile()
+      .then((res) => {
+        if (res?.success && res.profile) setCompanyProfile(res.profile);
+      })
+      .catch(() => {});
+  }, [fetchCompanies, loadAccounts, loadPrintConfig]);
+
+  const effectiveUpi = useMemo(
+    () => resolveEffectiveUpi(printConfig, activeCompany, bankAccounts),
+    [printConfig, activeCompany, bankAccounts]
+  );
+
+  const logoDataUrl = useMemo(() => {
+    if (companyProfile?.firm_logo_base64) {
+      return companyProfile.firm_logo_base64.startsWith('data:')
+        ? companyProfile.firm_logo_base64
+        : `data:image/png;base64,${companyProfile.firm_logo_base64}`;
+    }
+    return printConfig.logoDataUrl || null;
+  }, [companyProfile, printConfig.logoDataUrl]);
+
+  const businessName =
+    companyProfile?.firm_name ||
+    activeCompany?.name ||
+    'My Business Enterprise';
+  const businessPhone = companyProfile?.firm_phone || '';
+  const businessAddress = companyProfile?.firm_address || '';
+  const businessGstin = companyProfile?.firm_gstin || '';
+  const businessState = companyProfile?.firm_state || '29-Karnataka';
+
+  return {
+    activeCompany,
+    companyProfile,
+    printConfig,
+    bankAccounts,
+    effectiveUpi,
+    logoDataUrl,
+    businessName,
+    businessPhone,
+    businessAddress,
+    businessGstin,
+    businessState,
+  };
+}
+
+interface MarketingPageHeaderProps<T extends string> {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  waState: WhatsAppSessionState;
+  tabs: SubTabDefinition<T>[];
+  activeTab: T;
+  onTabChange: (tab: T) => void;
+  rightSlot?: React.ReactNode;
+  toast?: { kind: 'success' | 'error' | 'info'; text: string } | null;
+}
+
+export function MarketingPageHeader<T extends string>({
+  title,
+  subtitle,
+  icon,
+  waState,
+  tabs,
+  activeTab,
+  onTabChange,
+  rightSlot,
+  toast,
+}: MarketingPageHeaderProps<T>) {
+  const setCurrentRoute = useUIStore((s) => s.setCurrentRoute);
+
+  return (
+    <div className="space-y-3 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-card border border-border rounded-xl px-5 py-3.5 shadow-sm">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600/15 to-indigo-600/15 text-primary flex items-center justify-center border border-primary/20 shrink-0">
+            {icon}
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg font-extrabold tracking-tight text-text-primary truncate">
+              {title}
+            </h1>
+            <p className="text-xs text-text-muted truncate">{subtitle}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {rightSlot}
+          <button
+            type="button"
+            onClick={() => setCurrentRoute('marketing-whatsapp')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+              waState.status === 'CONNECTED'
+                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
+            }`}
+            title="Manage WhatsApp Multi-Device Connection"
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                waState.status === 'CONNECTED' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+              }`}
+            />
+            {waState.status === 'CONNECTED' ? (
+              <span>
+                Connected: +{waState.phoneNumber} ({waState.pushName || 'WA'})
+              </span>
+            ) : (
+              <span className="flex items-center gap-1">
+                <Smartphone className="w-3.5 h-3.5" />
+                WhatsApp: {waState.status.replace('_', ' ')} (Configure)
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {toast && (
+        <div
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-sm ${
+            toast.kind === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              : toast.kind === 'error'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                : 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300'
+          }`}
+        >
+          {toast.kind === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span className="flex-1">{toast.text}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1.5 bg-surface-card border border-border rounded-xl p-1.5 shadow-sm">
+        {tabs.map((tab) => {
+          const active = tab.id === activeTab;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onTabChange(tab.id)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                active
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.badge !== undefined && Number(tab.badge) > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    active ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface ScopedHistoryLogsPanelProps {
+  title: string;
+  subtitle: string;
+  messageTypes: MarketingMessageType[];
+  typeLabels?: Partial<Record<MarketingMessageType, string>>;
+}
+
+export const ScopedHistoryLogsPanel: React.FC<ScopedHistoryLogsPanelProps> = ({
+  title,
+  subtitle,
+  messageTypes,
+  typeLabels,
+}) => {
+  const [logs, setLogs] = useState<MarketingCampaignLogRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [selectedType, setSelectedType] = useState<string>('ALL');
+
+  const fetchLogs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const filterPayload: any = {
+        limit: 300,
+        status: statusFilter,
+        search: search.trim() || undefined,
+      };
+      if (selectedType !== 'ALL') {
+        filterPayload.messageTypes = [selectedType];
+      } else {
+        filterPayload.messageTypes = messageTypes;
+      }
+      const rows = await window.api.listMarketingLogs(filterPayload);
+      setLogs(Array.isArray(rows) ? rows : []);
+    } finally {
+      setLoading(false);
+    }
+  }, [messageTypes, selectedType, statusFilter, search]);
+
+  useEffect(() => {
+    void fetchLogs();
+  }, [fetchLogs]);
+
+  const badgeForStatus = (status: string) => {
+    if (status === 'SENT')
+      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+    if (status === 'WA_FALLBACK')
+      return 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30';
+    if (status === 'FAILED')
+      return 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30';
+    return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+  };
+
+  return (
+    <div className="bg-surface-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
+      <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <History className="w-4 h-4 text-primary" />
+          <div>
+            <h2 className="text-sm font-extrabold text-text-primary">{title}</h2>
+            <p className="text-[11px] text-text-muted">{subtitle}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search party, phone, ref..."
+              className="pl-8 pr-3 py-1.5 text-xs bg-surface border border-border rounded-lg focus:outline-none focus:border-primary w-56"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void fetchLogs()}
+            disabled={loading}
+          >
+            {loading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            )}
+            Refresh Logs
+          </Button>
+        </div>
+      </div>
+
+      <div className="px-5 py-2.5 bg-surface/60 border-b border-border flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedType('ALL')}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+              selectedType === 'ALL'
+                ? 'bg-primary text-white'
+                : 'bg-surface-card border border-border text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            All Types
+          </button>
+          {messageTypes.map((mt) => (
+            <button
+              key={mt}
+              type="button"
+              onClick={() => setSelectedType(mt)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                selectedType === mt
+                  ? 'bg-primary text-white'
+                  : 'bg-surface-card border border-border text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {typeLabels?.[mt] || mt.replace(/_/g, ' ')}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {(['ALL', 'SENT', 'WA_FALLBACK', 'FAILED', 'SKIPPED'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                statusFilter === st
+                  ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+                  : 'text-text-muted hover:bg-surface-hover'
+              }`}
+            >
+              {st === 'WA_FALLBACK' ? 'wa.me' : st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="overflow-x-auto max-h-[540px]">
+        <table className="w-full text-left border-collapse">
+          <thead className="sticky top-0 bg-surface-card border-b border-border text-[11px] uppercase tracking-wider text-text-muted">
+            <tr>
+              <th className="py-2.5 px-4 font-bold">Time</th>
+              <th className="py-2.5 px-4 font-bold">Type</th>
+              <th className="py-2.5 px-4 font-bold">Recipient / Action</th>
+              <th className="py-2.5 px-4 font-bold">Phone / Ref</th>
+              <th className="py-2.5 px-4 font-bold">Message / Attachment</th>
+              <th className="py-2.5 px-4 font-bold text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border text-xs">
+            {logs.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-12 text-center text-text-muted">
+                  No SQLite logs recorded for this category yet.
+                </td>
+              </tr>
+            ) : (
+              logs.map((row) => (
+                <tr key={row.log_id} className="hover:bg-surface-hover/50">
+                  <td className="py-2.5 px-4 whitespace-nowrap text-[11px] text-text-muted">
+                    {row.sent_at}
+                  </td>
+                  <td className="py-2.5 px-4 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                      {typeLabels?.[row.message_type] || row.message_type.replace(/_/g, ' ')}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 font-semibold text-text-primary">
+                    {row.party_name || '—'}
+                  </td>
+                  <td className="py-2.5 px-4 whitespace-nowrap font-mono text-[11px] text-text-secondary">
+                    <div>{row.phone_number ? `+${row.phone_number}` : 'Local'}</div>
+                    {row.ref_number && (
+                      <div className="text-[10px] text-primary font-bold">{row.ref_number}</div>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-4 max-w-md">
+                    <div className="truncate text-text-secondary" title={row.message_preview}>
+                      {row.message_preview || '—'}
+                    </div>
+                    {row.attachment_name && (
+                      <div className="text-[10px] text-text-muted font-mono mt-0.5 flex items-center gap-1">
+                        <ExternalLink className="w-3 h-3" /> {row.attachment_name}
+                      </div>
+                    )}
+                    {row.error_message && (
+                      <div className="text-[10px] text-rose-500 mt-0.5">{row.error_message}</div>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeForStatus(
+                        row.status
+                      )}`}
+                    >
+                      {row.status}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};

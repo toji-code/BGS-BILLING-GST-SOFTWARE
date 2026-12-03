@@ -1,0 +1,226 @@
+import { ipcMain, shell } from 'electron';
+import QRCode from 'qrcode';
+import {
+  OnlineStoreConfig,
+  OnlineStoreOrderItem,
+  OnlineStoreOrderStatus,
+} from '../../src/types/marketing';
+import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
+import { DriveStoreService } from '../services/drive-store.service';
+import { ActivityLoggerService } from '../services/activity-logger.service';
+
+export function registerOnlineStoreIPC(): void {
+  const repo = new OnlineStoreRepository();
+
+  ipcMain.handle('onlineStore:getConfig', async () => {
+    try {
+      return { success: true, config: repo.getConfig() };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('onlineStore:saveConfig', async (_, partial: Partial<OnlineStoreConfig>) => {
+    try {
+      const config = repo.saveConfig(partial, true);
+      return { success: true, config };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle(
+    'onlineStore:listItems',
+    async (_, filter?: { search?: string; onlyVisible?: boolean; category?: string }) => {
+      try {
+        return repo.listCatalogItems(filter);
+      } catch (err) {
+        console.error('[IPC] onlineStore:listItems error:', err);
+        return [];
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:updateItemConfig',
+    async (
+      _,
+      input: {
+        itemId: number;
+        isVisible?: boolean;
+        storePriceOverride?: number | null;
+        storeDescription?: string;
+        badgeText?: string;
+        sortOrder?: number;
+      }
+    ) => {
+      try {
+        const item = repo.updateItemConfig(input);
+        return { success: true, item };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:bulkVisibility',
+    async (_, payload: { itemIds: number[]; isVisible: boolean }) => {
+      try {
+        const updated = repo.bulkUpdateVisibility(payload.itemIds, payload.isVisible);
+        return { success: true, updated };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle('onlineStore:publishToDrive', async () => {
+    return DriveStoreService.publishCatalogToDrive();
+  });
+
+  ipcMain.handle('onlineStore:getShareUrls', async () => {
+    try {
+      await DriveStoreService.ensureLocalPreviewServer();
+      const urls = DriveStoreService.buildShareUrls();
+      const qrTarget = urls.hostedUrl || urls.compactLinkUrl || urls.previewUrl;
+      const qrDataUrl = qrTarget
+        ? await QRCode.toDataURL(qrTarget, {
+            width: 260,
+            margin: 1,
+            color: { dark: '#0f172a', light: '#ffffff' },
+          })
+        : '';
+      return { success: true, ...urls, qrDataUrl };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('onlineStore:openPreviewBrowser', async () => {
+    try {
+      const srv = await DriveStoreService.ensureLocalPreviewServer();
+      if (!srv.success || !srv.url) {
+        return { success: false, error: srv.error || 'Could not start preview server.' };
+      }
+      const previewFullUrl = `${srv.url}?local=1`;
+      await shell.openExternal(previewFullUrl);
+      return { success: true, url: previewFullUrl };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle(
+    'onlineStore:listOrders',
+    async (_, filter?: { status?: string; search?: string; limit?: number }) => {
+      try {
+        return repo.listOrders(filter);
+      } catch (err) {
+        console.error('[IPC] onlineStore:listOrders error:', err);
+        return [];
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:importOrderText',
+    async (_, payload: { rawMessage: string; fallbackPhone?: string; fallbackName?: string }) => {
+      try {
+        const parsed = repo.parseIncomingWhatsAppOrder(
+          payload.rawMessage,
+          payload.fallbackPhone || '',
+          payload.fallbackName || ''
+        );
+        if (!parsed) {
+          return {
+            success: false,
+            error:
+              'Could not recognize online order format. Ensure message includes "NEW ONLINE ORDER" and item lines like "1. Item Name × 2 = ₹200".',
+          };
+        }
+        const order = repo.createOrImportOrder({
+          ...parsed,
+          source: 'WHATSAPP',
+          rawMessage: payload.rawMessage,
+        });
+        return { success: true, order };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:createManualOrder',
+    async (
+      _,
+      payload: {
+        customerName: string;
+        customerPhone: string;
+        customerAddress?: string;
+        customerNotes?: string;
+        paymentMode?: 'COD' | 'UPI' | 'PAY_LATER';
+        deliveryCharge?: number;
+        items: OnlineStoreOrderItem[];
+      }
+    ) => {
+      try {
+        const order = repo.createOrImportOrder({
+          ...payload,
+          source: 'MANUAL',
+        });
+        return { success: true, order };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:updateOrderStatus',
+    async (_, payload: { orderId: number; status: OnlineStoreOrderStatus }) => {
+      try {
+        const order = repo.updateOrderStatus(payload.orderId, payload.status);
+        return { success: true, order };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'onlineStore:convertToInvoice',
+    async (
+      _,
+      payload: { orderId: number; markPaid?: boolean; paymentTypeId?: number; invoiceDate?: string }
+    ) => {
+      try {
+        const res = repo.convertOrderToSaleInvoice(payload.orderId, payload);
+        try {
+          ActivityLoggerService.log({
+            actionType: 'CREATE',
+            moduleName: 'Online Store',
+            description: `Converted Online Order ${res.order.order_code} to GST Sale Invoice ${res.refNumber}`,
+            entityType: 'transaction',
+            entityId: res.txnId,
+          });
+        } catch {
+          // ignore audit log failure
+        }
+        return { success: true, ...res };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle('onlineStore:listSyncLogs', async (_, limit?: number) => {
+    try {
+      return repo.listSyncLogs(limit);
+    } catch (err) {
+      console.error('[IPC] onlineStore:listSyncLogs error:', err);
+      return [];
+    }
+  });
+}

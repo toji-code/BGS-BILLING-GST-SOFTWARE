@@ -14,6 +14,8 @@ function getFontFamily(style: PosterFontStyle): string {
   switch (style) {
     case 'editorial-serif':
       return 'Georgia, "Times New Roman", serif';
+    case 'script-festive':
+      return '"Brush Script MT", "Segoe Script", Georgia, cursive';
     case 'bold-display':
       return '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
     case 'impact-promo':
@@ -137,6 +139,16 @@ function drawBadge(
     ctx.setLineDash([]);
     ctx.fillStyle = palette.cardBg;
     ctx.fillRect(cx - tw / 2 + 4, cy - 24, tw - 8, 48);
+  } else if (shape === 'shield') {
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.moveTo(cx - tw / 2, cy - 28);
+    ctx.lineTo(cx + tw / 2, cy - 28);
+    ctx.lineTo(cx + tw / 2, cy + 8);
+    ctx.lineTo(cx, cy + 32);
+    ctx.lineTo(cx - tw / 2, cy + 8);
+    ctx.closePath();
+    ctx.fill();
   } else {
     ctx.fillStyle = palette.accent;
     ctx.beginPath();
@@ -148,7 +160,101 @@ function drawBadge(
   ctx.font = '800 22px Inter, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, cy + 1);
+  ctx.fillText(label, cx, shape === 'shield' ? cy - 2 : cy + 1);
+  ctx.restore();
+}
+
+function drawDecorativeOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: PosterDesignState['graphicOverlay'],
+  width: number,
+  height: number,
+  palette: DesignerPalette
+): void {
+  if (!overlay || overlay === 'none') return;
+  ctx.save();
+  ctx.strokeStyle = palette.accent;
+  ctx.fillStyle = palette.accent;
+
+  if (overlay === 'corners') {
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 4;
+    const m = 54;
+    const len = 58;
+    const drawCorner = (x: number, y: number, dx: number, dy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x, y + dy * len);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + dx * len, y);
+      ctx.stroke();
+    };
+    drawCorner(m, m, 1, 1);
+    drawCorner(width - m, m, -1, 1);
+    drawCorner(m, height - 290, 1, -1);
+    drawCorner(width - m, height - 290, -1, -1);
+  } else if (overlay === 'sunburst') {
+    ctx.globalAlpha = palette.isLight ? 0.08 : 0.12;
+    const cx = width / 2;
+    const cy = Math.min(height * 0.4, 430);
+    for (let i = 0; i < 18; i++) {
+      const a1 = (Math.PI * 2 * i) / 18;
+      const a2 = a1 + Math.PI / 36;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a1) * width, cy + Math.sin(a1) * width);
+      ctx.lineTo(cx + Math.cos(a2) * width, cy + Math.sin(a2) * width);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (overlay === 'confetti') {
+    ctx.globalAlpha = 0.25;
+    const seeds = [
+      [110, 120, 10], [950, 130, 12], [180, 310, 8], [890, 290, 9],
+      [140, 560, 11], [930, 540, 8], [210, 740, 7], [860, 720, 12],
+      [80, 420, 9], [990, 440, 10],
+    ];
+    seeds.forEach(([x, y, r], idx) => {
+      ctx.fillStyle = idx % 2 === 0 ? palette.accent : palette.textMuted;
+      if (idx % 3 === 0) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(x, y, r * 1.4, r * 0.7);
+      }
+    });
+  } else if (overlay === 'geometric-grid') {
+    ctx.globalAlpha = palette.isLight ? 0.06 : 0.09;
+    ctx.lineWidth = 1.5;
+    for (let x = 72; x < width - 72; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 60);
+      ctx.lineTo(x, height - 280);
+      ctx.stroke();
+    }
+    for (let y = 72; y < height - 280; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(60, y);
+      ctx.lineTo(width - 60, y);
+      ctx.stroke();
+    }
+  } else if (overlay === 'diwali-diyas') {
+    ctx.globalAlpha = 0.28;
+    const drawDiya = (x: number, y: number) => {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 28, 12, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 34);
+      ctx.quadraticCurveTo(x + 12, y - 14, x, y - 6);
+      ctx.quadraticCurveTo(x - 12, y - 14, x, y - 34);
+      ctx.fill();
+    };
+    drawDiya(115, 118);
+    drawDiya(width - 115, 118);
+  }
   ctx.restore();
 }
 
@@ -163,7 +269,12 @@ export async function renderPosterToCanvas(
     DESIGNER_PALETTES.find((p) => p.id === design.paletteId) || DESIGNER_PALETTES[0];
 
   const width = 1080;
-  const height = design.aspectRatio === '1080x1350' ? 1350 : 1080;
+  const height =
+    design.aspectRatio === '1080x1920'
+      ? 1920
+      : design.aspectRatio === '1080x1350'
+        ? 1350
+        : 1080;
   canvas.width = width;
   canvas.height = height;
 
@@ -181,7 +292,13 @@ export async function renderPosterToCanvas(
       const dw = customImg.width * scale;
       const dh = customImg.height * scale;
       ctx.drawImage(customImg, (width - dw) / 2, (height - dh) / 2, dw, dh);
-      ctx.fillStyle = palette.isLight ? 'rgba(255,255,255,0.72)' : 'rgba(9,13,26,0.74)';
+      const scrimAlpha =
+        typeof design.bgOpacity === 'number'
+          ? Math.max(0.15, Math.min(0.92, design.bgOpacity))
+          : 0.72;
+      ctx.fillStyle = palette.isLight
+        ? `rgba(255,255,255,${scrimAlpha})`
+        : `rgba(9,13,26,${scrimAlpha})`;
       ctx.fillRect(0, 0, width, height);
     }
   } else {
@@ -198,6 +315,8 @@ export async function renderPosterToCanvas(
     ctx.restore();
   }
 
+  drawDecorativeOverlay(ctx, design.graphicOverlay, width, height, palette);
+
   // 2. Outer & Inner Frame Borders
   ctx.strokeStyle = palette.accent;
   ctx.lineWidth = 6;
@@ -210,17 +329,48 @@ export async function renderPosterToCanvas(
   ctx.strokeRect(42, 42, width - 84, height - 84);
   ctx.restore();
 
+  // Optional Header Logo Placement
+  let topYOffset = 102;
+  const logoPos = design.logoPosition || 'footer-left';
+  const logoScale = Math.max(0.65, Math.min(1.45, Number(design.logoScale || 1)));
+  if (design.showLogo && design.logoDataUrl && logoPos !== 'footer-left') {
+    const logoImg = await loadImageSafe(design.logoDataUrl);
+    if (logoImg) {
+      const box = Math.round(92 * logoScale);
+      const lx = logoPos === 'top-center' ? (width - box) / 2 : 68;
+      const ly = 64;
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, box, box, 16);
+      ctx.fill();
+      ctx.clip();
+      const s = Math.min((box - 14) / logoImg.width, (box - 14) / logoImg.height);
+      ctx.drawImage(
+        logoImg,
+        lx + (box - logoImg.width * s) / 2,
+        ly + (box - logoImg.height * s) / 2,
+        logoImg.width * s,
+        logoImg.height * s
+      );
+      ctx.restore();
+      if (logoPos === 'top-center') {
+        topYOffset = 64 + box + 48;
+      }
+    }
+  }
+
   // 3. Top Badge
-  drawBadge(ctx, design.badgeText, width / 2, 102, design.badgeShape, palette);
+  drawBadge(ctx, design.badgeText, width / 2, topYOffset, design.badgeShape, palette);
 
   // 4. Headline
   const fontFam = getFontFamily(design.fontStyle);
   ctx.fillStyle = palette.textPrimary;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.font = `800 54px ${fontFam}`;
+  ctx.font = `800 ${design.aspectRatio === '1080x1920' ? 60 : 54}px ${fontFam}`;
   const headlineLines = wrapLines(ctx, design.headline, width - 160, 3);
-  let yCursor = 166;
+  let yCursor = topYOffset + 64;
   for (const line of headlineLines) {
     ctx.fillText(line, width / 2, yCursor);
     yCursor += 64;
@@ -430,11 +580,11 @@ export async function renderPosterToCanvas(
 
   let leftX = 76;
 
-  // Company Logo if enabled & present
-  if (design.showLogo && design.logoDataUrl) {
+  // Company Logo in footer if positioned footer-left
+  if (design.showLogo && design.logoDataUrl && logoPos === 'footer-left') {
     const logoImg = await loadImageSafe(design.logoDataUrl);
     if (logoImg) {
-      const box = 132;
+      const box = Math.round(128 * logoScale);
       const ly = footerTop + (footerHeight - box) / 2;
       ctx.save();
       ctx.fillStyle = '#FFFFFF';
@@ -451,12 +601,15 @@ export async function renderPosterToCanvas(
         logoImg.height * s
       );
       ctx.restore();
-      leftX += box + 26;
+      leftX += box + 24;
     }
   }
 
   // Business Details Block
-  const upiReserve = design.showUpiQr && design.upiIdOverride ? 185 : 24;
+  const hasUpiQr = Boolean(design.showUpiQr && design.upiIdOverride);
+  const hasStoreQr = Boolean(design.showStoreQr && design.storeUrlOverride);
+  const qrCount = (hasUpiQr ? 1 : 0) + (hasStoreQr ? 1 : 0);
+  const upiReserve = qrCount * 168 + 20;
   const maxFooterTextW = width - 42 - upiReserve - leftX - 20;
   let fy = footerTop + 34;
 
@@ -498,36 +651,48 @@ export async function renderPosterToCanvas(
     ctx.fillText(`GSTIN: ${design.gstinOverride}`, leftX, fy + 2);
   }
 
-  // Optional UPI QR Code in Footer Right
-  if (design.showUpiQr && design.upiIdOverride) {
+  // Optional QR Codes in Footer Right (UPI QR &/or Online Store QR)
+  const drawFooterQr = async (
+    payloadUrl: string,
+    label: string,
+    slotIndexFromRight: number
+  ) => {
     try {
-      const upiUri = `upi://pay?pa=${encodeURIComponent(design.upiIdOverride)}&pn=${encodeURIComponent(
-        design.businessNameOverride || 'Merchant'
-      )}&cu=INR`;
-      const qrUrl = await QRCode.toDataURL(upiUri, {
-        width: 140,
+      const qrUrl = await QRCode.toDataURL(payloadUrl, {
+        width: 130,
         margin: 1,
         color: { dark: '#0f172a', light: '#ffffff' },
       });
       const qrImg = await loadImageSafe(qrUrl);
       if (qrImg) {
-        const qx = width - 42 - 166;
-        const qy = footerTop + 24;
+        const qx = width - 42 - 156 - slotIndexFromRight * 162;
+        const qy = footerTop + 26;
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.roundRect(qx - 8, qy - 8, 146, 146, 12);
+        ctx.roundRect(qx - 8, qy - 8, 138, 138, 12);
         ctx.fill();
-        ctx.drawImage(qrImg, qx, qy, 130, 130);
+        ctx.drawImage(qrImg, qx, qy, 122, 122);
 
         ctx.fillStyle = palette.accent;
-        ctx.font = '700 16px Inter, sans-serif';
+        ctx.font = '700 15px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        ctx.fillText('SCAN TO PAY UPI', qx + 65, qy + 144);
+        ctx.fillText(label, qx + 61, qy + 138);
       }
     } catch {
-      // Ignore invalid UPI QR generation error
+      // Ignore invalid QR encoding
     }
+  };
+
+  let slotIdx = 0;
+  if (hasUpiQr && design.upiIdOverride) {
+    const upiUri = `upi://pay?pa=${encodeURIComponent(design.upiIdOverride)}&pn=${encodeURIComponent(
+      design.businessNameOverride || 'Merchant'
+    )}&cu=INR`;
+    await drawFooterQr(upiUri, 'SCAN TO PAY UPI', slotIdx++);
+  }
+  if (hasStoreQr && design.storeUrlOverride) {
+    await drawFooterQr(design.storeUrlOverride, 'VISIT STORE', slotIdx++);
   }
 }
 

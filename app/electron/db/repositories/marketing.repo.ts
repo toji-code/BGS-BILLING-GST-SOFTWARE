@@ -6,6 +6,7 @@ import {
   MarketingMessageType,
   MarketingSavedDesign,
   PaymentReceiptDispatchRow,
+  WhatsAppSessionLogRecord,
 } from '../../../src/types/marketing';
 
 /**
@@ -176,6 +177,7 @@ export class MarketingRepository {
   public listCampaignLogs(filter?: {
     campaignId?: number;
     messageType?: string;
+    messageTypes?: string[];
     status?: string;
     search?: string;
     limit?: number;
@@ -188,7 +190,11 @@ export class MarketingRepository {
       sql += ' AND campaign_id = ?';
       params.push(filter.campaignId);
     }
-    if (filter?.messageType && filter.messageType !== 'ALL') {
+    if (filter?.messageTypes && filter.messageTypes.length > 0) {
+      const placeholders = filter.messageTypes.map(() => '?').join(', ');
+      sql += ` AND message_type IN (${placeholders})`;
+      params.push(...filter.messageTypes);
+    } else if (filter?.messageType && filter.messageType !== 'ALL') {
       sql += ' AND message_type = ?';
       params.push(filter.messageType);
     }
@@ -291,13 +297,22 @@ export class MarketingRepository {
 
   public listDispatchableInvoices(filter?: {
     search?: string;
+    txnTypes?: number[];
     limit?: number;
   }): InvoiceDispatchRow[] {
     const conn = this.getConn();
+    const types =
+      filter?.txnTypes && filter.txnTypes.length > 0
+        ? filter.txnTypes.map((n) => Number(n)).filter((n) => Number.isFinite(n))
+        : [1, 101, 27];
+    const placeholders = types.map(() => '?').join(', ');
+
     let sql = `
       SELECT
         t.txn_id,
-        COALESCE(t.txn_ref_number_char, 'INV-' || t.txn_id) AS txn_ref_number_char,
+        COALESCE(NULLIF(TRIM(t.txn_ref_number_char), ''),
+          CASE t.txn_type WHEN 101 THEN 'POS-' WHEN 27 THEN 'EST-' ELSE 'INV-' END || t.txn_id
+        ) AS txn_ref_number_char,
         t.txn_type,
         t.txn_date,
         t.txn_total_amount,
@@ -306,18 +321,19 @@ export class MarketingRepository {
         t.txn_status,
         t.txn_name_id AS party_id,
         COALESCE(NULLIF(TRIM(n.full_name), ''), 'Walk-in / Cash Customer') AS party_name,
-        COALESCE(NULLIF(TRIM(n.phone_number), ''), COALESCE(t.txn_phone_number, '')) AS party_phone,
+        COALESCE(NULLIF(TRIM(n.phone_number), ''), '') AS party_phone,
         COALESCE(n.name_gstin_number, '') AS party_gstin
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
-      WHERE t.txn_type IN (1, 101)
+      WHERE t.txn_type IN (${placeholders})
+        AND COALESCE(t.is_deleted, 0) = 0
         AND COALESCE(t.txn_status, 1) != 4
     `;
-    const params: any[] = [];
+    const params: any[] = [...types];
 
     if (filter?.search && filter.search.trim().length > 0) {
       sql +=
-        ' AND (t.txn_ref_number_char LIKE ? OR n.full_name LIKE ? OR n.phone_number LIKE ? OR t.txn_phone_number LIKE ?)';
+        ' AND (t.txn_ref_number_char LIKE ? OR n.full_name LIKE ? OR n.phone_number LIKE ? OR t.txn_description LIKE ?)';
       const term = `%${filter.search.trim()}%`;
       params.push(term, term, term, term);
     }
@@ -365,6 +381,7 @@ export class MarketingRepository {
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
       LEFT JOIN kb_bank_accounts b ON t.bank_account_id = b.account_id
       WHERE t.txn_type IN (3, 4)
+        AND COALESCE(t.is_deleted, 0) = 0
         AND COALESCE(t.txn_status, 1) != 4
     `;
     const params: any[] = [];
@@ -402,5 +419,79 @@ export class MarketingRepository {
         party_balance: Number(r.party_balance || 0),
       };
     });
+  }
+
+  public recordSessionLog(input: {
+    eventType: string;
+    status?: 'SUCCESS' | 'WARNING' | 'ERROR' | 'INFO';
+    phoneNumber?: string;
+    pushName?: string;
+    details?: string;
+  }): number {
+    const conn = this.getConn();
+    try {
+      const hasTable = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_session_logs'")
+        .get();
+      if (!hasTable) return 0;
+
+      const res = conn
+        .prepare(
+          `
+          INSERT INTO whatsapp_session_logs (
+            event_type, status, phone_number, push_name, details
+          ) VALUES (?, ?, ?, ?, ?)
+        `
+        )
+        .run(
+          String(input.eventType || 'INFO'),
+          input.status || 'INFO',
+          String(input.phoneNumber || ''),
+          String(input.pushName || ''),
+          String(input.details || '')
+        );
+      return Number(res.lastInsertRowid);
+    } catch {
+      return 0;
+    }
+  }
+
+  public listSessionLogs(filter?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+  }): WhatsAppSessionLogRecord[] {
+    const conn = this.getConn();
+    const hasTable = conn
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='whatsapp_session_logs'")
+      .get();
+    if (!hasTable) return [];
+
+    let sql = 'SELECT * FROM whatsapp_session_logs WHERE 1=1';
+    const params: any[] = [];
+
+    if (filter?.status && filter.status !== 'ALL') {
+      sql += ' AND status = ?';
+      params.push(filter.status);
+    }
+    if (filter?.search && filter.search.trim().length > 0) {
+      sql += ' AND (event_type LIKE ? OR phone_number LIKE ? OR push_name LIKE ? OR details LIKE ?)';
+      const term = `%${filter.search.trim()}%`;
+      params.push(term, term, term, term);
+    }
+
+    sql += ' ORDER BY datetime(created_at) DESC, session_log_id DESC LIMIT ?';
+    params.push(filter?.limit || 150);
+
+    const rows = conn.prepare(sql).all(...params) as any[];
+    return rows.map((r) => ({
+      session_log_id: Number(r.session_log_id),
+      event_type: String(r.event_type || 'INFO'),
+      status: (r.status || 'INFO') as WhatsAppSessionLogRecord['status'],
+      phone_number: String(r.phone_number || ''),
+      push_name: String(r.push_name || ''),
+      details: String(r.details || ''),
+      created_at: String(r.created_at || ''),
+    }));
   }
 }

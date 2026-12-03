@@ -22,6 +22,7 @@ import { registerPrintIPC } from '../ipc/print.ipc';
 import { registerUtilitiesIPC } from '../ipc/utilities.ipc';
 import { registerGoogleIPC } from '../ipc/google.ipc';
 import { registerWhatsAppIPC } from '../ipc/whatsapp.ipc';
+import { registerOnlineStoreIPC } from '../ipc/online-store.ipc';
 import { registerActivityLogsIPC } from '../ipc/logs.ipc';
 import { registerSyncIPC, applySyncRuntimeFromConfig, buildSyncStatusSnapshot } from '../ipc/sync.ipc';
 import { registerCompanyHubIPC } from '../ipc/company-hub.ipc';
@@ -104,6 +105,7 @@ app.whenReady().then(async () => {
   registerUtilitiesIPC();
   registerGoogleIPC(companyManager);
   registerWhatsAppIPC();
+  registerOnlineStoreIPC();
   registerActivityLogsIPC();
   registerSyncIPC();
   registerCompanyHubIPC();

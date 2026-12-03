@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Store Catalog</title>
+  <style>
+    :root {
+      --brand: #2563EB;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 88px;
+    }
+    header {
+      background: linear-gradient(135deg, var(--brand), #0f172a);
+      color: #fff;
+      padding: 18px 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.14);
+    }
+    .container { max-width: 960px; margin: 0 auto; padding: 0 14px; }
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 46px; height: 46px; border-radius: 12px; background: #fff; color: var(--brand);
+      font-weight: 900; font-size: 18px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; flex-shrink: 0;
+    }
+    .logo img { width: 100%; height: 100%; object-fit: contain; }
+    .store-title { font-size: 18px; font-weight: 800; line-height: 1.2; margin: 0; }
+    .store-tagline { font-size: 12px; opacity: 0.88; margin-top: 2px; }
+    .banner {
+      margin-top: 10px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+      border-radius: 10px; padding: 7px 10px; font-size: 12px; font-weight: 600;
+    }
+    .toolbar { margin: 14px auto; display: flex; flex-direction: column; gap: 10px; }
+    .search-box {
+      width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--border);
+      font-size: 14px; background: #fff; outline: none;
+    }
+    .search-box:focus { border-color: var(--brand); }
+    .cats { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .cat-btn {
+      border: 1px solid var(--border); background: #fff; color: var(--muted);
+      padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .cat-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .badge {
+      display: inline-block; font-size: 10px; font-weight: 800; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 999px; background: #eff6ff; color: var(--brand);
+      margin-bottom: 6px;
+    }
+    .item-name { font-size: 14px; font-weight: 700; margin: 2px 0 4px; }
+    .item-meta { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+    .price-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+    .price { font-size: 18px; font-weight: 800; color: var(--brand); }
+    .mrp { font-size: 12px; text-decoration: line-through; color: var(--muted); }
+    .add-btn {
+      width: 100%; border: none; border-radius: 10px; padding: 9px 12px;
+      background: var(--brand); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .add-btn:disabled { background: #cbd5e1; cursor: not-allowed; }
+    .stepper {
+      display: flex; align-items: center; justify-content: space-between;
+      border: 1.5px solid var(--brand); border-radius: 10px; overflow: hidden;
+    }
+    .stepper button {
+      background: var(--brand); color: #fff; border: none; width: 38px; height: 34px;
+      font-size: 16px; font-weight: 800; cursor: pointer;
+    }
+    .stepper span { font-weight: 800; font-size: 14px; }
+    .cart-bar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      width: calc(100% - 24px); max-width: 620px; background: #0f172a; color: #fff;
+      border-radius: 16px; padding: 12px 16px; display: none;
+      align-items: center; justify-content: space-between;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35); z-index: 30;
+    }
+    .cart-bar button {
+      background: #10b981; color: #fff; border: none; border-radius: 10px;
+      padding: 10px 16px; font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 50;
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    .drawer {
+      background: #fff; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto;
+      border-radius: 20px 20px 0 0; padding: 18px;
+    }
+    @media (min-width: 640px) {
+      .modal-backdrop { align-items: center; }
+      .drawer { border-radius: 20px; }
+    }
+    .field { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; margin-top: 4px; }
+    .label { font-size: 11px; font-weight: 700; color: var(--muted); display: block; margin-top: 10px; }
+    .submit-wa {
+      width: 100%; margin-top: 14px; background: #16a34a; color: #fff; border: none;
+      padding: 13px; border-radius: 12px; font-size: 15px; font-weight: 800; cursor: pointer;
+    }
+    .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div class="brand-row">
+        <div class="logo" id="storeLogo">S</div>
+        <div>
+          <h1 class="store-title" id="storeName">Loading Store...</h1>
+          <div class="store-tagline" id="storeTagline">Fetching live product catalog</div>
+        </div>
+      </div>
+      <div class="banner" id="storeBanner" style="display:none;"></div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="toolbar">
+      <input id="searchInput" class="search-box" type="search" placeholder="Search products, codes or categories..." />
+      <div class="cats" id="catChips"></div>
+    </div>
+    <div id="catalogGrid" class="grid"></div>
+    <div id="emptyState" class="empty" style="display:none;"></div>
+  </main>
+
+  <div class="cart-bar" id="cartBar">
+    <div>
+      <div style="font-size:12px;opacity:.8;" id="cartCountLabel">0 items</div>
+      <div style="font-size:16px;font-weight:800;" id="cartTotalLabel">₹0</div>
+    </div>
+    <button type="button" id="openCheckoutBtn">Review & Checkout →</button>
+  </div>
+
+  <div class="modal-backdrop" id="checkoutModal">
+    <div class="drawer">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:10px;">
+        <h2 style="margin:0;font-size:17px;font-weight:800;">Complete Your Order</h2>
+        <button type="button" id="closeModalBtn" style="border:none;background:#f1f5f9;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">✕</button>
+      </div>
+
+      <div id="cartLines" style="margin:12px 0;font-size:13px;"></div>
+      <div id="totalsSummary" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:10px;font-size:13px;"></div>
+
+      <label class="label">Full Name *</label>
+      <input class="field" id="custName" placeholder="Your name" />
+
+      <label class="label">WhatsApp Phone *</label>
+      <input class="field" id="custPhone" placeholder="10-digit mobile number" />
+
+      <label class="label">Delivery Address</label>
+      <textarea class="field" id="custAddress" rows="2" placeholder="House/Shop no, Street, City"></textarea>
+
+      <label class="label">Payment Option</label>
+      <select class="field" id="payMode"></select>
+
+      <div id="upiBox" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;">
+        <strong>Direct UPI Pay:</strong> <span id="upiIdText"></span>
+        <div style="margin-top:4px;"><a id="upiDeepLink" href="#" style="color:#1d4ed8;font-weight:700;">Tap to Open UPI App</a></div>
+      </div>
+
+      <label class="label">Notes (optional)</label>
+      <input class="field" id="custNotes" placeholder="Preferred delivery time..." />
+
+      <button type="button" class="submit-wa" id="sendOrderWaBtn">Send Order on WhatsApp →</button>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      store: null,
+      items: [],
+      category: 'ALL',
+      search: '',
+      cart: {},
+    };
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function decodeCompactParam(d) {
+      const b64 = d.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+      const bin = atob(b64 + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const ds = new DecompressionStream('deflate-raw');
+      const stream = new Blob([bytes]).stream().pipeThrough(ds);
+      const txt = await new Response(stream).text();
+      return JSON.parse(txt);
+    }
+
+    async function loadCatalog() {
+      const params = new URLSearchParams(window.location.search);
+      const d = params.get('d');
+      const id = params.get('id');
+      let data = null;
+
+      try {
+        if (d) {
+          data = await decodeCompactParam(d);
+        } else if (id) {
+          const driveUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+          const res = await fetch(driveUrl);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          data = await res.json();
+        } else {
+          const res = await fetch('./catalog.json');
+          if (!res.ok) throw new Error('No catalog URL parameter (?d= or ?id=) found.');
+          data = await res.json();
+        }
+      } catch (err) {
+        if (d) {
+          showError('Unable to decode storefront catalog link.');
+          return;
+        }
+        showError('Catalog could not be loaded (' + (err?.message || err) + '). Ask the store owner for an Instant Store Link (?d=...).');
+        return;
+      }
+
+      if (!data || !data.store) {
+        showError('Invalid storefront catalog payload.');
+        return;
+      }
+
+      state.store = data.store;
+      state.items = Array.isArray(data.items) ? data.items : [];
+      applyStoreHeader();
+      renderCategories();
+      renderGrid();
+    }
+
+    function showError(msg) {
+      document.getElementById('storeName').textContent = 'Storefront Unavailable';
+      document.getElementById('storeTagline').textContent = '';
+      const empty = document.getElementById('emptyState');
+      empty.style.display = 'block';
+      empty.textContent = msg;
+    }
+
+    function applyStoreHeader() {
+      const s = state.store;
+      if (s.themeColor) document.documentElement.style.setProperty('--brand', s.themeColor);
+      document.title = s.name + ' — Online Store';
+      document.getElementById('storeName').textContent = s.name;
+      document.getElementById('storeTagline').textContent = s.tagline || 'Direct WhatsApp Ordering';
+
+      const logoEl = document.getElementById('storeLogo');
+      if (s.logoDataUrl) {
+        logoEl.innerHTML = `<img src="${escapeHtml(s.logoDataUrl)}" alt="Logo" />`;
+      } else {
+        logoEl.textContent = (s.name || 'S').trim().charAt(0).toUpperCase();
+      }
+
+      const bannerEl = document.getElementById('storeBanner');
+      if (s.bannerMessage) {
+        bannerEl.textContent = s.bannerMessage;
+        bannerEl.style.display = 'block';
+      }
+
+      const paySelect = document.getElementById('payMode');
+      paySelect.innerHTML = '';
+      if (s.acceptCod !== false) paySelect.innerHTML += '<option value="COD">Cash on Delivery (COD)</option>';
+      if (s.acceptUpi && s.upiId) paySelect.innerHTML += '<option value="UPI">UPI Instant Payment</option>';
+      if (!paySelect.innerHTML) paySelect.innerHTML = '<option value="COD">Cash on Delivery</option>';
+    }
+
+    function renderCategories() {
+      const cats = ['ALL', ...new Set(state.items.map((i) => i.category || 'General'))];
+      const host = document.getElementById('catChips');
+      host.innerHTML = '';
+      cats.forEach((c) => {
+        const btn = document.createElement('button');
+        btn.className = 'cat-btn' + (state.category === c ? ' active' : '');
+        btn.textContent = c === 'ALL' ? `All (${state.items.length})` : c;
+        btn.onclick = () => { state.category = c; renderCategories(); renderGrid(); };
+        host.appendChild(btn);
+      });
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById('catalogGrid');
+      const empty = document.getElementById('emptyState');
+      const q = state.search.trim().toLowerCase();
+      const filtered = state.items.filter((i) => {
+        if (state.category !== 'ALL' && (i.category || 'General') !== state.category) return false;
+        if (!q) return true;
+        return (i.name || '').toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q) || (i.code || '').toLowerCase().includes(q);
+      });
+
+      grid.innerHTML = '';
+      if (filtered.length === 0) {
+        empty.style.display = 'block';
+        empty.textContent = 'No matching products found.';
+        return;
+      }
+      empty.style.display = 'none';
+
+      filtered.forEach((item) => {
+        const qty = state.cart[item.id] || 0;
+        const card = document.createElement('div');
+        card.className = 'card';
+        const hasMrp = Number(item.mrp) > Number(item.price);
+        card.innerHTML = `
+          <div>
+            ${item.badge ? `<span class="badge">${escapeHtml(item.badge)}</span>` : ''}
+            <div class="item-name">${escapeHtml(item.name)}</div>
+            <div class="item-meta">${escapeHtml(item.category || 'General')} • Per ${escapeHtml(item.unit || 'PCS')}</div>
+          </div>
+          <div>
+            <div class="price-row">
+              <span class="price">₹${Number(item.price || 0).toLocaleString('en-IN')}</span>
+              ${hasMrp ? `<span class="mrp">₹${Number(item.mrp).toLocaleString('en-IN')}</span>` : ''}
+            </div>
+            ${qty > 0 ? `
+              <div class="stepper">
+                <button type="button" data-act="dec">−</button>
+                <span>${qty}</span>
+                <button type="button" data-act="inc">+</button>
+              </div>
+            ` : `<button type="button" class="add-btn" data-act="inc">+ Add to Cart</button>`}
+          </div>
+        `;
+        card.querySelectorAll('[data-act]').forEach((btn) => {
+          btn.onclick = () => {
+            const act = btn.getAttribute('data-act');
+            const next = act === 'inc' ? qty + 1 : Math.max(0, qty - 1);
+            if (next === 0) delete state.cart[item.id];
+            else state.cart[item.id] = next;
+            renderGrid();
+            updateCartBar();
+          };
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function computeTotals() {
+      let count = 0;
+      let subtotal = 0;
+      const lines = [];
+      for (const [idStr, qty] of Object.entries(state.cart)) {
+        const item = state.items.find((i) => String(i.id) === String(idStr));
+        if (!item || qty <= 0) continue;
+        const amt = Math.round(qty * Number(item.price || 0) * 100) / 100;
+        count += qty;
+        subtotal += amt;
+        lines.push({ item, qty, amt });
+      }
+      const s = state.store || {};
+      const fee = Number(s.deliveryCharge || 0);
+      const freeAbove = Number(s.freeDeliveryAbove || 0);
+      const delivery = subtotal > 0 && fee > 0 && (freeAbove <= 0 || subtotal < freeAbove) ? fee : 0;
+      return { count, subtotal, delivery, total: Math.round((subtotal + delivery) * 100) / 100, lines };
+    }
+
+    function updateCartBar() {
+      const { count, total } = computeTotals();
+      const bar = document.getElementById('cartBar');
+      if (count > 0) {
+        bar.style.display = 'flex';
+        document.getElementById('cartCountLabel').textContent = `${count} item${count > 1 ? 's' : ''} in cart`;
+        document.getElementById('cartTotalLabel').textContent = `₹${total.toLocaleString('en-IN')}`;
+      } else {
+        bar.style.display = 'none';
+      }
+    }
+
+    function openCheckout() {
+      const t = computeTotals();
+      const linesEl = document.getElementById('cartLines');
+      linesEl.innerHTML = t.lines.map((l) =>
+        `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f1f5f9;">
+          <span>${escapeHtml(l.item.name)} × ${l.qty}</span>
+          <strong>₹${l.amt.toLocaleString('en-IN')}</strong>
+        </div>`
+      ).join('');
+      document.getElementById('totalsSummary').innerHTML = `
+        <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${t.subtotal.toLocaleString('en-IN')}</span></div>
+        <div style="display:flex;justify-content:space-between;"><span>Delivery</span><span>₹${t.delivery.toLocaleString('en-IN')}</span></div>
+        <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15px;margin-top:4px;color:var(--brand);"><span>Grand Total</span><span>₹${t.total.toLocaleString('en-IN')}</span></div>
+      `;
+      updateUpiPreview(t.total);
+      document.getElementById('checkoutModal').style.display = 'flex';
+    }
+
+    function updateUpiPreview(total) {
+      const mode = document.getElementById('payMode').value;
+      const box = document.getElementById('upiBox');
+      const s = state.store || {};
+      if (mode === 'UPI' && s.upiId) {
+        box.style.display = 'block';
+        document.getElementById('upiIdText').textContent = s.upiId;
+        document.getElementById('upiDeepLink').href =
+          `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.name || 'Store')}&am=${total.toFixed(2)}&cu=INR`;
+      } else {
+        box.style.display = 'none';
+      }
+    }
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderGrid();
+    });
+    document.getElementById('openCheckoutBtn').addEventListener('click', openCheckout);
+    document.getElementById('closeModalBtn').addEventListener('click', () => {
+      document.getElementById('checkoutModal').style.display = 'none';
+    });
+    document.getElementById('payMode').addEventListener('change', () => {
+      updateUpiPreview(computeTotals().total);
+    });
+
+    document.getElementById('sendOrderWaBtn').addEventListener('click', () => {
+      const name = document.getElementById('custName').value.trim();
+      const phone = document.getElementById('custPhone').value.trim();
+      const addr = document.getElementById('custAddress').value.trim();
+      const notes = document.getElementById('custNotes').value.trim();
+      const mode = document.getElementById('payMode').value;
+      if (!name || !phone) {
+        alert('Please enter your name and mobile number.');
+        return;
+      }
+      const t = computeTotals();
+      const s = state.store || {};
+      const minOrd = Number(s.minOrderAmount || 0);
+      if (minOrd > 0 && t.subtotal < minOrd) {
+        alert('Minimum order amount is ₹' + minOrd);
+        return;
+      }
+
+      const orderCode = 'WEB-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
+      const itemLines = t.lines.map((l, idx) =>
+        `${idx + 1}. ${l.item.name} × ${l.qty} @ ₹${l.item.price} = ₹${l.amt}`
+      ).join('\n');
+
+      const msg = [
+        '🛍️ NEW ONLINE ORDER',
+        `Order ID: ${orderCode}`,
+        `Customer: ${name}`,
+        `Phone: ${phone}`,
+        addr ? `Address: ${addr}` : '',
+        `Payment: ${mode}`,
+        notes ? `Notes: ${notes}` : '',
+        '',
+        itemLines,
+        '',
+        t.delivery > 0 ? `Delivery: ₹${t.delivery}` : '',
+        `Grand Total: ₹${t.total}`
+      ].filter((x) => x !== undefined).join('\n');
+
+      let waNum = String(s.whatsappNumber || '').replace(/\D/g, '');
+      if (waNum.length === 10) waNum = '91' + waNum;
+      const targetUrl = waNum
+        ? `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(targetUrl, '_blank');
+    });
+
+    loadCatalog();
+  </script>
+</body>
+</html>

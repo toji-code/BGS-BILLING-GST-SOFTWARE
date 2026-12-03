@@ -28,7 +28,10 @@ import { DataPortabilityView } from './features/data-portability/DataPortability
 import { SyncBackupView } from './features/sync-backup/SyncBackupView';
 import { ActivityLogsView } from './features/activity-logs/ActivityLogsView';
 import { UtilitiesView } from './features/utilities/UtilitiesView';
-import { MarketingView } from './features/marketing/MarketingView';
+import { WhatsAppConnectView } from './features/marketing/WhatsAppConnectView';
+import { PosterStudioView } from './features/marketing/PosterStudioView';
+import { BroadcastingDeskView } from './features/marketing/BroadcastingDeskView';
+import { OnlineStoreView } from './features/marketing/OnlineStoreView';
 import { MyCompanyView } from './features/company/MyCompanyView';
 import { useUIStore, AppRoute } from './store/ui.store';
 import { useAuthStore } from './store/auth.store';
@@ -177,7 +180,14 @@ export const App: React.FC = () => {
       case 'utilities-close-fy':
         return <UtilitiesView />;
       case 'marketing':
-        return <MarketingView />;
+      case 'marketing-poster-studio':
+        return <PosterStudioView />;
+      case 'marketing-whatsapp':
+        return <WhatsAppConnectView />;
+      case 'marketing-broadcast':
+        return <BroadcastingDeskView />;
+      case 'marketing-online-store':
+        return <OnlineStoreView />;
       case 'my-company':
         return <MyCompanyView />;
       case 'settings':

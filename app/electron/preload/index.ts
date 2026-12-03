@@ -366,10 +366,16 @@ contextBridge.exposeInMainWorld('api', {
   }) => ipcRenderer.invoke('logs:record', input),
   listActivityLogs: (filter?: any) => ipcRenderer.invoke('logs:list', filter),
 
-  // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
+  // Phase 22 + 33: WhatsApp Multi-Device & Marketing Studio APIs
   initWhatsAppSession: () => ipcRenderer.invoke('whatsapp:init-session'),
   getWhatsAppStatus: () => ipcRenderer.invoke('whatsapp:get-status'),
   logoutWhatsApp: () => ipcRenderer.invoke('whatsapp:logout'),
+  resetWhatsAppSession: () => ipcRenderer.invoke('whatsapp:reset-session'),
+  sendWhatsAppSelfTest: () => ipcRenderer.invoke('whatsapp:send-self-test'),
+  getWhatsAppAutomationSettings: () => ipcRenderer.invoke('whatsapp:get-automation-settings'),
+  saveWhatsAppAutomationSettings: (partial: any) =>
+    ipcRenderer.invoke('whatsapp:save-automation-settings', partial),
+  listWhatsAppSessionLogs: (filter?: any) => ipcRenderer.invoke('whatsapp:list-session-logs', filter),
   sendWhatsAppMessage: (payload: any) => ipcRenderer.invoke('whatsapp:send-message', payload),
   sendWhatsAppInvoicePdf: (payload: any) => ipcRenderer.invoke('whatsapp:send-invoice-pdf', payload),
   renderWhatsAppPdfBase64: (payload: any) => ipcRenderer.invoke('whatsapp:render-html-pdf-base64', payload),
@@ -388,6 +394,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('whatsapp:bulk-progress', handler);
     return () => ipcRenderer.removeListener('whatsapp:bulk-progress', handler);
   },
+  onWhatsAppStoreOrderReceived: (callback: (order: any) => void) => {
+    const handler = (_: any, order: any) => callback(order);
+    ipcRenderer.on('whatsapp:store-order-received', handler);
+    return () => ipcRenderer.removeListener('whatsapp:store-order-received', handler);
+  },
   listMarketingCampaigns: (limit?: number) => ipcRenderer.invoke('marketing:listCampaigns', limit),
   listMarketingLogs: (filter?: any) => ipcRenderer.invoke('marketing:listLogs', filter),
   listMarketingSavedDesigns: () => ipcRenderer.invoke('marketing:listSavedDesigns'),
@@ -395,6 +406,34 @@ contextBridge.exposeInMainWorld('api', {
   deleteMarketingSavedDesign: (designId: number) => ipcRenderer.invoke('marketing:deleteSavedDesign', designId),
   listMarketingDispatchInvoices: (filter?: any) => ipcRenderer.invoke('marketing:listInvoices', filter),
   listMarketingDispatchPayments: (filter?: any) => ipcRenderer.invoke('marketing:listPayments', filter),
+  recordMarketingPosterExport: (payload: any) => ipcRenderer.invoke('marketing:recordPosterExport', payload),
+
+  // Phase 33: 1-Click Online Store & Auto-Order Receiver APIs
+  getOnlineStoreConfig: () => ipcRenderer.invoke('onlineStore:getConfig'),
+  saveOnlineStoreConfig: (partial: any) => ipcRenderer.invoke('onlineStore:saveConfig', partial),
+  listOnlineStoreItems: (filter?: any) => ipcRenderer.invoke('onlineStore:listItems', filter),
+  updateOnlineStoreItemConfig: (input: any) => ipcRenderer.invoke('onlineStore:updateItemConfig', input),
+  bulkOnlineStoreVisibility: (payload: { itemIds: number[]; isVisible: boolean }) =>
+    ipcRenderer.invoke('onlineStore:bulkVisibility', payload),
+  publishOnlineStoreToDrive: () => ipcRenderer.invoke('onlineStore:publishToDrive'),
+  getOnlineStoreShareUrls: () => ipcRenderer.invoke('onlineStore:getShareUrls'),
+  openOnlineStorePreview: () => ipcRenderer.invoke('onlineStore:openPreviewBrowser'),
+  listOnlineStoreOrders: (filter?: any) => ipcRenderer.invoke('onlineStore:listOrders', filter),
+  importOnlineStoreOrderText: (payload: {
+    rawMessage: string;
+    fallbackPhone?: string;
+    fallbackName?: string;
+  }) => ipcRenderer.invoke('onlineStore:importOrderText', payload),
+  createManualOnlineStoreOrder: (payload: any) => ipcRenderer.invoke('onlineStore:createManualOrder', payload),
+  updateOnlineStoreOrderStatus: (payload: { orderId: number; status: string }) =>
+    ipcRenderer.invoke('onlineStore:updateOrderStatus', payload),
+  convertOnlineStoreOrderToInvoice: (payload: {
+    orderId: number;
+    markPaid?: boolean;
+    paymentTypeId?: number;
+    invoiceDate?: string;
+  }) => ipcRenderer.invoke('onlineStore:convertToInvoice', payload),
+  listOnlineStoreSyncLogs: (limit?: number) => ipcRenderer.invoke('onlineStore:listSyncLogs', limit),
 
   // Phase 25: Multi-PC Live Sync APIs
   getSyncStatus: () => ipcRenderer.invoke('sync:getStatus'),

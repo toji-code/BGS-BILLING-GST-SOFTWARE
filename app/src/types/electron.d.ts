@@ -1,5 +1,15 @@
 import { CloseFiscalYearInput, CloseFiscalYearResult, CompanyMeta, CompanyProfile } from './company';
 import {
+  OnlineStoreConfig,
+  OnlineStoreItemRow,
+  OnlineStoreOrder,
+  OnlineStoreOrderItem,
+  OnlineStoreOrderStatus,
+  OnlineStoreSyncLog,
+  WhatsAppAutomationSettings,
+  WhatsAppSessionLogRecord,
+} from './marketing';
+import {
   CompanyHubAnalytics,
   CompanyHubAnalyticsPeriod,
   PublishSocialPostInput,
@@ -606,10 +616,21 @@ export interface ElectronAPI {
     error?: string;
   }>;
 
-  // Phase 22: WhatsApp Multi-Device & Marketing Studio APIs
+  // Phase 22 + 33: WhatsApp Multi-Device & Marketing Studio APIs
   initWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;
   getWhatsAppStatus: () => Promise<any>;
   logoutWhatsApp: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  resetWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  sendWhatsAppSelfTest: () => Promise<{ success: boolean; error?: string }>;
+  getWhatsAppAutomationSettings: () => Promise<WhatsAppAutomationSettings>;
+  saveWhatsAppAutomationSettings: (
+    partial: Partial<WhatsAppAutomationSettings>
+  ) => Promise<{ success: boolean; settings?: WhatsAppAutomationSettings; error?: string }>;
+  listWhatsAppSessionLogs: (filter?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+  }) => Promise<WhatsAppSessionLogRecord[]>;
   sendWhatsAppMessage: (payload: any) => Promise<{ success: boolean; logId?: number; sanitizedPhone?: string; error?: string }>;
   sendWhatsAppInvoicePdf: (payload: any) => Promise<{ success: boolean; error?: string; pdfPath?: string }>;
   renderWhatsAppPdfBase64: (payload: {
@@ -632,6 +653,7 @@ export interface ElectronAPI {
   openWhatsAppFallback: (payload: any) => Promise<{ success: boolean; url?: string; sanitizedPhone?: string; error?: string }>;
   onWhatsAppStatusChanged: (callback: (state: any) => void) => () => void;
   onWhatsAppBulkProgress: (callback: (progress: any) => void) => () => void;
+  onWhatsAppStoreOrderReceived: (callback: (order: OnlineStoreOrder) => void) => () => void;
   listMarketingCampaigns: (limit?: number) => Promise<any[]>;
   listMarketingLogs: (filter?: any) => Promise<any[]>;
   listMarketingSavedDesigns: () => Promise<any[]>;
@@ -639,6 +661,90 @@ export interface ElectronAPI {
   deleteMarketingSavedDesign: (designId: number) => Promise<{ success: boolean; error?: string }>;
   listMarketingDispatchInvoices: (filter?: any) => Promise<any[]>;
   listMarketingDispatchPayments: (filter?: any) => Promise<any[]>;
+  recordMarketingPosterExport: (payload: {
+    action: string;
+    attachmentName: string;
+    headline?: string;
+  }) => Promise<{ success: boolean; logId?: number; error?: string }>;
+
+  // Phase 33: 1-Click Online Store & Auto-Order Receiver APIs
+  getOnlineStoreConfig: () => Promise<{ success: boolean; config?: OnlineStoreConfig; error?: string }>;
+  saveOnlineStoreConfig: (
+    partial: Partial<OnlineStoreConfig>
+  ) => Promise<{ success: boolean; config?: OnlineStoreConfig; error?: string }>;
+  listOnlineStoreItems: (filter?: {
+    search?: string;
+    onlyVisible?: boolean;
+    category?: string;
+  }) => Promise<OnlineStoreItemRow[]>;
+  updateOnlineStoreItemConfig: (input: {
+    itemId: number;
+    isVisible?: boolean;
+    storePriceOverride?: number | null;
+    storeDescription?: string;
+    badgeText?: string;
+    sortOrder?: number;
+  }) => Promise<{ success: boolean; item?: OnlineStoreItemRow | null; error?: string }>;
+  bulkOnlineStoreVisibility: (payload: {
+    itemIds: number[];
+    isVisible: boolean;
+  }) => Promise<{ success: boolean; updated?: number; error?: string }>;
+  publishOnlineStoreToDrive: () => Promise<{
+    success: boolean;
+    fileId?: string;
+    publicUrl?: string;
+    hostedUrl?: string;
+    compactLinkUrl?: string;
+    qrDataUrl?: string;
+    itemsCount?: number;
+    error?: string;
+  }>;
+  getOnlineStoreShareUrls: () => Promise<{
+    success: boolean;
+    previewUrl?: string;
+    hostedUrl?: string;
+    compactLinkUrl?: string;
+    driveDirectUrl?: string;
+    qrDataUrl?: string;
+    error?: string;
+  }>;
+  openOnlineStorePreview: () => Promise<{ success: boolean; url?: string; error?: string }>;
+  listOnlineStoreOrders: (filter?: {
+    status?: string;
+    search?: string;
+    limit?: number;
+  }) => Promise<OnlineStoreOrder[]>;
+  importOnlineStoreOrderText: (payload: {
+    rawMessage: string;
+    fallbackPhone?: string;
+    fallbackName?: string;
+  }) => Promise<{ success: boolean; order?: OnlineStoreOrder; error?: string }>;
+  createManualOnlineStoreOrder: (payload: {
+    customerName: string;
+    customerPhone: string;
+    customerAddress?: string;
+    customerNotes?: string;
+    paymentMode?: 'COD' | 'UPI' | 'PAY_LATER';
+    deliveryCharge?: number;
+    items: OnlineStoreOrderItem[];
+  }) => Promise<{ success: boolean; order?: OnlineStoreOrder; error?: string }>;
+  updateOnlineStoreOrderStatus: (payload: {
+    orderId: number;
+    status: OnlineStoreOrderStatus;
+  }) => Promise<{ success: boolean; order?: OnlineStoreOrder | null; error?: string }>;
+  convertOnlineStoreOrderToInvoice: (payload: {
+    orderId: number;
+    markPaid?: boolean;
+    paymentTypeId?: number;
+    invoiceDate?: string;
+  }) => Promise<{
+    success: boolean;
+    order?: OnlineStoreOrder;
+    txnId?: number;
+    refNumber?: string;
+    error?: string;
+  }>;
+  listOnlineStoreSyncLogs: (limit?: number) => Promise<OnlineStoreSyncLog[]>;
 
   // Phase 25: Multi-PC Live Sync APIs
   getSyncStatus: () => Promise<{ success: boolean; status?: SyncStatusSnapshot; error?: string }>;

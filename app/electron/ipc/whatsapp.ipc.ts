@@ -1,5 +1,6 @@
 import { ipcMain, shell } from 'electron';
 import {
+  WhatsAppAutomationSettings,
   WhatsAppSendBulkRequest,
   WhatsAppSendSingleRequest,
 } from '../../src/types/marketing';
@@ -33,6 +34,44 @@ export function registerWhatsAppIPC(): void {
       return { success: true, state };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  ipcMain.handle('whatsapp:reset-session', async () => {
+    try {
+      const state = await WhatsAppService.resetSession();
+      return { success: true, state };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  ipcMain.handle('whatsapp:send-self-test', async () => {
+    return WhatsAppService.sendSelfTestMessage();
+  });
+
+  ipcMain.handle('whatsapp:get-automation-settings', async () => {
+    return WhatsAppService.getAutomationSettings();
+  });
+
+  ipcMain.handle(
+    'whatsapp:save-automation-settings',
+    async (_, partial: Partial<WhatsAppAutomationSettings>) => {
+      try {
+        const settings = WhatsAppService.saveAutomationSettings(partial);
+        return { success: true, settings };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle('whatsapp:list-session-logs', async (_, filter?: any) => {
+    try {
+      return repo.listSessionLogs(filter);
+    } catch (err) {
+      console.error('[IPC] whatsapp:list-session-logs error:', err);
+      return [];
     }
   });
 
@@ -184,6 +223,27 @@ export function registerWhatsAppIPC(): void {
     } catch (err) {
       console.error('[IPC] marketing:listPayments error:', err);
       return [];
+    }
+  });
+
+  ipcMain.handle('marketing:recordPosterExport', async (_, payload: {
+    action: string;
+    attachmentName: string;
+    headline?: string;
+  }) => {
+    try {
+      const logId = repo.createCampaignLog({
+        partyName: payload.action || 'Poster Studio Export',
+        phoneNumber: '',
+        messageType: 'POSTER_EXPORT',
+        refNumber: payload.action || 'EXPORT',
+        attachmentName: payload.attachmentName || 'poster.png',
+        messagePreview: payload.headline || 'Exported promotional poster',
+        status: 'SENT',
+      });
+      return { success: true, logId };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err) };
     }
   });
 }
