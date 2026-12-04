@@ -43,7 +43,13 @@ import {
   TrialBalanceItem,
 } from '../../types/ledger';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
-import { TransactionFilterBar, StandardDatePreset, getPresetDateRange } from '../../components/common/TransactionFilterBar';
+import {
+  TransactionFilterBar,
+  StandardDatePreset,
+  getPresetDateRange,
+  resolveConfiguredDatePreset,
+} from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { CalendarDatePicker } from '../../components/common/CalendarDatePicker';
 import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrintPreviewModal';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
@@ -139,9 +145,11 @@ export const AccountingView: React.FC = () => {
   const [duplicateVoucher, setDuplicateVoucher] = useState<JournalEntry | null>(null);
 
   // DayBook Filter & Action Menu State
-  const defaultRange = useMemo(() => getPresetDateRange('this_year'), []);
+  const configuredAccountingPeriod = useAppSettingsStore((s) => s.settings.default_period_accounting);
+  const resolvedAccountingPreset = resolveConfiguredDatePreset(configuredAccountingPeriod, 'this_year');
+  const defaultRange = useMemo(() => getPresetDateRange(resolvedAccountingPreset), [resolvedAccountingPreset]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activePreset, setActivePreset] = useState<StandardDatePreset>('this_year');
+  const [activePreset, setActivePreset] = useState<StandardDatePreset>(resolvedAccountingPreset);
   const [startDate, setStartDate] = useState(defaultRange.startDate);
   const [endDate, setEndDate] = useState(defaultRange.endDate);
   const [voucherFilter, setVoucherFilter] = useState<string>('ALL');
@@ -155,7 +163,7 @@ export const AccountingView: React.FC = () => {
     INCOME: true,
     EXPENSE: true,
   });
-  const [ledgerPreset, setLedgerPreset] = useState<StandardDatePreset>('this_year');
+  const [ledgerPreset, setLedgerPreset] = useState<StandardDatePreset>(resolvedAccountingPreset);
   const [ledgerStart, setLedgerStart] = useState(defaultRange.startDate);
   const [ledgerEnd, setLedgerEnd] = useState(defaultRange.endDate);
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -163,6 +171,17 @@ export const AccountingView: React.FC = () => {
   // Trial Balance View Options
   const [trialAsOfDate, setTrialAsOfDate] = useState<string>(toLocalYMD(new Date()));
   const [trialStartDate, setTrialStartDate] = useState<string>(defaultRange.startDate);
+
+  useEffect(() => {
+    const nextRange = getPresetDateRange(resolvedAccountingPreset);
+    setActivePreset(resolvedAccountingPreset);
+    setStartDate(nextRange.startDate);
+    setEndDate(nextRange.endDate);
+    setLedgerPreset(resolvedAccountingPreset);
+    setLedgerStart(nextRange.startDate);
+    setLedgerEnd(nextRange.endDate);
+    setTrialStartDate(nextRange.startDate);
+  }, [resolvedAccountingPreset]);
   const [trialViewMode, setTrialViewMode] = useState<'detailed' | 'grouped'>('detailed');
   const [trialSixCol, setTrialSixCol] = useState<boolean>(false);
 

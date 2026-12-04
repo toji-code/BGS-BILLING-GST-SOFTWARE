@@ -38,6 +38,13 @@ import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { ForeignCurrencyConfig } from '../../types/settings';
 import { resolveEffectiveUpi } from '../../utils/print-calculations';
 import { normalizeRole, ROLE_SWITCH_RULES_SUMMARY } from '../../utils/role-permissions';
+import { BASE_CURRENCY_OPTIONS } from '../../utils/currency';
+import {
+  CUSTOMIZABLE_SHORTCUT_ACTIONS,
+  CustomShortcutBinding,
+  normalizeKeyboardComboFromEvent,
+  parseCustomShortcuts,
+} from '../../utils/keyboard-shortcuts';
 
 interface AdvProps {
   highlightKey?: string | null;
@@ -1192,11 +1199,13 @@ export const AccountingSettingsTab: React.FC<AdvProps> = ({ highlightKey }) => {
 };
 
 export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
-  const { getBool, getVal, setSetting } = useAppSettingsStore();
+  const { getBool, getVal, setSetting, setManySettings } = useAppSettingsStore();
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
   const [newRate, setNewRate] = useState('');
+  const [fxSyncStatus, setFxSyncStatus] = useState<string | null>(null);
+  const [fxSyncing, setFxSyncing] = useState(false);
 
   const currencies = useMemo<ForeignCurrencyConfig[]>(() => {
     try {
@@ -1209,6 +1218,44 @@ export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
 
   const persistCurrencies = (next: ForeignCurrencyConfig[]) => {
     void setSetting('currency_rates_json', JSON.stringify(next));
+  };
+
+  const baseCode = String(getVal('currency_base_code', 'INR')).toUpperCase();
+
+  const handleBaseCurrencyChange = (nextCode: string) => {
+    const matched = BASE_CURRENCY_OPTIONS.find((b) => b.code === nextCode);
+    void setManySettings({
+      currency_base_code: nextCode,
+      app_currency_symbol: matched?.symbol || nextCode,
+      app_number_system: matched?.numberSystem || 'international',
+    });
+  };
+
+  const handleFetchLiveRates = async () => {
+    setFxSyncing(true);
+    setFxSyncStatus(null);
+    try {
+      const res = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(baseCode)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      const rates = json?.rates || {};
+      let updatedCount = 0;
+      const next = currencies.map((c) => {
+        const perBase = Number(rates[c.code.toUpperCase()]);
+        if (perBase > 0) {
+          updatedCount++;
+          const rateToBase = Math.round((1 / perBase) * 10000) / 10000;
+          return { ...c, rateToInr: rateToBase };
+        }
+        return c;
+      });
+      persistCurrencies(next);
+      setFxSyncStatus(`Updated ${updatedCount} live exchange rate(s) against 1 ${baseCode}.`);
+    } catch {
+      setFxSyncStatus('Could not reach live FX feed right now — manual rates below remain active.');
+    } finally {
+      setFxSyncing(false);
+    }
   };
 
   const handleAddCurrency = () => {
@@ -1244,16 +1291,68 @@ export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-foreground">
-                  Multi-Currency Export / Import Billing
+                  Multi-Currency Billing &amp; Functional Currency Control
                 </h3>
                 <p className="text-[11px] text-muted-foreground">
-                  Base Functional Currency: <strong>INR (₹ Indian Rupee)</strong> • Ledger posting converts using active rate.
+                  Choose your Base Functional Currency, toggle foreign currency conversion on bills/POS, and customize where currency switch buttons appear.
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="text-[11px]">
-              Base: {getVal('currency_base_code', 'INR')}
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={fxSyncing}
+                onClick={() => void handleFetchLiveRates()}
+                className="h-7 text-[11px]"
+              >
+                {fxSyncing ? 'Updating Rates...' : 'Fetch Live Rates'}
+              </Button>
+              <Badge variant="outline" className="text-[11px]">
+                Base: {baseCode} ({getVal('app_currency_symbol', '₹')})
+              </Badge>
+            </div>
+          </div>
+
+          {fxSyncStatus && (
+            <div className="px-3 py-2 rounded-lg border border-border bg-secondary/40 text-[11px] font-medium text-foreground">
+              {fxSyncStatus}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Base Functional Currency (Accounting &amp; Default Symbol)
+              </label>
+              <select
+                value={baseCode}
+                onChange={(e) => handleBaseCurrencyChange(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+              >
+                {BASE_CURRENCY_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.symbol} — {opt.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Foreign Currency Display Style
+              </label>
+              <select
+                value={getVal('currency_display_mode', 'dual_currency')}
+                onChange={(e) => void setSetting('currency_display_mode', e.target.value)}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+              >
+                <option value="dual_currency">Dual Currency — $100.00 (₹8,450.00)</option>
+                <option value="foreign_primary">Foreign Currency Primary — $100.00</option>
+                <option value="base_only">Base Ledger Currency Only — ₹8,450.00</option>
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1261,17 +1360,52 @@ export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
               checked={getBool('currency_multi_enabled', false)}
               onChange={(v) => void setSetting('currency_multi_enabled', v)}
               label="Enable Multi-Currency Billing"
+              description="Activates currency switcher buttons & live conversion"
             />
             <SettingToggleRow
               checked={getBool('currency_auto_forex_gain_loss', true)}
               onChange={(v) => void setSetting('currency_auto_forex_gain_loss', v)}
               label="Auto-Calculate Forex Gain / Loss"
+              description="Convert bill totals cleanly to base ledger"
             />
             <SettingToggleRow
               checked={getBool('currency_live_exchange', false)}
               onChange={(v) => void setSetting('currency_live_exchange', v)}
-              label="Prefer Live RBI / Reference Rates"
+              label="Allow Per-Bill Exchange Rate Edit"
+              description="Customize exchange rate directly while creating invoices"
             />
+          </div>
+
+          <div className="pt-3 border-t border-border space-y-2">
+            <div className="text-xs font-bold text-foreground">
+              Where &amp; When to Show Different Currency Switcher
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <SettingToggleRow
+                checked={getBool('currency_enable_sales', true)}
+                onChange={(v) => void setSetting('currency_enable_sales', v)}
+                label="Sale Invoices & Quotes"
+                description="Show Currency switcher in Sale forms"
+              />
+              <SettingToggleRow
+                checked={getBool('currency_enable_purchase', true)}
+                onChange={(v) => void setSetting('currency_enable_purchase', v)}
+                label="Purchase Bills & POs"
+                description="Show Currency switcher in Purchase forms"
+              />
+              <SettingToggleRow
+                checked={getBool('currency_enable_pos', false)}
+                onChange={(v) => void setSetting('currency_enable_pos', v)}
+                label="Counter POS Terminal"
+                description="Allow FX payable view in POS"
+              />
+              <SettingToggleRow
+                checked={getBool('currency_enable_reports', true)}
+                onChange={(v) => void setSetting('currency_enable_reports', v)}
+                label="Reports & Export Views"
+                description="Include FX currency conversion hints"
+              />
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -1482,10 +1616,10 @@ export const UsersSecuritySettingsTab: React.FC<AdvProps> = ({ highlightKey }) =
 
             <div className="space-y-1">
               <SettingToggleRow
-                checked={getBool('owner_require_password_on_startup', true)}
+                checked={getBool('owner_require_password_on_startup', false)}
                 onChange={(v) => void setSetting('owner_require_password_on_startup', v)}
                 label="Require Owner PIN / Password Every Time Owner Opens App"
-                description="Once Owner password is set, Owner must enter PIN/Password before using the app on every launch"
+                description="OFF by default. Toggle ON if you want Master Owner prompted for PIN/Password every startup"
                 highlight={highlightKey === 'owner_require_password_on_startup'}
               />
             </div>
@@ -1595,18 +1729,61 @@ const SHORTCUT_GROUPS: Array<{
   {
     group: 'POS Terminal & Navigation',
     items: [
+      { keys: 'Esc × 2', action: 'Exit Full-Screen Sale, Purchase & POS Pages', scope: 'Full-Screen Forms' },
       { keys: 'Ctrl + K', action: 'Global Command Search (Parties, Items, Bills)', scope: 'Global' },
       { keys: 'Ctrl + S', action: 'Save Active Invoice / Form', scope: 'Voucher Forms' },
       { keys: 'Ctrl + P', action: 'Open Universal Print Preview', scope: 'Active Document' },
       { keys: 'F1 / F2 / F3', action: 'POS Customer / Catalog Grid / Barcode Focus', scope: 'Counter POS' },
       { keys: 'F8 / F9', action: 'Hold Current Bill / Checkout & Print', scope: 'Counter POS' },
-      { keys: 'Esc', action: 'Close Active Modal / Share Sheet / Dialog', scope: 'Global' },
+      { keys: 'Esc', action: 'Close Active Modal / Share Sheet / Dropdown', scope: 'Global' },
     ],
   },
 ];
 
-export const KeyboardShortcutsSettingsTab: React.FC<AdvProps> = () => {
+export const KeyboardShortcutsSettingsTab: React.FC<AdvProps> = ({ highlightKey }) => {
   const { getBool, getVal, setSetting } = useAppSettingsStore();
+  const [selectedActionId, setSelectedActionId] = useState<string>(
+    CUSTOMIZABLE_SHORTCUT_ACTIONS[0].id
+  );
+  const [recordedCombo, setRecordedCombo] = useState<string>('');
+  const [isRecordingKey, setIsRecordingKey] = useState<boolean>(false);
+  const [customNote, setCustomNote] = useState<string>('');
+  const [shortcutFeedback, setShortcutFeedback] = useState<string | null>(null);
+
+  const customBindings = useMemo<CustomShortcutBinding[]>(
+    () => parseCustomShortcuts(getVal('shortcuts_custom_bindings_json', '[]')),
+    [getVal]
+  );
+
+  const persistBindings = (next: CustomShortcutBinding[]) => {
+    void setSetting('shortcuts_custom_bindings_json', JSON.stringify(next));
+  };
+
+  const handleAddCustomBinding = () => {
+    setShortcutFeedback(null);
+    const combo = recordedCombo.trim();
+    if (!combo) {
+      setShortcutFeedback('Click the key recorder box and press a key combination first (e.g. Alt+Q, Ctrl+Shift+S, F4).');
+      return;
+    }
+    const actionMeta = CUSTOMIZABLE_SHORTCUT_ACTIONS.find((a) => a.id === selectedActionId);
+    const filtered = customBindings.filter((b) => b.combo.toLowerCase() !== combo.toLowerCase());
+    const next: CustomShortcutBinding[] = [
+      ...filtered,
+      {
+        id: `sc-${Date.now()}`,
+        actionId: selectedActionId,
+        combo,
+        label: customNote.trim() || actionMeta?.label || selectedActionId,
+        enabled: true,
+      },
+    ];
+    persistBindings(next);
+    setRecordedCombo('');
+    setCustomNote('');
+    setIsRecordingKey(false);
+    setShortcutFeedback(`Saved custom shortcut "${combo}" → ${actionMeta?.label || selectedActionId}`);
+  };
 
   return (
     <div className="space-y-5 max-w-5xl text-xs">
@@ -1615,12 +1792,19 @@ export const KeyboardShortcutsSettingsTab: React.FC<AdvProps> = () => {
           <div className="flex items-center justify-between border-b border-border pb-2">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Keyboard className="w-4 h-4 text-primary" />
-              Hotkey Preferences &amp; App Shortcut Reference
+              Hotkey &amp; Exit Navigation Preferences
             </h3>
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <SettingToggleRow
+              checked={getBool('shortcuts_double_esc_exit', true)}
+              onChange={(v) => void setSetting('shortcuts_double_esc_exit', v)}
+              label="Press Esc Twice (Esc × 2) to Exit Full-Screen Bill & POS Pages"
+              description="Enabled by default. Double-tapping Esc exits Sale Bill, Purchase Bill & POS screens cleanly"
+              highlight={highlightKey === 'shortcuts_double_esc_exit'}
+            />
             <SettingToggleRow
               checked={getBool('shortcuts_show_button_hints', true)}
               onChange={(v) => void setSetting('shortcuts_show_button_hints', v)}
@@ -1634,6 +1818,165 @@ export const KeyboardShortcutsSettingsTab: React.FC<AdvProps> = () => {
               description="Allow rapid cashier checkout without mouse navigation"
             />
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Customizable Keyboard Shortcuts Builder */}
+      <Card className="border-border shadow-sm bg-card">
+        <CardContent className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <div>
+              <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Plus className="w-4 h-4 text-primary" />
+                Add Your Own Custom Keyboard Shortcuts
+              </h4>
+              <p className="text-[11px] text-muted-foreground">
+                Add custom hotkeys alongside built-in defaults (modifier + key like <kbd className="font-mono">Alt+Q</kbd>, <kbd className="font-mono">Ctrl+Shift+B</kbd>, or <kbd className="font-mono">F4</kbd>).
+              </p>
+            </div>
+            {customBindings.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => persistBindings([])}
+                className="h-7 text-[11px] text-rose-600 hover:bg-rose-500/10"
+              >
+                Clear All Custom
+              </Button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+            <div className="md:col-span-4">
+              <label className="text-[11px] font-semibold text-foreground block mb-1">
+                Action / Page to Trigger
+              </label>
+              <select
+                value={selectedActionId}
+                onChange={(e) => setSelectedActionId(e.target.value)}
+                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+              >
+                {CUSTOMIZABLE_SHORTCUT_ACTIONS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    [{a.category}] {a.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="text-[11px] font-semibold text-foreground block mb-1">
+                Record Key Combination
+              </label>
+              <input
+                type="text"
+                readOnly
+                value={isRecordingKey ? 'Press keys now...' : recordedCombo}
+                placeholder="Click & press e.g. Alt+Q"
+                onFocus={() => setIsRecordingKey(true)}
+                onBlur={() => setIsRecordingKey(false)}
+                onKeyDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const combo = normalizeKeyboardComboFromEvent(e);
+                  if (combo) {
+                    setRecordedCombo(combo);
+                    setIsRecordingKey(false);
+                    setShortcutFeedback(null);
+                  }
+                }}
+                className={`w-full h-8 px-2.5 text-xs font-mono font-bold border rounded-md cursor-pointer focus:outline-none ${
+                  isRecordingKey
+                    ? 'border-primary ring-2 ring-primary/30 bg-primary/5 text-primary'
+                    : 'border-border bg-background text-foreground'
+                }`}
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label className="text-[11px] font-semibold text-foreground block mb-1">
+                Optional Note / Label
+              </label>
+              <Input
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="e.g. Fast Cash Sale"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleAddCustomBinding}
+                className="w-full h-8 text-xs font-bold gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Key
+              </Button>
+            </div>
+          </div>
+
+          {shortcutFeedback && (
+            <div className="px-3 py-2 rounded-lg border border-border bg-secondary/40 text-[11px] font-medium text-foreground">
+              {shortcutFeedback}
+            </div>
+          )}
+
+          {customBindings.length === 0 ? (
+            <div className="text-center py-4 border border-dashed border-border rounded-xl text-[11px] text-muted-foreground">
+              No custom shortcuts added yet. Built-in shortcuts below remain active at all times.
+            </div>
+          ) : (
+            <div className="border border-border rounded-xl divide-y divide-border overflow-hidden">
+              {customBindings.map((b) => {
+                const actionMeta = CUSTOMIZABLE_SHORTCUT_ACTIONS.find((a) => a.id === b.actionId);
+                return (
+                  <div
+                    key={b.id}
+                    className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-background/60"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={b.enabled !== false}
+                        onChange={(e) => {
+                          const next = customBindings.map((item) =>
+                            item.id === b.id ? { ...item, enabled: e.target.checked } : item
+                          );
+                          persistBindings(next);
+                        }}
+                        className="rounded border-border text-primary cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">
+                          {b.label || actionMeta?.label || b.actionId}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Action: {actionMeta?.label || b.actionId}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <kbd className="px-2.5 py-1 rounded bg-primary/10 border border-primary/30 font-mono text-[11px] font-bold text-primary">
+                        {b.combo}
+                      </kbd>
+                      <button
+                        type="button"
+                        onClick={() => persistBindings(customBindings.filter((item) => item.id !== b.id))}
+                        className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded"
+                        title="Remove custom shortcut"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 

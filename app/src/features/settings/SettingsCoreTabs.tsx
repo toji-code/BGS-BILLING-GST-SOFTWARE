@@ -547,10 +547,10 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
             </div>
 
             <SettingToggleRow
-              checked={getBool('owner_require_password_on_startup', true)}
+              checked={getBool('owner_require_password_on_startup', false)}
               onChange={(val) => void setSetting('owner_require_password_on_startup', val)}
               label="Require Owner PIN / Password on Every Startup"
-              description="Whenever the app opens on Master Owner (with a password set), ask for Owner Password/PIN before opening"
+              description="OFF by default. When turned ON, launching on Master Owner requires Owner Password/PIN first"
               highlight={isHi('owner_require_password_on_startup')}
             />
 
@@ -586,6 +586,55 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
           </CardContent>
         </Card>
       </div>
+
+      {/* Default Analytics & Module Date/Time Period Filters */}
+      <Card
+        className={`border-border shadow-sm bg-card ${
+          isHi('default_period_home') ? 'ring-2 ring-amber-400/70' : ''
+        }`}
+      >
+        <CardContent className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Default Time Period Filters Across Pages
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Choose the default date range loaded automatically on Home Analytics, Sales, Purchases, Reports &amp; Accounting.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {[
+              { key: 'default_period_home', label: 'Home Analytics', fallback: 'this_month', extra: false },
+              { key: 'default_period_sales', label: 'Sale Pages', fallback: 'this_month', extra: false },
+              { key: 'default_period_purchase', label: 'Purchase Pages', fallback: 'this_month', extra: false },
+              { key: 'default_period_reports', label: 'Reports Suite', fallback: 'this_month', extra: true },
+              { key: 'default_period_accounting', label: 'Accounting Books', fallback: 'this_year', extra: false },
+            ].map((item) => (
+              <div key={item.key}>
+                <label className="text-xs font-semibold text-foreground block mb-1">{item.label}</label>
+                <select
+                  value={getVal(item.key, item.fallback)}
+                  onChange={(e) => void setSetting(item.key, e.target.value)}
+                  className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="today">Today</option>
+                  <option value="this_week">This Week</option>
+                  <option value="this_month">This Month</option>
+                  <option value="last_month">Last Month</option>
+                  <option value="this_quarter">This Quarter</option>
+                  <option value="half_year">Half Year (6 Months)</option>
+                  <option value="this_year">This Year</option>
+                  {item.extra && <option value="this_fy">This Financial Year</option>}
+                  {item.extra && <option value="all_time">All Time</option>}
+                </select>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 };

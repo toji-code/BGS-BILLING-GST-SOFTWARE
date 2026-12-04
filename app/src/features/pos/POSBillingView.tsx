@@ -43,6 +43,8 @@ import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
 import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 import { buildPrintableHtmlDocument, resolveEffectiveUpi } from '../../utils/print-calculations';
+import { CurrencySelectorPill } from '../../components/common/CurrencySelectorPill';
+import { formatMultiCurrencyValue, getBaseCurrencyMeta } from '../../utils/currency';
 import { Item } from '../../types/item';
 import { Party } from '../../types/party';
 import { Modal } from '../../components/ui/modal';
@@ -183,6 +185,9 @@ export const POSBillingView: React.FC = () => {
   const [quickCustName, setQuickCustName] = useState('');
   const [quickCustPhone, setQuickCustPhone] = useState('');
   const [batchPickerItem, setBatchPickerItem] = useState<Item | null>(null);
+  const [selectedCurrencyCode, setSelectedCurrencyCode] = useState<string>(
+    () => String(useAppSettingsStore.getState().settings.currency_base_code || 'INR')
+  );
   const [salesmen, setSalesmen] = useState<Array<{ salesman_id: number; name: string }>>([]);
   const [liveUpiQrDataUrl, setLiveUpiQrDataUrl] = useState<string>('');
 
@@ -523,6 +528,22 @@ export const POSBillingView: React.FC = () => {
     }
   };
 
+  // Double-Esc global exit handler
+  const doubleEscHandlerRef = useRef<() => void>(() => undefined);
+  doubleEscHandlerRef.current = () => {
+    if (showCloseConfirm) {
+      setShowCloseConfirm(false);
+      setCurrentRoute('sales-pos');
+    } else {
+      handleExitPOS();
+    }
+  };
+  useEffect(() => {
+    const onDoubleEsc = () => doubleEscHandlerRef.current();
+    window.addEventListener('bgs:double-esc-exit', onDoubleEsc);
+    return () => window.removeEventListener('bgs:double-esc-exit', onDoubleEsc);
+  }, []);
+
   // F1-F12 + Ctrl+Enter Global POS Hotkeys
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -593,6 +614,7 @@ export const POSBillingView: React.FC = () => {
             variant="outline"
             size="sm"
             onClick={handleExitPOS}
+            title="Exit POS Screen (or Press Esc Twice)"
             className="h-8 text-xs gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -1459,8 +1481,27 @@ export const POSBillingView: React.FC = () => {
                 <span className="text-2xl font-black font-mono text-primary leading-none">
                   ₹{totals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
+                {posSettings.currency_multi_enabled === '1' &&
+                  posSettings.currency_enable_pos === '1' &&
+                  selectedCurrencyCode.toUpperCase() !== getBaseCurrencyMeta(posSettings).code.toUpperCase() && (
+                    <span className="block text-[11px] font-mono font-bold text-blue-600 dark:text-blue-400 mt-0.5">
+                      {formatMultiCurrencyValue(totals.grandTotal, posSettings, selectedCurrencyCode)}
+                    </span>
+                  )}
               </div>
             </div>
+
+            {posSettings.currency_multi_enabled === '1' && posSettings.currency_enable_pos === '1' && (
+              <div className="flex items-center justify-end">
+                <CurrencySelectorPill
+                  scope="pos"
+                  selectedCode={selectedCurrencyCode}
+                  onChangeCode={setSelectedCurrencyCode}
+                  amountInBase={totals.grandTotal}
+                  compact
+                />
+              </div>
+            )}
 
             {/* Payment Settlement Toggle (Default: Received / Paid in Full, optional Mark as Unpaid) */}
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-background border border-border">

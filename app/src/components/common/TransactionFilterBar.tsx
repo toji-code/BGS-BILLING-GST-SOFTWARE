@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
 import { DateRangePickers } from './CalendarDatePicker';
 import { toLocalYMD } from '../../utils/date';
@@ -61,6 +61,53 @@ export function getPresetDateRange(preset: Exclude<StandardDatePreset, 'custom'>
       return { startDate: `${now.getFullYear()}-01-01`, endDate: todayStr };
     }
   }
+}
+
+const VALID_STANDARD_PRESETS: ReadonlySet<string> = new Set([
+  'today',
+  'this_week',
+  'this_month',
+  'last_month',
+  'this_quarter',
+  'half_year',
+  'this_year',
+]);
+
+export function resolveConfiguredDatePreset(
+  rawValue: string | undefined | null,
+  fallback: Exclude<StandardDatePreset, 'custom'> = 'this_month'
+): Exclude<StandardDatePreset, 'custom'> {
+  const val = String(rawValue || '').trim();
+  return VALID_STANDARD_PRESETS.has(val)
+    ? (val as Exclude<StandardDatePreset, 'custom'>)
+    : fallback;
+}
+
+export function useConfiguredDateRangeState(
+  configuredValue: string | undefined,
+  fallback: Exclude<StandardDatePreset, 'custom'> = 'this_month'
+) {
+  const resolved = resolveConfiguredDatePreset(configuredValue, fallback);
+  const initialRange = useMemo(() => getPresetDateRange(resolved), [resolved]);
+  const [dateFilter, setDateFilter] = useState<StandardDatePreset>(resolved);
+  const [customStartDate, setCustomStartDate] = useState<string>(initialRange.startDate);
+  const [customEndDate, setCustomEndDate] = useState<string>(initialRange.endDate);
+
+  useEffect(() => {
+    const nextRange = getPresetDateRange(resolved);
+    setDateFilter(resolved);
+    setCustomStartDate(nextRange.startDate);
+    setCustomEndDate(nextRange.endDate);
+  }, [resolved]);
+
+  return {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  };
 }
 
 interface TransactionFilterBarProps {

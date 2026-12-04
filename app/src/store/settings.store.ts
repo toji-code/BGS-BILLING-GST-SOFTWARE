@@ -89,6 +89,11 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   sidebar_show_reports: '1',
   sidebar_show_manufacturing: '1',
   app_startup_page: 'dashboard',
+  default_period_home: 'this_month', // 'today' | 'this_week' | 'this_month' | 'last_month' | 'this_quarter' | 'half_year' | 'this_year'
+  default_period_sales: 'this_month',
+  default_period_purchase: 'this_month',
+  default_period_reports: 'this_month', // + 'this_fy' | 'all_time'
+  default_period_accounting: 'this_year',
   app_number_system: 'indian', // 'indian' | 'international'
   app_date_format: 'DD-MM-YYYY', // 'DD-MM-YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'DD MMM YYYY'
   app_amount_decimals: '2',
@@ -99,7 +104,7 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   app_inactivity_lock_mins: '0', // '0' = Never
   app_passcode_enabled: '0',
   startup_default_user_id: 'last', // 'last' | 'owner' | '<user_id>'
-  owner_require_password_on_startup: '1', // '1' = Prompt Owner PIN/Password every time app opens on Owner
+  owner_require_password_on_startup: '0', // '0' = OFF by default; only prompt Owner PIN/Password on launch when enabled
   app_auto_backup: '1',
   app_audit_trail: '1',
   app_gstin_validation_enabled: '1',
@@ -243,11 +248,18 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   currency_base_code: 'INR',
   currency_live_exchange: '0',
   currency_auto_forex_gain_loss: '1',
+  currency_enable_sales: '1',
+  currency_enable_purchase: '1',
+  currency_enable_pos: '0',
+  currency_enable_reports: '1',
+  currency_display_mode: 'dual_currency', // 'dual_currency' | 'foreign_primary' | 'base_only'
   currency_rates_json: JSON.stringify(DEFAULT_FOREIGN_CURRENCIES),
 
   // 12. KEYBOARD SHORTCUTS
   shortcuts_show_button_hints: '1',
   shortcuts_enable_function_keys: '1',
+  shortcuts_double_esc_exit: '1', // '1' = Double-press Esc to close full-screen bill/POS pages
+  shortcuts_custom_bindings_json: '[]',
 
   // 13. MARKETING & ONLINE STORE
   wa_privacy_mask_header: '0', // 1 = mask middle digits (+91 808••••416)
@@ -405,6 +417,20 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
 
       applySettingsToDocument(merged);
 
+      // Sync configured default time periods to Dashboard & Reports stores on initial hydrate
+      void import('./dashboard.store').then(({ useDashboardStore }) => {
+        const homePeriod = merged.default_period_home as any;
+        if (homePeriod && useDashboardStore.getState().selectedGraphPeriod !== homePeriod) {
+          void useDashboardStore.getState().setGraphPeriod(homePeriod);
+        }
+      });
+      void import('./reports.store').then(({ useReportsStore }) => {
+        const repPeriod = merged.default_period_reports as any;
+        if (repPeriod && useReportsStore.getState().preset !== repPeriod) {
+          useReportsStore.getState().setDatePreset(repPeriod);
+        }
+      });
+
       set({
         settings: merged,
         prefixes: Array.isArray(prefixList) ? prefixList : [],
@@ -466,6 +492,15 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
 
       if (key === 'app_keep_sidebar_expanded') {
         window.dispatchEvent(new Event('sidebarSubmenusPreferenceChanged'));
+      }
+      if (key === 'default_period_home') {
+        void import('./dashboard.store').then(({ useDashboardStore }) => {
+          void useDashboardStore.getState().setGraphPeriod(strVal as any);
+        });
+      } else if (key === 'default_period_reports') {
+        void import('./reports.store').then(({ useReportsStore }) => {
+          useReportsStore.getState().setDatePreset(strVal as any);
+        });
       }
       window.dispatchEvent(
         new CustomEvent('bgs:settings-changed', {

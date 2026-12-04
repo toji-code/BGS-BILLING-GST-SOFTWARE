@@ -30,7 +30,9 @@ import {
   TransactionFilterBar,
   StandardDatePreset,
   getPresetDateRange,
+  useConfiguredDateRangeState,
 } from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 import { toLocalYMD } from '../../utils/date';
@@ -38,15 +40,20 @@ import { toLocalYMD } from '../../utils/date';
 type ExpenseSortCol = 'date' | 'ref' | 'category' | 'vendor' | 'account' | 'notes' | 'amount';
 
 export const ExpensesView: React.FC = () => {
-  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const defaultPurchasePeriod = useAppSettingsStore((s) => s.settings.default_period_purchase);
   const [expenses, setExpenses] = useState<ExpenseTransaction[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState<string>(defaultRange.startDate);
-  const [customEndDate, setCustomEndDate] = useState<string>(defaultRange.endDate);
+  const {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useConfiguredDateRangeState(defaultPurchasePeriod, 'this_month');
 
   const { setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { openWhatsAppShare } = useWhatsAppShareStore();

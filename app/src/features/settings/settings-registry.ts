@@ -55,6 +55,11 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'sidebar_show_reports',
       'sidebar_show_manufacturing',
       'app_startup_page',
+      'default_period_home',
+      'default_period_sales',
+      'default_period_purchase',
+      'default_period_reports',
+      'default_period_accounting',
       'app_number_system',
       'app_date_format',
       'app_amount_decimals',
@@ -261,12 +266,17 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     id: 'multi-currency',
     label: 'MULTI CURRENCY',
-    subtitle: 'Foreign currencies, INR rates & forex gain/loss',
+    subtitle: 'Base currency, where/when foreign currency applies, live FX & rates',
     keys: [
       'currency_multi_enabled',
       'currency_base_code',
       'currency_live_exchange',
       'currency_auto_forex_gain_loss',
+      'currency_enable_sales',
+      'currency_enable_purchase',
+      'currency_enable_pos',
+      'currency_enable_reports',
+      'currency_display_mode',
       'currency_rates_json',
     ],
   },
@@ -285,8 +295,13 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     id: 'shortcuts',
     label: 'KEYBOARD SHORTCUTS',
-    subtitle: 'App hotkeys reference & quick badge preferences',
-    keys: ['shortcuts_show_button_hints', 'shortcuts_enable_function_keys'],
+    subtitle: 'Double-Esc exit, customizable hotkey bindings & reference',
+    keys: [
+      'shortcuts_show_button_hints',
+      'shortcuts_enable_function_keys',
+      'shortcuts_double_esc_exit',
+      'shortcuts_custom_bindings_json',
+    ],
   },
 ];
 
@@ -301,6 +316,7 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'settings_auto_collapse_sidebar', category: 'general', section: 'Appearance & Ergonomics', title: 'Auto-Collapse Sidebar When Opening Settings', description: 'Give Settings maximum viewport room automatically on open', keywords: 'sidebar collapse settings workspace' },
   { key: 'sidebar_long_menu_mode', category: 'general', section: 'Appearance & Ergonomics', title: 'Long Sidebar Menu Labels Display Mode', description: 'Multi-Line Expanded (zero truncation), Hover Auto-Scroll Marquee, or Single-Line Compact', keywords: 'sidebar marquee multiline wrap truncate marketing sync label' },
   { key: 'app_startup_page', category: 'general', section: 'Appearance & Ergonomics', title: 'Default Startup Landing Page', description: 'Home Dashboard, High-Speed POS, Sale Invoices, or Day Book', keywords: 'landing startup route home pos' },
+  { key: 'default_period_home', category: 'general', section: 'Default Time Period Filters', title: 'Default Time Period Filters (Home, Sales, Purchase, Reports, Accounting)', description: 'Choose Today, This Week, This Month, Last Month, Quarter, Half Year, or This Year per module', keywords: 'time period date filter default home analytics sales purchase reports accounting' },
   { key: 'app_number_system', category: 'general', section: 'Regional & Formatting', title: 'Number Formatting System', description: 'Indian Lakhs/Crores (₹12,34,567.00) vs International Millions', keywords: 'lakhs crores millions number format comma' },
   { key: 'app_date_format', category: 'general', section: 'Regional & Formatting', title: 'Date Display Format', description: 'DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD MMM YYYY', keywords: 'date format' },
   { key: 'app_amount_decimals', category: 'general', section: 'Regional & Formatting', title: 'Amount Decimal Precision', description: '0, 2, or 3 decimal places for currency values', keywords: 'decimal precision currency paisa' },
@@ -396,5 +412,6 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'users_summary', category: 'users', section: 'RBAC & Session Lock', title: 'User Roles Summary & Manager Jump', description: 'Review Owner, Manager, Accountant & Biller accounts or open User Manager', keywords: 'users role owner manager accountant counter biller rbac pin' },
 
   // Shortcuts
-  { key: 'shortcuts_show_button_hints', category: 'shortcuts', section: 'Keyboard Shortcuts', title: 'Interactive Shortcut Map & Button Hint Badges', description: 'Configure hotkey badge visibility and inspect Alt/Ctrl/Function hotkeys', keywords: 'keyboard shortcut hotkey alt+s alt+p ctrl+k f2 f9' },
+  { key: 'shortcuts_double_esc_exit', category: 'shortcuts', section: 'Keyboard Shortcuts', title: 'Double-Press Esc Twice to Exit Full-Screen Bill / POS Pages', description: 'Quickly close Sale Bill, Purchase Bill, and POS views by pressing Esc twice (enabled by default)', keywords: 'esc escape double press close exit bill pos overlay' },
+  { key: 'shortcuts_show_button_hints', category: 'shortcuts', section: 'Keyboard Shortcuts', title: 'Customizable Keyboard Shortcuts & Button Badges', description: 'Add your own custom key combinations for actions & configure built-in hotkeys', keywords: 'keyboard shortcut custom keybind hotkey alt+s alt+p ctrl+k f2 f9' },
 ];

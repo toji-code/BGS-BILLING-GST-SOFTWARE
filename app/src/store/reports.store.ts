@@ -165,7 +165,26 @@ interface ReportsState {
   generateEInvoice: (txnId: number) => Promise<void>;
 }
 
-const initialDates = getDateRangeFromPreset('this_month');
+const VALID_REPORT_PRESETS: ReadonlySet<string> = new Set([
+  'today',
+  'this_week',
+  'this_month',
+  'last_month',
+  'this_quarter',
+  'half_year',
+  'this_year',
+  'this_fy',
+  'all_time',
+]);
+
+function getInitialReportPreset(): DatePreset {
+  if (typeof localStorage === 'undefined') return 'this_month';
+  const saved = localStorage.getItem('setting_default_period_reports') || '';
+  return VALID_REPORT_PRESETS.has(saved) ? (saved as DatePreset) : 'this_month';
+}
+
+const initialPreset = getInitialReportPreset();
+const initialDates = getDateRangeFromPreset(initialPreset);
 
 function findCategoryForReport(rep: ReportType): ReportCategory {
   for (const g of REPORT_CATALOG) {
@@ -177,10 +196,10 @@ function findCategoryForReport(rep: ReportType): ReportCategory {
 export const useReportsStore = create<ReportsState>((set, get) => ({
   category: 'TRANSACTION',
   report: 'sale_register',
-  preset: 'this_month',
+  preset: initialPreset,
   startDate: initialDates.startDate,
   endDate: initialDates.endDate,
-  isAllTime: false,
+  isAllTime: Boolean(initialDates.isAllTime),
 
   voucherTypeFilter: 'ALL',
   paymentModeFilter: 'ALL',

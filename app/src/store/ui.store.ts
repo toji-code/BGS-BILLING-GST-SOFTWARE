@@ -13,6 +13,7 @@ interface UIState {
   textSize: TextSizeOption;
   sidebarSize: SidebarSizeOption;
   sidebarCollapsed: boolean;
+  sidebarCollapsedBeforeSettings: boolean | null;
   currentRoute: AppRoute;
   analyticsMode: 'sales' | 'purchase';
   upiBankFilterId: number | null;
@@ -84,6 +85,7 @@ export const useUIStore = create<UIState>((set) => ({
   textSize: initialTextSize,
   sidebarSize: initialSidebarSize,
   sidebarCollapsed: false,
+  sidebarCollapsedBeforeSettings: null,
   currentRoute: 'dashboard',
   analyticsMode: 'sales',
   upiBankFilterId: null,
@@ -147,10 +149,27 @@ export const useUIStore = create<UIState>((set) => ({
         typeof localStorage !== 'undefined'
           ? localStorage.getItem('setting_settings_auto_collapse_sidebar')
           : null;
-      const shouldAutoCollapse = route === 'settings' && autoCollapsePref !== '0';
+      const autoCollapseEnabled = autoCollapsePref !== '0';
+
+      let nextCollapsed = state.sidebarCollapsed;
+      let nextSavedBefore = state.sidebarCollapsedBeforeSettings;
+
+      if (route === 'settings' && state.currentRoute !== 'settings') {
+        nextSavedBefore = state.sidebarCollapsed;
+        if (autoCollapseEnabled) {
+          nextCollapsed = true;
+        }
+      } else if (state.currentRoute === 'settings' && route !== 'settings') {
+        if (autoCollapseEnabled) {
+          nextCollapsed = state.sidebarCollapsedBeforeSettings === true ? true : false;
+        }
+        nextSavedBefore = null;
+      }
+
       return {
         currentRoute: route,
-        sidebarCollapsed: shouldAutoCollapse ? true : state.sidebarCollapsed,
+        sidebarCollapsed: nextCollapsed,
+        sidebarCollapsedBeforeSettings: nextSavedBefore,
       };
     });
   },

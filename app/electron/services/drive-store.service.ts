@@ -62,7 +62,7 @@ export class DriveStoreService {
   } {
     const repo = new OnlineStoreRepository();
     const cfg = repo.getConfig();
-    const compactPayload = repo.buildStoreCatalogPayload(true);
+    const compactPayload = repo.buildCompactV3TuplePayload();
     const compressed = this.encodeCompactPayload(compactPayload);
 
     const defaultPagesBaseUrl = DEFAULT_PUBLIC_STORE_BASE_URL;
@@ -70,12 +70,19 @@ export class DriveStoreService {
     const compressedParam = `d=${compressed}`;
     const idParam = cfg.drive_file_id ? `id=${encodeURIComponent(cfg.drive_file_id)}` : '';
 
-    // Always include CORS-free ?d= fallback alongside ?id= so external customer phones load reliably
+    // Include short query link when URL fits comfortably in WhatsApp/QR (<2200 chars), plus #d= hash fallback if larger
+    const useHashForData = compressedParam.length > 1800;
     const hostedUrl = idParam
-      ? `${publicBase}?${idParam}&${compressedParam}`
-      : `${publicBase}?${compressedParam}`;
+      ? useHashForData
+        ? `${publicBase}?${idParam}#${compressedParam}`
+        : `${publicBase}?${idParam}&${compressedParam}`
+      : useHashForData
+        ? `${publicBase}#${compressedParam}`
+        : `${publicBase}?${compressedParam}`;
 
-    const compactLinkUrl = `${publicBase}?${compressedParam}`;
+    const compactLinkUrl = useHashForData
+      ? `${publicBase}#${compressedParam}`
+      : `${publicBase}?${compressedParam}`;
     const previewUrl = `http://127.0.0.1:${this.previewPort || 49152}/`;
     const driveDirectUrl = cfg.drive_file_id
       ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(cfg.drive_file_id)}`

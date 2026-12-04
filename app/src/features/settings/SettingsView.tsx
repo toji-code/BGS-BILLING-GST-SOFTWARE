@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Check,
   ChevronRight,
@@ -30,6 +31,7 @@ import { useTaxStore } from '../../store/tax.store';
 import { useItemStore } from '../../store/item.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useAuthStore } from '../../store/auth.store';
+import { useUIStore } from '../../store/ui.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { PrintSettingsDesigner } from './PrintSettingsDesigner';
 import {
@@ -72,6 +74,7 @@ const CATEGORY_ICONS: Record<SettingsCategoryId, React.ComponentType<{ className
 
 export const SettingsView: React.FC = () => {
   const { activeCompany } = useCompanyStore();
+  const { setCurrentRoute } = useUIStore();
   const { loadTaxCodes } = useTaxStore();
   const { loadUnits, loadCategories } = useItemStore();
   const { loadUsers } = useAuthStore();
@@ -287,6 +290,16 @@ export const SettingsView: React.FC = () => {
                 </button>
               )}
             </div>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs gap-1.5 font-semibold"
+              onClick={() => setCurrentRoute('dashboard')}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Home
+            </Button>
 
             <Button
               type="button"

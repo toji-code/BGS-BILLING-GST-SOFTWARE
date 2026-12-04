@@ -538,6 +538,53 @@ export class OnlineStoreRepository {
     };
   }
 
+  /**
+   * Generates ultra-compact v3 positional tuple payload (~60% smaller than v2 JSON keys)
+   * so WhatsApp & QR storefront links stay short and never truncate on mobile browsers.
+   */
+  public buildCompactV3TuplePayload(): Record<string, any> {
+    const v2 = this.buildStoreCatalogPayload(true);
+    const s = v2.store || {};
+    const items = Array.isArray(v2.items) ? v2.items : [];
+    return {
+      v: 3,
+      t: Date.now(),
+      s: [
+        s.name || 'Online Store',
+        s.tagline || '',
+        s.whatsappNumber || '',
+        s.upiId || '',
+        s.themeColor || '#4F46E5',
+        s.themeSecondaryColor || '#0F172A',
+        s.themeGradientAngle ?? 135,
+        s.themeFillMode || 'GRADIENT',
+        s.themeOpacity ?? 100,
+        s.deliveryEta || 'Same-Day Delivery',
+        s.minOrderAmount || 0,
+        s.deliveryCharge || 0,
+        s.freeDeliveryAbove || 0,
+        s.storeUid || s.storeId || '',
+        s.storeSecret || '',
+        s.relayUrl || DEFAULT_ORDER_RELAY_URL,
+        s.bannerMessage || '',
+      ],
+      i: items.map((it: any) => [
+        it.id,
+        it.name,
+        it.category || 'General',
+        it.unit || 'PCS',
+        it.price || 0,
+        it.mrp || 0,
+        it.stockQty || 0,
+        it.taxRate || 0,
+        it.featured ? 1 : 0,
+        it.badge || '',
+        it.code || '',
+        it.desc ? String(it.desc).slice(0, 90) : '',
+      ]),
+    };
+  }
+
   public parseIncomingWhatsAppOrder(
     rawText: string,
     fallbackPhone = '',
@@ -830,14 +877,35 @@ export class OnlineStoreRepository {
           ? [{ name: 'Delivery Charge', baseAmount: payload.deliveryCharge, taxRatePercent: 0 }]
           : [];
 
+      let resolvedPayTypeId = payload.paymentMode === 'UPI' ? 2 : 1;
+      try {
+        const ptExists = conn
+          .prepare('SELECT payment_type_id FROM kb_paymentTypes WHERE payment_type_id = ? LIMIT 1')
+          .get(resolvedPayTypeId);
+        if (!ptExists) {
+          const fallbackPt = conn
+            .prepare('SELECT payment_type_id FROM kb_paymentTypes ORDER BY payment_type_id ASC LIMIT 1')
+            .get() as { payment_type_id?: number } | undefined;
+          resolvedPayTypeId = Number(fallbackPt?.payment_type_id || 1);
+        }
+      } catch {
+        resolvedPayTypeId = 1;
+      }
+
+      const nowLocalDate = (() => {
+        const d = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      })();
+
       const so = salesRepo.createSalesTransaction({
         txn_type: TXN_TYPE_SALE_ORDER,
         txn_name_id: partyId,
         customer_name: payload.customerName,
         customer_phone: payload.customerPhone,
         customer_address: payload.customerAddress,
-        txn_date: new Date().toISOString().slice(0, 10),
-        txn_payment_type_id: payload.paymentMode === 'UPI' ? 2 : 1,
+        txn_date: nowLocalDate,
+        txn_payment_type_id: resolvedPayTypeId,
         amount_received: 0,
         auto_round_off: true,
         additional_charges: additionalCharges,
@@ -858,6 +926,54 @@ export class OnlineStoreRepository {
       console.warn(`[OnlineStoreRepo] Failed creating linked Sale Order for ${orderCode}:`, err);
       return null;
     }
+  }
+
+  /**
+   * Ensures every active Online Store Order has an active Sale Order (txn_type = 24)
+   * visible in Sale -> Sale Orders with the Online Store Order badge.
+   */
+  public ensureMissingLinkedSaleOrders(): number {
+    const conn = this.getConn();
+    const orphanRows = conn
+      .prepare(
+        `SELECT o.*
+         FROM online_store_orders o
+         WHERE UPPER(COALESCE(o.status, 'NEW')) != 'CANCELLED'
+           AND (
+             o.linked_sale_order_txn_id IS NULL
+             OR NOT EXISTS (
+               SELECT 1 FROM kb_transactions t
+               WHERE t.txn_id = o.linked_sale_order_txn_id
+                 AND COALESCE(t.is_deleted, 0) = 0
+             )
+           )
+         ORDER BY o.order_id ASC`
+      )
+      .all() as any[];
+
+    let createdCount = 0;
+    for (const r of orphanRows) {
+      let items: OnlineStoreOrderItem[] = [];
+      try {
+        const parsed = JSON.parse(r.items_json || '[]');
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {
+        items = [];
+      }
+      if (items.length === 0) continue;
+
+      const linked = this.createLinkedSaleOrder(Number(r.order_id), String(r.order_code || ''), {
+        customerName: String(r.customer_name || 'Online Customer'),
+        customerPhone: String(r.customer_phone || ''),
+        customerAddress: String(r.customer_address || ''),
+        customerNotes: String(r.customer_notes || ''),
+        paymentMode: (r.payment_mode || 'COD') as 'COD' | 'UPI' | 'PAY_LATER',
+        deliveryCharge: Number(r.delivery_charge || 0),
+        items,
+      });
+      if (linked) createdCount++;
+    }
+    return createdCount;
   }
 
   public createOrImportOrder(input: {
@@ -1098,6 +1214,11 @@ export class OnlineStoreRepository {
     limit?: number;
   }): OnlineStoreOrder[] {
     const conn = this.getConn();
+    try {
+      this.ensureMissingLinkedSaleOrders();
+    } catch {
+      // ignore non-critical backfill failure
+    }
     let sql = 'SELECT * FROM online_store_orders WHERE 1=1';
     const params: any[] = [];
 

@@ -18,10 +18,26 @@ interface DashboardState {
   refreshAll: () => Promise<void>;
 }
 
+const VALID_GRAPH_PERIODS: ReadonlySet<string> = new Set([
+  'today',
+  'this_week',
+  'this_month',
+  'last_month',
+  'this_quarter',
+  'half_year',
+  'this_year',
+]);
+
+function getInitialGraphPeriod(): SalesGraphPeriod {
+  if (typeof localStorage === 'undefined') return 'this_month';
+  const saved = localStorage.getItem('setting_default_period_home') || '';
+  return VALID_GRAPH_PERIODS.has(saved) ? (saved as SalesGraphPeriod) : 'this_month';
+}
+
 export const useDashboardStore = create<DashboardState>((set, get) => ({
   metrics: null,
   salesGraphData: null,
-  selectedGraphPeriod: 'this_month',
+  selectedGraphPeriod: getInitialGraphPeriod(),
   selectedChartType: 'spline',
   pieBreakdownMode: 'party',
   loading: false,

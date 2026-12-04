@@ -37,6 +37,7 @@ import { UniversalWhatsAppShareModal } from '../common/UniversalWhatsAppShareMod
 import { GlobalQrLightboxModal } from '../shared/InteractiveQrCode';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { applySettingsToDocument, useAppSettingsStore } from '../../store/settings.store';
+import { parseCustomShortcuts, matchesShortcutCombo } from '../../utils/keyboard-shortcuts';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -69,8 +70,137 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     void useAppSettingsStore.getState().loadAllSettings();
 
     // Global keyboard shortcuts
+    let lastEscPressMs = 0;
+
+    const executeCustomAction = (actionId: string) => {
+      const actorRole = useAuthStore.getState().currentUser?.role;
+      const navigateIfAllowed = (route: any, after?: () => void) => {
+        if (!canRoleAccessRoute(actorRole, route)) return;
+        setCurrentRoute(route);
+        after?.();
+      };
+
+      switch (actionId) {
+        case 'new_sale_invoice':
+          navigateIfAllowed('sales-invoices', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_INVOICE));
+          break;
+        case 'open_pos':
+          usePOSStore.getState().startFreshPOSBill();
+          navigateIfAllowed('pos');
+          break;
+        case 'new_purchase_bill':
+          navigateIfAllowed('purchase-bills', () => usePurchaseStore.getState().openCreateEditor(TXN_TYPE_PURCHASE_BILL));
+          break;
+        case 'new_estimate':
+          navigateIfAllowed('sales-estimates', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_ESTIMATE));
+          break;
+        case 'new_proforma':
+          navigateIfAllowed('sales-proforma', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_PROFORMA_INVOICE));
+          break;
+        case 'new_sale_order':
+          navigateIfAllowed('sales-orders', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_ORDER));
+          break;
+        case 'new_delivery_challan':
+          navigateIfAllowed('sales-challans', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_DELIVERY_CHALLAN));
+          break;
+        case 'new_sale_return':
+          navigateIfAllowed('sales-returns', () => useSalesStore.getState().openCreateEditor(TXN_TYPE_SALE_RETURN));
+          break;
+        case 'new_payment_in':
+          navigateIfAllowed('sales-payment-in', () => dispatchShortcutAction('new-payment-in'));
+          break;
+        case 'new_payment_out':
+          navigateIfAllowed('purchase-payment-out', () => dispatchShortcutAction('new-payment-out'));
+          break;
+        case 'new_expense':
+          navigateIfAllowed('purchase-expenses', () => dispatchShortcutAction('new-expense'));
+          break;
+        case 'new_party':
+          if (canRoleAccessRoute(actorRole, 'parties')) usePartyStore.getState().openCreateModal();
+          break;
+        case 'new_item':
+          if (canRoleAccessRoute(actorRole, 'items')) useItemStore.getState().openCreateModal();
+          break;
+        case 'nav_dashboard':
+          navigateIfAllowed('dashboard');
+          break;
+        case 'nav_sales':
+          navigateIfAllowed('sales-invoices');
+          break;
+        case 'nav_sale_orders':
+          navigateIfAllowed('sales-orders');
+          break;
+        case 'nav_purchases':
+          navigateIfAllowed('purchase-bills');
+          break;
+        case 'nav_parties':
+          navigateIfAllowed('parties');
+          break;
+        case 'nav_items':
+          navigateIfAllowed('items');
+          break;
+        case 'nav_accounting':
+          navigateIfAllowed('accounting');
+          break;
+        case 'nav_reports':
+          navigateIfAllowed('reports');
+          break;
+        case 'nav_banking':
+          navigateIfAllowed('banking-banks');
+          break;
+        case 'nav_online_store':
+          navigateIfAllowed('marketing-online-store');
+          break;
+        case 'nav_whatsapp':
+          navigateIfAllowed('marketing-whatsapp');
+          break;
+        case 'nav_settings':
+          navigateIfAllowed('settings');
+          break;
+        case 'global_search':
+          setSearchOpen(true);
+          break;
+        case 'lock_screen':
+          useAuthStore.getState().lockScreen();
+          break;
+        default:
+          break;
+      }
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
+
+      // 0. Double-Esc -> Exit full-screen billing / transaction pages cleanly
+      if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
+        const doubleEscEnabled = useAppSettingsStore.getState().settings.shortcuts_double_esc_exit !== '0';
+        if (doubleEscEnabled) {
+          const now = Date.now();
+          if (now - lastEscPressMs <= 650) {
+            lastEscPressMs = 0;
+            window.dispatchEvent(new CustomEvent('bgs:double-esc-exit'));
+            return;
+          }
+          lastEscPressMs = now;
+        }
+      }
+
+      // 0.5 User-customized keyboard shortcuts (from Settings -> Keyboard Shortcuts)
+      if (!e.repeat) {
+        const customRaw = useAppSettingsStore.getState().settings.shortcuts_custom_bindings_json;
+        const customBindings = parseCustomShortcuts(customRaw);
+        if (customBindings.length > 0) {
+          const hasModifierCtrlOrAlt = e.ctrlKey || e.metaKey || e.altKey;
+          if (hasModifierCtrlOrAlt || !isEditableElement(e.target)) {
+            const matched = customBindings.find((b) => b.enabled !== false && matchesShortcutCombo(e, b.combo));
+            if (matched) {
+              e.preventDefault();
+              executeCustomAction(matched.actionId);
+              return;
+            }
+          }
+        }
+      }
 
       // 1. Ctrl/Cmd + K or Ctrl/Cmd + F -> Global Search / Open Anything
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'k' || key === 'f')) {
@@ -295,12 +425,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     const unsubRemoteSync = window.api?.onSyncRemoteApplied?.(() => {
       window.dispatchEvent(new CustomEvent('bgs:data-changed'));
     });
+    const unsubStoreOrders = window.api?.onStoreNewOrders?.(() => {
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+    });
+    const unsubWaStoreOrders = window.api?.onWhatsAppStoreOrderReceived?.(() => {
+      window.dispatchEvent(new CustomEvent('bgs:data-changed'));
+    });
     const unsubWaStatus = useWhatsAppShareStore.getState().initWaStatusTracking();
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('click', handleGlobalFeatureClick, true);
       unsubRemoteSync?.();
+      unsubStoreOrders?.();
+      unsubWaStoreOrders?.();
       unsubWaStatus?.();
     };
   }, [fetchCompanies, fetchDbHealth, setSearchOpen, setCreateModalOpen, setCurrentRoute]);

@@ -22,7 +22,6 @@ import {
   evaluateUserSwitchPermission,
   normalizeRole,
   ROLE_METADATA_MAP,
-  ROLE_SWITCH_RULES_SUMMARY,
 } from '../../utils/role-permissions';
 import { Button } from '../../components/ui/button';
 import { AddEditStaffUserModal } from './AddEditStaffUserModal';
@@ -373,37 +372,6 @@ export const ManageUsersView: React.FC = () => {
               <Plus className="w-3.5 h-3.5 mr-1" /> Add Counter Biller
             </Button>
           )}
-        </div>
-      </div>
-
-      {/* Crystal-Clear Role Switching & Credential Security Rules Card */}
-      <div className="bg-card border border-border rounded-2xl p-4 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
-            <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Role Switching &amp; Password Authorization Policy
-            </h3>
-          </div>
-          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-1">
-            <Lock className="w-3 h-3" /> Editing or resetting any role&apos;s PIN / Password requires Master Owner Password first
-          </span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-[11px]">
-          {ROLE_SWITCH_RULES_SUMMARY.map((rule) => (
-            <div key={rule.role} className="p-3 rounded-xl border border-border bg-secondary/20 space-y-1.5">
-              <div className="font-bold text-foreground flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${ROLE_DOT_COLOR[rule.role] || 'bg-slate-400'}`} />
-                {rule.title}
-              </div>
-              <p className="text-muted-foreground leading-relaxed">
-                <strong className="text-foreground">Switching:</strong> {rule.switchRule}
-              </p>
-              <p className="text-muted-foreground leading-relaxed">
-                <strong className="text-foreground">Security:</strong> {rule.protection}
-              </p>
-            </div>
-          ))}
         </div>
       </div>
 

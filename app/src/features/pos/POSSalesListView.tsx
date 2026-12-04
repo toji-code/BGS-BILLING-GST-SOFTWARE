@@ -38,7 +38,9 @@ import {
   TransactionFilterBar,
   StandardDatePreset,
   getPresetDateRange,
+  useConfiguredDateRangeState,
 } from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
@@ -52,13 +54,18 @@ export const POSSalesListView: React.FC = () => {
   const posDefaultPrintMode = usePrintStore((s) => s.config.posDefaultPrintMode || 'thermal');
   const { openWhatsAppShare } = useWhatsAppShareStore();
 
-  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const defaultSalesPeriod = useAppSettingsStore((s) => s.settings.default_period_sales);
   const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
-  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
-  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
+  const {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useConfiguredDateRangeState(defaultSalesPeriod, 'this_month');
   const [isLoading, setIsLoading] = useState(false);
 
   const [editingTransaction, setEditingTransaction] = useState<SalesTransaction | null>(null);

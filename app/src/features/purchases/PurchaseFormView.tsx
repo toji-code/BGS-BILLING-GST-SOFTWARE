@@ -32,6 +32,16 @@ import { useTaxStore } from '../../store/tax.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useAppSettingsStore } from '../../store/settings.store';
+import { CurrencySelectorPill } from '../../components/common/CurrencySelectorPill';
+import {
+  buildCurrencyNoteTag,
+  extractCurrencyCodeFromNote,
+  formatMultiCurrencyValue,
+  getActiveCurrenciesList,
+  getBaseCurrencyMeta,
+  stripCurrencyTag,
+} from '../../utils/currency';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
   CreatePurchaseTransactionInput,
@@ -234,6 +244,12 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
   const [batchModalRowIdx, setBatchModalRowIdx] = useState<number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
   const [calcInput, setCalcInput] = useState('');
+  const appSettings = useAppSettingsStore((s) => s.settings);
+  const [selectedCurrencyCode, setSelectedCurrencyCode] = useState<string>(
+    () =>
+      extractCurrencyCodeFromNote(editingTxn?.txn_notes) ||
+      String(useAppSettingsStore.getState().settings.currency_base_code || 'INR')
+  );
 
   // Ensure initial draft uses the actual primary default warehouse once stores load
   const defaultStoreSyncedRef = useRef(false);
@@ -703,6 +719,22 @@ export const PurchaseFormView: React.FC<PurchaseFormViewProps> = ({
     return () => window.removeEventListener('keydown', onFormKeyDown);
   });
 
+  // Double-Esc global exit handler
+  const doubleEscHandlerRef = useRef<() => void>(() => undefined);
+  doubleEscHandlerRef.current = () => {
+    if (showCloseConfirm) {
+      setShowCloseConfirm(false);
+      onClose();
+    } else {
+      requestCloseForm();
+    }
+  };
+  useEffect(() => {
+    const onDoubleEsc = () => doubleEscHandlerRef.current();
+    window.addEventListener('bgs:double-esc-exit', onDoubleEsc);
+    return () => window.removeEventListener('bgs:double-esc-exit', onDoubleEsc);
+  }, []);
+
   const handlePartyKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -988,7 +1020,27 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
       bill_discount_amount: activeDraft.billDiscountAmount,
       auto_round_off: activeDraft.autoRoundOff,
       additional_charges: activeDraft.additionalCharges,
-      txn_notes: activeDraft.notes,
+      txn_notes: (() => {
+        const baseNotes = stripCurrencyTag(activeDraft.notes);
+        const baseMeta = getBaseCurrencyMeta(appSettings);
+        const fxMeta = getActiveCurrenciesList(appSettings).find(
+          (c) => c.code.toUpperCase() === selectedCurrencyCode.toUpperCase()
+        );
+        const tag =
+          appSettings.currency_multi_enabled === '1' &&
+          appSettings.currency_enable_purchase !== '0' &&
+          fxMeta &&
+          fxMeta.code.toUpperCase() !== baseMeta.code.toUpperCase()
+            ? buildCurrencyNoteTag(
+                fxMeta.code,
+                fxMeta.symbol,
+                fxMeta.rateToInr,
+                calculationResult.finalTotal,
+                baseMeta.code
+              )
+            : '';
+        return [baseNotes, tag].filter(Boolean).join('\n');
+      })(),
       txn_terms: activeDraft.terms,
       line_items: validLines.map((li) => ({
         ...li,
@@ -1094,7 +1146,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
           <button
             type="button"
             onClick={requestCloseForm}
-            title="Close Form (Ctrl+W)"
+            title="Close Form (Ctrl+W or Press Esc Twice)"
             className="p-2 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -1111,9 +1163,17 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
           </div>
         )}
 
-        {/* Header Row: Title */}
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">{formHeading}</h1>
+        {/* Header Row: Title & Currency Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">{formHeading}</h1>
+            <CurrencySelectorPill
+              scope="purchase"
+              selectedCode={selectedCurrencyCode}
+              onChangeCode={setSelectedCurrencyCode}
+              amountInBase={calculationResult.finalTotal}
+            />
+          </div>
         </div>
 
         {/* Symmetric Two-Column Metadata Cards */}
@@ -1972,13 +2032,22 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
               }`}
             >
               <span className="text-sm font-bold text-slate-800 dark:text-slate-200">Balance Due</span>
-              <span
-                className={`font-mono text-lg font-extrabold ${
-                  calculationResult.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
-                }`}
-              >
-                ₹{calculationResult.balanceDue.toFixed(2)}
-              </span>
+              <div className="text-right">
+                <span
+                  className={`font-mono text-lg font-extrabold block leading-tight ${
+                    calculationResult.balanceDue > 0 ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
+                >
+                  ₹{calculationResult.balanceDue.toFixed(2)}
+                </span>
+                {appSettings.currency_multi_enabled === '1' &&
+                  appSettings.currency_enable_purchase !== '0' &&
+                  selectedCurrencyCode.toUpperCase() !== getBaseCurrencyMeta(appSettings).code.toUpperCase() && (
+                    <span className="text-[11px] font-mono font-bold text-blue-600 dark:text-blue-400">
+                      {formatMultiCurrencyValue(calculationResult.balanceDue, appSettings, selectedCurrencyCode)}
+                    </span>
+                  )}
+              </div>
             </div>
           </div>
         </div>

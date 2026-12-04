@@ -53,7 +53,9 @@ import {
   TransactionFilterBar,
   StandardDatePreset,
   getPresetDateRange,
+  useConfiguredDateRangeState,
 } from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
@@ -86,11 +88,17 @@ export const SalesListView: React.FC = () => {
     cancelTransaction,
   } = useSalesStore();
 
-  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const defaultSalesPeriod = useAppSettingsStore((s) => s.settings.default_period_sales);
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
-  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
-  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
+  const [onlineOrdersOnly, setOnlineOrdersOnly] = useState(false);
+  const {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useConfiguredDateRangeState(defaultSalesPeriod, 'this_month');
   const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   // Point 15: Map current route from LeftSidebar directly to activeDocType
@@ -113,6 +121,29 @@ export const SalesListView: React.FC = () => {
   useEffect(() => {
     loadTransactions();
     loadStats();
+    if (activeDocType === TXN_TYPE_SALE_ORDER) {
+      void window.api?.syncOnlineStoreOrdersNow?.().then((res) => {
+        if (res && res.importedCount > 0) {
+          loadTransactions();
+          loadStats();
+        }
+      });
+    }
+  }, [loadTransactions, loadStats, activeDocType]);
+
+  useEffect(() => {
+    const refreshSales = () => {
+      loadTransactions();
+      loadStats();
+    };
+    window.addEventListener('bgs:data-changed', refreshSales);
+    const unsubWeb = window.api?.onStoreNewOrders?.(() => refreshSales());
+    const unsubWa = window.api?.onWhatsAppStoreOrderReceived?.(() => refreshSales());
+    return () => {
+      window.removeEventListener('bgs:data-changed', refreshSales);
+      unsubWeb?.();
+      unsubWa?.();
+    };
   }, [loadTransactions, loadStats]);
 
   const handleStatusFilter = (status: number | null) => {
@@ -254,6 +285,10 @@ export const SalesListView: React.FC = () => {
       list = list.filter((t) => t.txn_status === statusFilter);
     }
 
+    if (activeDocType === TXN_TYPE_SALE_ORDER && onlineOrdersOnly) {
+      list = list.filter((t) => Number(t.is_online_order || 0) === 1);
+    }
+
     if (customStartDate) {
       list = list.filter((t) => (t.txn_date || '').slice(0, 10) >= customStartDate);
     }
@@ -262,7 +297,7 @@ export const SalesListView: React.FC = () => {
     }
 
     return list;
-  }, [transactions, statusFilter, customStartDate, customEndDate]);
+  }, [transactions, statusFilter, activeDocType, onlineOrdersOnly, customStartDate, customEndDate]);
 
   // 3-State Clickable Column Sorting (Default: normal)
   const {
@@ -551,6 +586,20 @@ export const SalesListView: React.FC = () => {
           >
             Unpaid
           </button>
+
+          {activeDocType === TXN_TYPE_SALE_ORDER && (
+            <button
+              type="button"
+              onClick={() => setOnlineOrdersOnly((prev) => !prev)}
+              className={`ml-auto px-3 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                onlineOrdersOnly
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                  : 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/20'
+              }`}
+            >
+              <span>🛍️ Online Store Orders ({transactions.filter((t) => Number(t.is_online_order || 0) === 1).length})</span>
+            </button>
+          )}
         </div>
       </TransactionFilterBar>
 
@@ -614,10 +663,10 @@ export const SalesListView: React.FC = () => {
                           <span>{txn.txn_ref_number_char}</span>
                           {Number(txn.is_online_order || 0) === 1 && (
                             <span
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-sans text-[10px] font-bold"
-                              title={txn.online_order_code ? `Synced from Online Store Order ${txn.online_order_code}` : 'Online Store Sale Order'}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-sans text-[10px] font-bold"
+                              title={txn.online_order_code ? `Synced from Online Store Order ${txn.online_order_code}` : 'Online Store Order'}
                             >
-                              🌐 Online Sale Order
+                              🛍️ Online Store Order{txn.online_order_code ? ` • ${txn.online_order_code}` : ''}
                             </span>
                           )}
                         </div>

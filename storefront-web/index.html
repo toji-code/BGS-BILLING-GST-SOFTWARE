@@ -639,34 +639,223 @@
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    const LS_CATALOG_CACHE_KEY = 'bgs_storefront_catalog_cache_v1';
+
+    /**
+     * Pure-JS RFC-1951 deflate-raw decompressor fallback for mobile browsers / WhatsApp WebViews
+     * that lack window.DecompressionStream('deflate-raw').
+     */
+    function inflateRawJS(buf) {
+      let pos = 0, bitBuf = 0, bitCnt = 0;
+      const out = [];
+      function needBits(n) {
+        while (bitCnt < n) {
+          if (pos >= buf.length) throw new Error('Unexpected EOF');
+          bitBuf |= buf[pos++] << bitCnt;
+          bitCnt += 8;
+        }
+      }
+      function takeBits(n) {
+        needBits(n);
+        const v = bitBuf & ((1 << n) - 1);
+        bitBuf >>>= n;
+        bitCnt -= n;
+        return v;
+      }
+      function buildTree(lengths, numSyms) {
+        const count = new Int32Array(16);
+        let maxLen = 0;
+        for (let i = 0; i < numSyms; i++) {
+          if (lengths[i] > 0) { count[lengths[i]]++; if (lengths[i] > maxLen) maxLen = lengths[i]; }
+        }
+        const offs = new Int32Array(16);
+        for (let i = 1; i < 16; i++) offs[i] = (offs[i - 1] + count[i - 1]) << 1;
+        const table = new Map();
+        for (let sym = 0; sym < numSyms; sym++) {
+          const len = lengths[sym];
+          if (len > 0) {
+            const code = offs[len]++;
+            let rev = 0;
+            for (let b = 0; b < len; b++) rev = (rev << 1) | ((code >>> b) & 1);
+            table.set((len << 16) | rev, sym);
+          }
+        }
+        return { table, maxLen };
+      }
+      function decodeSym(tree) {
+        let code = 0;
+        for (let len = 1; len <= tree.maxLen; len++) {
+          code |= takeBits(1) << (len - 1);
+          const sym = tree.table.get((len << 16) | code);
+          if (sym !== undefined) return sym;
+        }
+        throw new Error('Invalid Huffman symbol');
+      }
+      const lenBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+      const lenExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+      const distBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+      const distExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+      const clOrder = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+      let bfinal = 0;
+      do {
+        bfinal = takeBits(1);
+        const btype = takeBits(2);
+        if (btype === 0) {
+          bitBuf = 0; bitCnt = 0;
+          if (pos + 4 > buf.length) throw new Error('EOF in stored block');
+          const len = buf[pos] | (buf[pos + 1] << 8);
+          pos += 4;
+          for (let i = 0; i < len; i++) out.push(buf[pos++]);
+        } else if (btype === 1 || btype === 2) {
+          let litTree, distTree;
+          if (btype === 1) {
+            const ll = new Uint8Array(288);
+            for (let i = 0; i <= 143; i++) ll[i] = 8;
+            for (let i = 144; i <= 255; i++) ll[i] = 9;
+            for (let i = 256; i <= 279; i++) ll[i] = 7;
+            for (let i = 280; i <= 287; i++) ll[i] = 8;
+            const dl = new Uint8Array(32).fill(5);
+            litTree = buildTree(ll, 288);
+            distTree = buildTree(dl, 32);
+          } else {
+            const hlit = takeBits(5) + 257;
+            const hdist = takeBits(5) + 1;
+            const hclen = takeBits(4) + 4;
+            const clLens = new Uint8Array(19);
+            for (let i = 0; i < hclen; i++) clLens[clOrder[i]] = takeBits(3);
+            const clTree = buildTree(clLens, 19);
+            const allLens = new Uint8Array(hlit + hdist);
+            let idx = 0;
+            while (idx < hlit + hdist) {
+              const s = decodeSym(clTree);
+              if (s < 16) allLens[idx++] = s;
+              else {
+                const rep = s === 16 ? 3 + takeBits(2) : s === 17 ? 3 + takeBits(3) : 11 + takeBits(7);
+                const val = s === 16 ? allLens[idx - 1] : 0;
+                for (let r = 0; r < rep; r++) allLens[idx++] = val;
+              }
+            }
+            litTree = buildTree(allLens.subarray(0, hlit), hlit);
+            distTree = buildTree(allLens.subarray(hlit), hdist);
+          }
+          while (true) {
+            const sym = decodeSym(litTree);
+            if (sym < 256) out.push(sym);
+            else if (sym === 256) break;
+            else {
+              const lIdx = sym - 257;
+              const length = lenBase[lIdx] + takeBits(lenExtra[lIdx]);
+              const dSym = decodeSym(distTree);
+              const dist = distBase[dSym] + takeBits(distExtra[dSym]);
+              for (let k = 0; k < length; k++) out.push(out[out.length - dist]);
+            }
+          }
+        } else {
+          throw new Error('Invalid deflate block type');
+        }
+      } while (!bfinal);
+      return new Uint8Array(out);
+    }
+
+    function expandCatalogPayload(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      if (raw.store && Array.isArray(raw.items)) return raw;
+      if (raw.v === 3 && Array.isArray(raw.s) && Array.isArray(raw.i)) {
+        const s = raw.s;
+        return {
+          version: 3,
+          generatedAt: raw.t ? new Date(raw.t).toISOString() : new Date().toISOString(),
+          store: {
+            name: s[0] || 'Online Store',
+            tagline: s[1] || '',
+            whatsappNumber: s[2] || '',
+            whatsapp: s[2] || '',
+            upiId: s[3] || '',
+            themeColor: s[4] || '#4F46E5',
+            themeSecondaryColor: s[5] || '#0F172A',
+            themeGradientAngle: Number(s[6] ?? 135),
+            themeFillMode: s[7] || 'GRADIENT',
+            themeOpacity: Number(s[8] ?? 100),
+            deliveryEta: s[9] || 'Same-Day Delivery',
+            minOrderAmount: Number(s[10] || 0),
+            deliveryCharge: Number(s[11] || 0),
+            freeDeliveryAbove: Number(s[12] || 0),
+            storeId: s[13] || '',
+            storeUid: s[13] || '',
+            storeSecret: s[14] || '',
+            relayUrl: s[15] || 'https://bgs-order-relay.toji-code.workers.dev',
+            bannerMessage: s[16] || '',
+            enableDirectWebOrders: true,
+            acceptCod: true,
+            acceptPickup: true,
+            acceptUpi: false,
+            isLive: true,
+          },
+          items: raw.i.map((row) => ({
+            id: row[0],
+            name: row[1] || 'Item',
+            category: row[2] || 'General',
+            unit: row[3] || 'PCS',
+            price: Number(row[4] || 0),
+            mrp: Number(row[5] || 0),
+            stockQty: Number(row[6] || 0),
+            inStock: Number(row[6] || 0) > 0,
+            taxRate: Number(row[7] || 0),
+            featured: Boolean(row[8]),
+            badge: row[9] || '',
+            code: row[10] || '',
+            desc: row[11] || '',
+          })),
+        };
+      }
+      return null;
+    }
+
     async function decodeCompressedParam(encoded) {
-      const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+      const cleaned = String(encoded || '').replace(/[\s\r\n]+/g, '');
+      const b64 = cleaned.replace(/-/g, '+').replace(/_/g, '/');
       const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
       const bin = atob(b64 + pad);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const ds = new DecompressionStream('deflate-raw');
-      const stream = new Blob([bytes]).stream().pipeThrough(ds);
-      const txt = await new Response(stream).text();
-      return JSON.parse(txt);
+      let txt = '';
+      if (typeof DecompressionStream === 'function') {
+        try {
+          const ds = new DecompressionStream('deflate-raw');
+          const stream = new Blob([bytes]).stream().pipeThrough(ds);
+          txt = await new Response(stream).text();
+        } catch {}
+      }
+      if (!txt) {
+        const inflated = inflateRawJS(bytes);
+        txt = new TextDecoder('utf-8').decode(inflated);
+      }
+      return expandCatalogPayload(JSON.parse(txt));
     }
 
     async function fetchDriveWithCorsFallback(fileId) {
-      const directDrive = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
-      const endpoints = [
-        `https://api.allorigins.win/raw?url=${encodeURIComponent(directDrive)}`,
-        `https://corsproxy.io/?${encodeURIComponent(directDrive)}`,
-        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(directDrive)}`,
+      const directUrls = [
+        `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`,
+        `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`,
       ];
+      const endpoints = [];
+      for (const u of directUrls) {
+        endpoints.push(`https://corsproxy.io/?url=${encodeURIComponent(u)}`);
+        endpoints.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`);
+        endpoints.push(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`);
+      }
       for (const ep of endpoints) {
         try {
           const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 5500);
+          const t = setTimeout(() => ctrl.abort(), 6500);
           const res = await fetch(ep, { signal: ctrl.signal });
           clearTimeout(t);
           if (res.ok) {
-            const json = await res.json();
-            if (json && json.store) return json;
+            const rawText = await res.text();
+            if (rawText && rawText.trim().startsWith('{')) {
+              const json = expandCatalogPayload(JSON.parse(rawText));
+              if (json && json.store) return json;
+            }
           }
         } catch {}
       }
@@ -680,8 +869,13 @@
     }
 
     function applyCatalogData(data) {
-      state.store = data.store;
-      state.items = Array.isArray(data.items) ? data.items : [];
+      const normalized = expandCatalogPayload(data) || data;
+      if (!normalized || !normalized.store) return;
+      state.store = normalized.store;
+      state.items = Array.isArray(normalized.items) ? normalized.items : [];
+      try {
+        localStorage.setItem(LS_CATALOG_CACHE_KEY, JSON.stringify(normalized));
+      } catch {}
       applyStoreHeader();
       renderCategories();
       renderFeaturedRail();
@@ -689,10 +883,16 @@
       updateCartBar();
     }
 
+    function readUrlParamsCombined() {
+      const q = new URLSearchParams(window.location.search || '');
+      const rawHash = (window.location.hash || '').replace(/^#[/?]?/, '');
+      const h = new URLSearchParams(rawHash);
+      const getParam = (k) => q.get(k) || h.get(k) || '';
+      return { d: getParam('d') || getParam('s') || getParam('c'), id: getParam('id') };
+    }
+
     async function loadCatalog() {
-      const params = new URLSearchParams(window.location.search);
-      const d = params.get('d') || params.get('s');
-      const id = params.get('id');
+      const { d, id } = readUrlParamsCombined();
       let loadedFromCompressed = false;
       let instantGenAt = 0;
 
@@ -723,7 +923,7 @@
       try {
         const res = await fetch('./catalog.json');
         if (res.ok) {
-          const localData = await res.json();
+          const localData = expandCatalogPayload(await res.json());
           if (localData && localData.store) {
             applyCatalogData(localData);
             return;
@@ -731,7 +931,18 @@
         }
       } catch {}
 
-      showError('Ask the store owner to click "Publish & Sync Live Store" and share a fresh storefront link.');
+      try {
+        const cachedRaw = localStorage.getItem(LS_CATALOG_CACHE_KEY);
+        if (cachedRaw) {
+          const cachedData = expandCatalogPayload(JSON.parse(cachedRaw));
+          if (cachedData && cachedData.store && Array.isArray(cachedData.items) && cachedData.items.length > 0) {
+            applyCatalogData(cachedData);
+            return;
+          }
+        }
+      } catch {}
+
+      showError('Catalog link incomplete or expired. Ask the store owner to click "Publish & Sync Live Store" and share a fresh storefront link.');
     }
 
     function showError(msg) {

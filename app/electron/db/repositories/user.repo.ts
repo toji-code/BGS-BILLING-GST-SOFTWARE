@@ -778,7 +778,7 @@ export class UserRepository {
 
     if (!needsOnboarding) {
       const startupDefaultId = this.readSetting(conn, 'startup_default_user_id', 'last');
-      const ownerLockOnLaunch = this.readSetting(conn, 'owner_require_password_on_startup', '1') !== '0';
+      const ownerLockOnLaunch = this.readSetting(conn, 'owner_require_password_on_startup', '0') === '1';
       const globalPasscodeLock = this.readSetting(conn, 'app_passcode_enabled', '0') === '1';
 
       const sess = SecureVaultService.getValidRememberedSession();

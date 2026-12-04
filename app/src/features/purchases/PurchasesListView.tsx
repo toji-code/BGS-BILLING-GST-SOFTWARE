@@ -49,7 +49,9 @@ import {
   TransactionFilterBar,
   StandardDatePreset,
   getPresetDateRange,
+  useConfiguredDateRangeState,
 } from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { FloatingRowMenu } from '../../components/common/FloatingRowMenu';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
@@ -82,11 +84,16 @@ export const PurchasesListView: React.FC = () => {
     cancelTransaction,
   } = usePurchaseStore();
 
-  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const defaultPurchasePeriod = useAppSettingsStore((s) => s.settings.default_period_purchase);
   const [statusFilter, setStatusFilter] = useState<number | null>(null);
-  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
-  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
+  const {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useConfiguredDateRangeState(defaultPurchasePeriod, 'this_month');
   const [registerPrintTarget, setRegisterPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {

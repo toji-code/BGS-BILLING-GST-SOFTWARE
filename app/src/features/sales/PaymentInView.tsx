@@ -31,7 +31,9 @@ import {
   TransactionFilterBar,
   StandardDatePreset,
   getPresetDateRange,
+  useConfiguredDateRangeState,
 } from '../../components/common/TransactionFilterBar';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { SortableTh, useTableSort } from '../../components/common/SortableTableHeader';
 import { useKeyboardListNav } from '../../hooks/useKeyboardListNav';
 import { toLocalYMD } from '../../utils/date';
@@ -56,11 +58,16 @@ export const PaymentInView: React.FC = () => {
   const { setCurrentRoute, setAnalyticsMode } = useUIStore();
   const { openWhatsAppShare } = useWhatsAppShareStore();
 
-  const defaultRange = useMemo(() => getPresetDateRange('this_month'), []);
+  const defaultSalesPeriod = useAppSettingsStore((s) => s.settings.default_period_sales);
   const [searchTerm, setSearchTerm] = useState('');
-  const [dateFilter, setDateFilter] = useState<StandardDatePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate);
-  const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate);
+  const {
+    dateFilter,
+    setDateFilter,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+  } = useConfiguredDateRangeState(defaultSalesPeriod, 'this_month');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);

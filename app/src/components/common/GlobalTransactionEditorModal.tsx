@@ -67,6 +67,13 @@ export const GlobalTransactionEditorModal: React.FC = () => {
   }, [parties]);
 
   useEffect(() => {
+    if (!paymentTxn && !expenseTxn) return;
+    const onDoubleEsc = () => closeEditableTransaction();
+    window.addEventListener('bgs:double-esc-exit', onDoubleEsc);
+    return () => window.removeEventListener('bgs:double-esc-exit', onDoubleEsc);
+  }, [paymentTxn, expenseTxn, closeEditableTransaction]);
+
+  useEffect(() => {
     if (!globalEditorTarget || !window.api) {
       setSaleTxn(null);
       setPurchaseTxn(null);
