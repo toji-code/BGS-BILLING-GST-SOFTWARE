@@ -1256,14 +1256,9 @@ export const OnlineStoreView: React.FC = () => {
                         ✓ Cash on Delivery
                       </span>
                     )}
-                    {config.accept_upi && (
-                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold border border-indigo-500/25">
-                        ✓ UPI QR Checkout
-                      </span>
-                    )}
                     {config.accept_pickup && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] font-bold border border-amber-500/25">
-                        ✓ Store Self-Pickup
+                        ✓ Store Pickup
                       </span>
                     )}
                   </div>
@@ -1360,18 +1355,10 @@ export const OnlineStoreView: React.FC = () => {
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={config.accept_upi}
-                        onChange={(e) => setConfig({ ...config, accept_upi: e.target.checked })}
-                      />
-                      UPI QR Checkout
-                    </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
                         checked={config.accept_pickup}
                         onChange={(e) => setConfig({ ...config, accept_pickup: e.target.checked })}
                       />
-                      Self Pickup at Store
+                      Store Pickup
                     </label>
                   </div>
                 </>

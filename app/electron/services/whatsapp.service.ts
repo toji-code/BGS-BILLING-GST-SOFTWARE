@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron';
+import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import QRCode from 'qrcode';
@@ -23,6 +24,46 @@ import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
 import { SettingsRepository } from '../db/repositories/settings.repo';
 import { PrintService } from './print.service';
 import { ActivityLoggerService } from './activity-logger.service';
+
+function releaseStaleBrowserLockForSessionDir(slotSessionFolder: string): Promise<void> {
+  return new Promise((resolve) => {
+    const cleanFiles = () => {
+      for (const fname of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile']) {
+        const fpath = path.join(slotSessionFolder, fname);
+        try {
+          if (fs.existsSync(fpath)) fs.unlinkSync(fpath);
+        } catch {
+          // ignore if file already removed or inaccessible
+        }
+      }
+      resolve();
+    };
+
+    const marker = path.basename(slotSessionFolder);
+    if (!marker) {
+      cleanFiles();
+      return;
+    }
+
+    if (process.platform === 'win32') {
+      const safeMarker = marker.replace(/'/g, "''");
+      const psScript = `Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -match 'chrome|msedge') -and $_.CommandLine -like '*${safeMarker}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        { timeout: 3500, windowsHide: true },
+        () => {
+          setTimeout(cleanFiles, 250);
+        }
+      );
+      return;
+    }
+
+    execFile('pkill', ['-f', marker], { timeout: 2500 }, () => {
+      setTimeout(cleanFiles, 200);
+    });
+  });
+}
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
@@ -501,20 +542,20 @@ class WhatsAppServiceImpl {
     const targetId = accountId && this.slots.has(accountId) ? accountId : this.getPrimaryAccountId();
     const slot = this.slots.get(targetId) || this.ensureSlotRuntime(DEFAULT_ACCOUNT_META);
 
-    if (slot.status === 'CONNECTED' && slot.client) {
+    if ((slot.status === 'CONNECTED' || slot.status === 'CONNECTING' || slot.status === 'QR_READY' || slot.status === 'AUTHENTICATED') && slot.client) {
       return this.getStatus();
     }
     if (slot.initPromise) {
       return slot.initPromise;
     }
 
-    slot.initPromise = this._startClientInternal(slot).finally(() => {
+    slot.initPromise = this._startClientInternal(slot, 0).finally(() => {
       slot.initPromise = null;
     });
     return slot.initPromise;
   }
 
-  private async _startClientInternal(slot: SlotRuntime): Promise<WhatsAppSessionState> {
+  private async _startClientInternal(slot: SlotRuntime, attempt = 0): Promise<WhatsAppSessionState> {
     const browserPath = detectChromiumExecutablePath();
     slot.status = 'CONNECTING';
     slot.qrDataUrl = null;
@@ -540,6 +581,8 @@ class WhatsAppServiceImpl {
 
     const sessionDir = getSessionStorageDir();
     fs.mkdirSync(sessionDir, { recursive: true });
+    const slotSessionFolder = path.join(sessionDir, `session-${slot.clientId}`);
+    await releaseStaleBrowserLockForSessionDir(slotSessionFolder);
 
     const client = new Client({
       authStrategy: new LocalAuth({
@@ -737,20 +780,51 @@ class WhatsAppServiceImpl {
     slot.client = client;
 
     try {
-      client.initialize().catch((err: any) => {
+      client.initialize().catch(async (err: any) => {
+        const msg = err?.message || String(err);
+        const isBrowserLock =
+          /already running|userDataDir|SingletonLock|Target closed|Failed to launch/i.test(msg);
+        if (isBrowserLock && attempt === 0) {
+          console.warn(`[WhatsApp] Detected stale browser lock (${slot.id}); clearing lock & retrying once...`);
+          try {
+            await client.destroy();
+          } catch {
+            // ignore
+          }
+          if (slot.client === client) slot.client = null;
+          await releaseStaleBrowserLockForSessionDir(slotSessionFolder);
+          await new Promise((r) => setTimeout(r, 400));
+          await this._startClientInternal(slot, 1);
+          return;
+        }
         console.error(`[WhatsApp] Client initialize error (${slot.id}):`, err);
+        slot.client = null;
         slot.status = 'ERROR';
         slot.qrDataUrl = null;
-        slot.lastError = err?.message || String(err);
+        slot.lastError = msg;
         this.emitState();
       });
     } catch (err: any) {
+      slot.client = null;
       slot.status = 'ERROR';
       slot.lastError = err?.message || String(err);
       this.emitState();
     }
 
     return this.getStatus();
+  }
+
+  public async shutdownAll(): Promise<void> {
+    for (const slot of this.slots.values()) {
+      if (slot.client) {
+        try {
+          await slot.client.destroy();
+        } catch {
+          // ignore on app shutdown
+        }
+        slot.client = null;
+      }
+    }
   }
 
   public async logout(accountId?: string): Promise<WhatsAppSessionState> {

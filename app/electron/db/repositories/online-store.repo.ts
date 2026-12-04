@@ -466,10 +466,23 @@ export class OnlineStoreRepository {
   }
 
   public buildStoreCatalogPayload(compact = false): Record<string, any> {
+    const conn = this.getConn();
     const cfg = this.getConfig();
     const items = this.listCatalogItems({ onlyVisible: true });
 
+    let fallbackPhone = '';
+    try {
+      const firm = conn.prepare('SELECT firm_phone FROM kb_firms LIMIT 1').get() as
+        | { firm_phone?: string }
+        | undefined;
+      fallbackPhone = String(firm?.firm_phone || '').trim();
+    } catch {
+      // ignore if table not initialized
+    }
+    const effectiveWhatsapp = String(cfg.whatsapp_number || fallbackPhone || '').trim();
+
     const mappedItems = (compact ? items.slice(0, 120) : items).map((it) => {
+      const descText = String(it.store_description || '').trim();
       const obj: Record<string, any> = {
         id: it.item_id,
         name: it.item_name,
@@ -477,15 +490,16 @@ export class OnlineStoreRepository {
         unit: it.unit_short_name,
         price: it.effective_price,
         inStock: it.stock_qty > 0,
+        stockQty: it.stock_qty,
+        taxRate: it.tax_rate,
       };
       if (it.mrp > it.effective_price) obj.mrp = it.mrp;
       if (it.is_featured) obj.featured = true;
       if (it.badge_text) obj.badge = it.badge_text;
       if (it.item_code) obj.code = it.item_code;
-      if (!compact) {
-        obj.stockQty = it.stock_qty;
-        obj.taxRate = it.tax_rate;
-        if (it.store_description) obj.description = it.store_description;
+      if (descText) {
+        obj.desc = compact ? descText.slice(0, 180) : descText;
+        if (!compact) obj.description = descText;
       }
       return obj;
     });
@@ -495,12 +509,14 @@ export class OnlineStoreRepository {
       generatedAt: new Date().toISOString(),
       store: {
         storeId: cfg.store_uid,
+        storeUid: cfg.store_uid,
         storeSecret: cfg.store_api_secret,
         relayUrl: cfg.order_relay_url || DEFAULT_ORDER_RELAY_URL,
         enableDirectWebOrders: cfg.enable_direct_web_orders !== false,
         name: cfg.store_name,
         tagline: cfg.tagline,
-        whatsappNumber: cfg.whatsapp_number,
+        whatsappNumber: effectiveWhatsapp,
+        whatsapp: effectiveWhatsapp,
         upiId: cfg.upi_id,
         themeColor: cfg.theme_color,
         themeFillMode: cfg.theme_fill_mode || 'GRADIENT',
@@ -510,8 +526,8 @@ export class OnlineStoreRepository {
         bannerMessage: cfg.banner_message,
         logoDataUrl: compact ? '' : cfg.logo_data_url,
         acceptCod: cfg.accept_cod,
-        acceptUpi: cfg.accept_upi,
-        acceptPickup: cfg.accept_pickup,
+        acceptUpi: false,
+        acceptPickup: true,
         deliveryEta: cfg.delivery_eta,
         minOrderAmount: cfg.min_order_amount,
         deliveryCharge: cfg.delivery_charge,

@@ -338,10 +338,14 @@ export const TopHeader: React.FC = () => {
           let pillCls = 'border-white/15 bg-white/5 text-slate-300';
           let dotCls = 'bg-slate-400';
 
-          if (mode === 'LAN_ONLY' || mode === 'HYBRID') {
+          if (mode === 'LAN_ONLY') {
             pillLabel = 'LAN Sync';
             pillCls = 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100';
             dotCls = 'bg-emerald-400 animate-pulse';
+          } else if (mode === 'HYBRID') {
+            pillLabel = 'Hybrid Sync';
+            pillCls = 'border-teal-400/50 bg-teal-500/20 text-teal-100';
+            dotCls = 'bg-teal-400 animate-pulse';
           } else if (mode === 'DRIVE_DELTA') {
             pillLabel = 'Cloud Sync';
             pillCls = 'border-sky-400/40 bg-sky-500/20 text-sky-100';

@@ -546,34 +546,17 @@
 
           <div class="field">
             <label>Select Payment Mode</label>
-            <div class="pay-grid" id="payGrid"></div>
-          </div>
-
-          <!-- 100% Functional Dynamic Merchant UPI Pay Box -->
-          <div id="upiBox" style="display:none;margin-bottom:6px;padding:13px;border-radius:14px;background:#EFF6FF;border:1.5px solid #93C5FD;font-size:12px;text-align:center;">
-            <div style="font-weight:900;color:#1E3A8A;font-size:13px;margin-bottom:6px;">Scan Dynamic UPI QR or Tap to Pay</div>
-            <div style="background:#fff;display:inline-block;padding:8px;border-radius:12px;border:1px solid #CBD5E1;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
-              <img id="liveCheckoutUpiQr" alt="Dynamic UPI QR" style="width:156px;height:156px;display:block;object-fit:contain;" />
-            </div>
-            <div id="upiText" style="margin-top:8px;font-family:monospace;font-weight:800;color:#0F172A;font-size:12px;"></div>
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px;">
-              <a id="liveCheckoutUpiDeepLink" href="#" style="background:#1D4ED8;color:#fff;text-decoration:none;padding:7px 12px;border-radius:9px;font-size:11.5px;font-weight:800;">Pay with UPI App (GPay / PhonePe / Paytm)</a>
-              <button type="button" id="copyCheckoutUpiBtn" style="background:#fff;color:#1E3A8A;border:1px solid #93C5FD;padding:7px 12px;border-radius:9px;font-size:11.5px;font-weight:800;cursor:pointer;">Copy UPI ID</button>
-            </div>
-            <div style="margin-top:10px;text-align:left;">
-              <label style="display:block;font-size:10.5px;font-weight:800;color:#1E3A8A;text-transform:uppercase;margin-bottom:4px;">12-Digit UPI Transaction / UTR Ref (Optional)</label>
-              <input type="text" id="upiUtrInput" maxlength="24" placeholder="Enter 12-digit UTR / Ref after paying" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #93C5FD;font-size:12.5px;font-family:monospace;background:#fff;" />
-            </div>
+            <div class="pay-grid" style="grid-template-columns:repeat(2,1fr);" id="payGrid"></div>
           </div>
         </div>
 
         <div class="drawer-sticky-footer">
           <div id="checkoutError" style="display:none;color:#DC2626;font-size:12px;font-weight:700;margin-bottom:8px;"></div>
           <button type="button" class="direct-submit" id="placeDirectOrderBtn">
-            <span>Place Order Now (1-Click Web Checkout) →</span>
+            <span>Place Order Now →</span>
           </button>
           <button type="button" class="wa-submit" id="placeWhatsAppOrderBtn">
-            <span>Or Order via WhatsApp →</span>
+            <span>Order with WhatsApp →</span>
           </button>
         </div>
       </div>
@@ -589,14 +572,7 @@
 
         <div id="confirmedSummaryBox" style="background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:12.5px;margin-bottom:12px;"></div>
 
-        <div id="confirmedUpiBox" style="display:none;margin-bottom:12px;padding:12px;border-radius:12px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;text-align:center;">
-          <div style="font-weight:800;color:#1E3A8A;margin-bottom:6px;">Scan or Tap to Pay via UPI</div>
-          <img id="confirmedUpiQr" alt="UPI QR" style="width:148px;height:148px;border-radius:10px;background:#fff;padding:6px;border:1px solid #CBD5E1;" />
-          <div style="margin-top:6px;font-family:monospace;font-weight:700;" id="confirmedUpiId"></div>
-          <a id="confirmedUpiLink" href="#" style="display:inline-block;margin-top:6px;color:#1D4ED8;font-weight:800;">Open UPI Payment App →</a>
-        </div>
-
-        <button type="button" class="wa-submit" id="confirmedWaCopyBtn">Send Copy on WhatsApp (Optional) →</button>
+        <button type="button" class="wa-submit" id="confirmedWaCopyBtn">Send Order Summary on WhatsApp →</button>
         <button type="button" class="direct-submit" id="continueShoppingBtn" style="margin-top:9px;background:#0F172A;">Continue Shopping</button>
       </div>
     </div>
@@ -680,11 +656,12 @@
       const endpoints = [
         `https://api.allorigins.win/raw?url=${encodeURIComponent(directDrive)}`,
         `https://corsproxy.io/?${encodeURIComponent(directDrive)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(directDrive)}`,
       ];
       for (const ep of endpoints) {
         try {
           const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 5000);
+          const t = setTimeout(() => ctrl.abort(), 5500);
           const res = await fetch(ep, { signal: ctrl.signal });
           clearTimeout(t);
           if (res.ok) {
@@ -694,6 +671,12 @@
         } catch {}
       }
       return null;
+    }
+
+    function normalizeWhatsAppTarget(raw) {
+      let digits = String(raw || '').replace(/[^0-9]/g, '').replace(/^0+/, '');
+      if (digits.length === 10) digits = '91' + digits;
+      return digits;
     }
 
     function applyCatalogData(data) {
@@ -711,11 +694,13 @@
       const d = params.get('d') || params.get('s');
       const id = params.get('id');
       let loadedFromCompressed = false;
+      let instantGenAt = 0;
 
       if (d) {
         try {
           const instant = await decodeCompressedParam(d);
           if (instant && instant.store) {
+            instantGenAt = instant.generatedAt ? new Date(instant.generatedAt).getTime() : 0;
             applyCatalogData(instant);
             loadedFromCompressed = true;
           }
@@ -725,7 +710,10 @@
       if (id) {
         const cloudJson = await fetchDriveWithCorsFallback(id);
         if (cloudJson) {
-          applyCatalogData(cloudJson);
+          const cloudGenAt = cloudJson.generatedAt ? new Date(cloudJson.generatedAt).getTime() : 0;
+          if (!loadedFromCompressed || cloudGenAt >= instantGenAt) {
+            applyCatalogData(cloudJson);
+          }
           return;
         }
       }
@@ -785,11 +773,10 @@
         bannerEl.style.display = 'inline-flex';
       }
 
-      const opts = [];
-      if (s.acceptCod !== false) opts.push(['COD', '💵 Cash on Delivery']);
-      if (s.acceptUpi && s.upiId) opts.push(['UPI', '📲 UPI QR Pay']);
-      if (s.acceptPickup) opts.push(['PICKUP', '🏪 Store Pickup']);
-      if (opts.length === 0) opts.push(['COD', '💵 Cash on Delivery']);
+      const opts = [
+        ['COD', '💵 Cash on Delivery'],
+        ['PICKUP', '🏪 Store Pickup'],
+      ];
       state.paymentMode = opts[0][0];
 
       const payGrid = document.getElementById('payGrid');
@@ -803,7 +790,6 @@
           state.paymentMode = key;
           payGrid.querySelectorAll('.pay-opt').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
-          updateUpiPreview(computeTotals().total);
         };
         payGrid.appendChild(btn);
       });
@@ -837,6 +823,7 @@
       const pctOff = mrp > price && mrp > 0 ? Math.round(((mrp - price) / mrp) * 100) : 0;
       const inStock = item.inStock !== false;
 
+      const itemDesc = String(item.desc || item.description || '').trim();
       card.innerHTML = `
         <div class="card-clickable" data-qv="${item.id}">
           <div class="card-art">
@@ -845,9 +832,10 @@
             <div class="cat-tag">${escapeHtml(item.category || 'General')}</div>
           </div>
           <h3 class="item-title">${escapeHtml(item.name)}</h3>
+          ${itemDesc ? `<p style="margin:0 0 6px;font-size:11.5px;color:var(--muted);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(itemDesc)}</p>` : ''}
           <div class="stock-line">
             <span class="dot" style="background:${inStock ? '#10B981' : '#EF4444'}"></span>
-            <span>${inStock ? 'In Stock' : 'Out of Stock'} • ${escapeHtml(item.unit || 'PCS')}</span>
+            <span>${inStock ? (item.stockQty > 0 ? `In Stock (${Number(item.stockQty)} ${escapeHtml(item.unit || 'PCS')})` : `In Stock • ${escapeHtml(item.unit || 'PCS')}`) : 'Out of Stock'}</span>
           </div>
         </div>
         <div>
@@ -947,12 +935,13 @@
           ${pct > 0 ? `<span class="save-pill">SAVE ${pct}%</span>` : ''}
         </div>
         <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
-          ${escapeHtml(item.desc || 'Quality assured product supplied with official GST tax invoice directly from ' + (state.store?.name || 'our store') + '.')}
+          ${escapeHtml(item.desc || item.description || 'Quality assured product supplied with official GST tax invoice directly from ' + (state.store?.name || 'our store') + '.')}
         </div>
-        <div style="display:flex;gap:12px;font-size:12px;background:#F8FAFC;padding:10px;border-radius:10px;margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;background:#F8FAFC;padding:10px;border-radius:10px;margin-bottom:14px;">
           <div><strong>Unit:</strong> ${escapeHtml(item.unit || 'PCS')}</div>
+          ${item.code ? `<div><strong>SKU:</strong> ${escapeHtml(item.code)}</div>` : ''}
           ${item.taxRate ? `<div><strong>GST:</strong> ${Number(item.taxRate)}%</div>` : ''}
-          <div><strong>Status:</strong> ${item.inStock !== false ? '✅ In Stock' : '❌ Out of Stock'}</div>
+          <div><strong>Status:</strong> ${item.inStock !== false ? (item.stockQty > 0 ? `✅ ${Number(item.stockQty)} in stock` : '✅ In Stock') : '❌ Out of Stock'}</div>
         </div>
         <button type="button" class="direct-submit" id="qvAddBtn" ${item.inStock === false ? 'disabled' : ''}>
           ${item.inStock === false ? 'Out of Stock' : '+ Add to Cart & Continue'}
@@ -1007,28 +996,6 @@
         document.getElementById('floatCartTotal').textContent = `₹${total.toLocaleString('en-IN')}`;
       } else {
         bar.style.display = 'none';
-      }
-    }
-
-    function updateUpiPreview(total) {
-      const s = state.store || {};
-      const upiBox = document.getElementById('upiBox');
-      if (state.paymentMode === 'UPI' && s.acceptUpi && s.upiId) {
-        const upiUrl = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.name || 'Store')}&am=${Number(total || 0).toFixed(2)}&cu=INR`;
-        document.getElementById('liveCheckoutUpiQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUrl)}`;
-        document.getElementById('liveCheckoutUpiDeepLink').href = upiUrl;
-        document.getElementById('upiText').textContent = `UPI ID: ${s.upiId} • Pay ₹${Number(total || 0).toLocaleString('en-IN')}`;
-        const copyBtn = document.getElementById('copyCheckoutUpiBtn');
-        if (copyBtn) {
-          copyBtn.onclick = () => {
-            navigator.clipboard?.writeText(s.upiId);
-            copyBtn.textContent = '✓ Copied!';
-            setTimeout(() => { copyBtn.textContent = 'Copy UPI ID'; }, 1600);
-          };
-        }
-        upiBox.style.display = 'block';
-      } else {
-        upiBox.style.display = 'none';
       }
     }
 
@@ -1126,9 +1093,9 @@
       `;
 
       const directBtn = document.getElementById('placeDirectOrderBtn');
-      const s = state.store || {};
-      directBtn.style.display = s.enableDirectWebOrders === false || !s.storeUid || !s.relayUrl ? 'none' : 'flex';
-      updateUpiPreview(total);
+      const waBtn = document.getElementById('placeWhatsAppOrderBtn');
+      directBtn.style.display = 'flex';
+      waBtn.style.display = 'flex';
       document.getElementById('cartModal').style.display = 'flex';
     }
 
@@ -1150,8 +1117,6 @@
       const phone = document.getElementById('custPhone').value.trim();
       const addr = assembleDeliveryAddress().full;
       const notes = document.getElementById('custNotes').value.trim();
-      const utr = (document.getElementById('upiUtrInput')?.value || '').trim();
-      const combinedNotes = [notes, utr ? `UTR/Ref: ${utr}` : ''].filter(Boolean).join(' • ');
       const code = orderCode || ('WEB-' + Date.now().toString().slice(-6));
       const itemLines = lines.map((l, i) => `${i + 1}. ${l.name} × ${l.qty} = ₹${l.amt}`).join('\n');
       return `🛍️ *NEW ONLINE ORDER (${code})*
@@ -1159,12 +1124,12 @@
 *Customer:* ${name}
 *Phone:* ${phone}
 *Address:* ${addr || 'Self Pickup / Local Delivery'}
-*Payment:* ${state.paymentMode}${utr ? ` (UTR: ${utr})` : ''}
+*Payment:* ${state.paymentMode}
 
 *Items:*
 ${itemLines}
 
-${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${total.toFixed(2)}${combinedNotes ? `\n*Notes:* ${combinedNotes}` : ''}`;
+${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${total.toFixed(2)}${notes ? `\n*Notes:* ${notes}` : ''}`;
     }
 
     function validateCheckoutForm() {
@@ -1213,19 +1178,8 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
         <div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);margin-top:6px;padding-top:6px;font-size:14px;"><span>Total (${escapeHtml(paymentMode)})</span><strong>₹${grandTotal.toLocaleString('en-IN')}</strong></div>
       `;
 
-      const upiBox = document.getElementById('confirmedUpiBox');
-      if (paymentMode === 'UPI' && s.upiId) {
-        const upiUrl = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.name || 'Store')}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderCode)}`;
-        document.getElementById('confirmedUpiId').textContent = `UPI ID: ${s.upiId} • ₹${grandTotal.toFixed(2)}`;
-        document.getElementById('confirmedUpiLink').href = upiUrl;
-        document.getElementById('confirmedUpiQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiUrl)}`;
-        upiBox.style.display = 'block';
-      } else {
-        upiBox.style.display = 'none';
-      }
-
       const waBtn = document.getElementById('confirmedWaCopyBtn');
-      const waTarget = (s.whatsapp || '').replace(/[^0-9]/g, '');
+      const waTarget = normalizeWhatsAppTarget(s.whatsappNumber || s.whatsapp || s.phone);
       if (waTarget) {
         waBtn.style.display = 'flex';
         const copyMsg = buildWhatsAppOrderMessage(orderCode);
@@ -1265,6 +1219,13 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
       const s = state.store || {};
       const btn = document.getElementById('placeDirectOrderBtn');
       const errEl = document.getElementById('checkoutError');
+      const resolvedStoreId = s.storeUid || s.storeId || '';
+      const resolvedRelayUrl = String(s.relayUrl || 'https://bgs-order-relay.toji-code.workers.dev').replace(/\/+$/, '');
+      if (!resolvedStoreId || !s.storeSecret) {
+        errEl.textContent = 'Direct Web Order relay ID is not embedded in this preview link — please click "Order with WhatsApp" below or re-publish the store link.';
+        errEl.style.display = 'block';
+        return;
+      }
       const { subtotal, deliveryFee, total, lines } = computeTotals();
       const orderCode = 'WEB-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
       const addr = assembleDeliveryAddress().full;
@@ -1273,18 +1234,18 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
       btn.innerHTML = '<span>Placing Order...</span>';
 
       try {
-        const res = await fetch(`${String(s.relayUrl).replace(/\/+$/, '')}/order`, {
+        const res = await fetch(`${resolvedRelayUrl}/order`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            storeId: s.storeUid,
+            storeId: resolvedStoreId,
             storeSecret: s.storeSecret,
             order: {
               orderCode,
               customerName: valid.name,
               customerPhone: valid.phone,
               deliveryAddress: addr || 'Self Pickup / Local Delivery',
-              notes: [document.getElementById('custNotes').value.trim(), (document.getElementById('upiUtrInput')?.value || '').trim() ? `UTR: ${document.getElementById('upiUtrInput').value.trim()}` : ''].filter(Boolean).join(' • '),
+              notes: document.getElementById('custNotes').value.trim(),
               paymentPreference: state.paymentMode,
               subtotal,
               deliveryFee,
@@ -1300,11 +1261,11 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
         }
         showConfirmationScreen(orderCode, total, state.paymentMode, lines);
       } catch (err) {
-        errEl.textContent = 'Direct order failed (' + (err.message || 'Network error') + '). You can tap "Or Send Cart on WhatsApp" below.';
+        errEl.textContent = 'Direct order failed (' + (err.message || 'Network error') + '). You can tap "Order with WhatsApp" below.';
         errEl.style.display = 'block';
       } finally {
         btn.disabled = false;
-        btn.innerHTML = '<span>Place Order Now (1-Click Web Checkout) →</span>';
+        btn.innerHTML = '<span>Place Order Now →</span>';
       }
     }
 
@@ -1424,15 +1385,16 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
     document.getElementById('placeWhatsAppOrderBtn').onclick = () => {
       const valid = validateCheckoutForm();
       if (!valid) return;
-      const waTarget = (state.store?.whatsapp || '').replace(/[^0-9]/g, '');
+      const waTarget = normalizeWhatsAppTarget(state.store?.whatsappNumber || state.store?.whatsapp || state.store?.phone);
       if (!waTarget) {
         const errEl = document.getElementById('checkoutError');
-        errEl.textContent = 'Store owner WhatsApp number is not configured; please use Place Order Now above.';
+        errEl.textContent = 'Store owner WhatsApp number is missing from this catalog link — please save WhatsApp # in Online Store & re-share, or use Place Order Now above.';
         errEl.style.display = 'block';
         return;
       }
-      const msg = buildWhatsAppOrderMessage();
-      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(msg)}`, '_blank');
+      const orderCode = 'WA-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
+      const msg = buildWhatsAppOrderMessage(orderCode);
+      window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
     };
 
     loadCustomerLocalState();

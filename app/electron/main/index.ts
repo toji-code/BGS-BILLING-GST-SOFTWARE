@@ -193,6 +193,7 @@ app.on('before-quit', async (event) => {
   }
   DriveDeltaSyncService.stopPolling();
   StoreOrderSyncService.stopBackgroundPolling();
+  void WhatsAppService.shutdownAll().catch(() => undefined);
   LanSyncService.disconnectClient();
   LanSyncService.stopLanDiscoveryListener();
   void LanSyncService.stopHost().catch(() => undefined);
