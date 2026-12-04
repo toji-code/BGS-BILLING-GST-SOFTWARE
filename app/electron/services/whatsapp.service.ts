@@ -99,17 +99,49 @@ const DEFAULT_ACCOUNT_META: PersistedWaAccountMeta = {
 
 export function detectChromiumExecutablePath(): string | undefined {
   const envPath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH;
-  const candidates = [
-    envPath,
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    process.env.LOCALAPPDATA
-      ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
-      : undefined,
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
-  ].filter((p): p is string => Boolean(p));
+  const homeDir = process.env.HOME || process.env.USERPROFILE || '';
+
+  const winCandidates =
+    process.platform === 'win32'
+      ? [
+          'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+          'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+          process.env.LOCALAPPDATA
+            ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+            : undefined,
+          'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+          'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+          'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+        ]
+      : [];
+
+  const macCandidates =
+    process.platform === 'darwin'
+      ? [
+          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+          '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+          '/Applications/Chromium.app/Contents/MacOS/Chromium',
+          homeDir ? path.join(homeDir, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome') : undefined,
+        ]
+      : [];
+
+  const linuxCandidates =
+    process.platform === 'linux'
+      ? [
+          '/usr/bin/google-chrome',
+          '/usr/bin/google-chrome-stable',
+          '/usr/bin/chromium',
+          '/usr/bin/chromium-browser',
+          '/snap/bin/chromium',
+          '/usr/bin/microsoft-edge',
+          '/usr/bin/brave-browser',
+        ]
+      : [];
+
+  const candidates = [envPath, ...winCandidates, ...macCandidates, ...linuxCandidates].filter(
+    (p): p is string => Boolean(p)
+  );
 
   for (const candidate of candidates) {
     try {

@@ -17,6 +17,9 @@ try {
   electronSafeStorage = null;
 }
 
+export const DEFAULT_GOOGLE_DESKTOP_CLIENT_ID =
+  '655126991651-5ji978obov5ff9ds3qh3tcjiv4ldkc11.apps.googleusercontent.com';
+
 export interface GoogleOAuthClientConfig {
   clientId: string;
   clientSecret?: string;
@@ -256,20 +259,54 @@ export class SecureVaultService {
   // Google OAuth Client Credentials
   // =========================================================================
 
-  public static getGoogleOAuthClient(): GoogleOAuthClientConfig | null {
+  public static isUsingBuiltInGoogleOAuthClient(): boolean {
+    const vault = this.loadVault();
+    if (vault.googleOAuthClient?.clientId) return false;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { SettingsRepository } = require('../db/repositories/settings.repo');
+      const customSettingId = new SettingsRepository().get('google_oauth_client_id', '').trim();
+      if (customSettingId) return false;
+    } catch {
+      // DB not initialized yet
+    }
+    const envClientId = this.getEnvVar('GOOGLE_CLIENT_ID') || this.getEnvVar('GOOGLE_OAUTH_CLIENT_ID');
+    return !envClientId?.trim();
+  }
+
+  public static getGoogleOAuthClient(): GoogleOAuthClientConfig {
     const vault = this.loadVault();
     if (vault.googleOAuthClient?.clientId) {
       return vault.googleOAuthClient;
     }
-    const envClientId = this.getEnvVar('GOOGLE_OAUTH_CLIENT_ID');
-    const envClientSecret = this.getEnvVar('GOOGLE_OAUTH_CLIENT_SECRET');
-    if (envClientId) {
+    try {
+      // Optional kb_settings override
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { SettingsRepository } = require('../db/repositories/settings.repo');
+      const repo = new SettingsRepository();
+      const dbClientId = repo.get('google_oauth_client_id', '').trim();
+      if (dbClientId) {
+        const dbSecret = repo.get('google_oauth_client_secret', '').trim();
+        return {
+          clientId: dbClientId,
+          clientSecret: dbSecret || undefined,
+        };
+      }
+    } catch {
+      // DB may not be open yet during early bootstrap checks
+    }
+    const envClientId = this.getEnvVar('GOOGLE_CLIENT_ID') || this.getEnvVar('GOOGLE_OAUTH_CLIENT_ID');
+    const envClientSecret =
+      this.getEnvVar('GOOGLE_CLIENT_SECRET') || this.getEnvVar('GOOGLE_OAUTH_CLIENT_SECRET');
+    if (envClientId && envClientId.trim()) {
       return {
         clientId: envClientId.trim(),
         clientSecret: envClientSecret?.trim() || undefined,
       };
     }
-    return null;
+    return {
+      clientId: DEFAULT_GOOGLE_DESKTOP_CLIENT_ID,
+    };
   }
 
   public static setGoogleOAuthClient(config: GoogleOAuthClientConfig | null): void {

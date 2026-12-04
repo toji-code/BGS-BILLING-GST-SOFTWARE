@@ -10,6 +10,7 @@ app/release/
 .vite/
 *.tsbuildinfo
 *.exe
+*.dmg
 *.blockmap
 *.zip
 *.msi
@@ -44,7 +45,9 @@ __pycache__/
 
 # Environment & OS Files
 .env
-.env.local
+.env.*
+!.env.example
+.data/
 .DS_Store
 Thumbs.db
 

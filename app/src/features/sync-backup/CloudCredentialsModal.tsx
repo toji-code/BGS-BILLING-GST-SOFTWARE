@@ -175,24 +175,33 @@ export const CloudCredentialsModal: React.FC<CloudCredentialsModalProps> = ({ is
 
           {activeTab === 'oauth' ? (
             <form onSubmit={handleSaveOAuth} className="space-y-4 text-xs">
-              <div className="p-3 rounded-xl bg-secondary/40 border border-border/80 space-y-1.5 text-[11px] text-muted-foreground">
-                <p className="font-semibold text-foreground">How to configure Google Cloud OAuth 2.0:</p>
-                <ol className="list-decimal ml-4 space-y-0.5">
-                  <li>Open Google Cloud Console &rarr; APIs &amp; Services &rarr; Enable <strong>Google Drive API</strong> &amp; <strong>Gmail API</strong>.</li>
-                  <li>Go to <strong>Credentials &rarr; Create Credentials &rarr; OAuth client ID</strong>.</li>
-                  <li>Select Application Type: <strong>Desktop app</strong> (loopback <code className="px-1 bg-muted rounded">127.0.0.1</code> is automatic).</li>
-                  <li>Copy your Client ID (and Client Secret if shown) below.</li>
-                </ol>
-                <a
-                  href="https://console.cloud.google.com/apis/credentials"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-primary font-semibold hover:underline pt-1"
-                >
-                  <span>Open Google Cloud Credentials Console</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] leading-relaxed">
+                <strong className="block mb-0.5">Built-In Zero-Config Google Sign-In Active</strong>
+                BGS Billing ships with a pre-configured Desktop OAuth 2.0 Client ID (PKCE) so 1-click Google Drive backups &amp; Gmail sending work out of the box. Custom credentials below are strictly optional for self-hosters.
               </div>
+
+              <details className="p-3 rounded-xl bg-secondary/40 border border-border/80 text-[11px] text-muted-foreground">
+                <summary className="font-semibold text-foreground cursor-pointer select-none">
+                  Advanced: How to use your own Google Cloud OAuth 2.0 Client ID
+                </summary>
+                <div className="space-y-1.5 mt-2">
+                  <ol className="list-decimal ml-4 space-y-0.5">
+                    <li>Open Google Cloud Console &rarr; APIs &amp; Services &rarr; Enable <strong>Google Drive API</strong> &amp; <strong>Gmail API</strong>.</li>
+                    <li>Go to <strong>Credentials &rarr; Create Credentials &rarr; OAuth client ID</strong>.</li>
+                    <li>Select Application Type: <strong>Desktop app</strong> (loopback <code className="px-1 bg-muted rounded">127.0.0.1</code> is automatic).</li>
+                    <li>Copy your Client ID (and Client Secret if shown) below.</li>
+                  </ol>
+                  <a
+                    href="https://console.cloud.google.com/apis/credentials"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-primary font-semibold hover:underline pt-1"
+                  >
+                    <span>Open Google Cloud Credentials Console</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </details>
 
               <div>
                 <label className="block font-semibold mb-1">Google OAuth Client ID *</label>

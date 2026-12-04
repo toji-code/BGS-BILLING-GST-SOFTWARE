@@ -2,7 +2,13 @@ import http from 'http';
 import crypto from 'crypto';
 import { AddressInfo } from 'net';
 import { URL } from 'url';
-import { SecureVaultService, GoogleTokenBundle } from './secure-vault.service';
+import {
+  DEFAULT_GOOGLE_DESKTOP_CLIENT_ID,
+  SecureVaultService,
+  GoogleTokenBundle,
+} from './secure-vault.service';
+
+export { DEFAULT_GOOGLE_DESKTOP_CLIENT_ID };
 
 let electronShell: any = null;
 try {

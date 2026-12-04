@@ -37,13 +37,15 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
   ipcMain.handle('google:getOAuthConfig', async () => {
     try {
       const client = SecureVaultService.getGoogleOAuthClient();
+      const isBuiltInDefault = SecureVaultService.isUsingBuiltInGoogleOAuthClient();
       return {
         success: true,
         clientId: client?.clientId || '',
         hasClientSecret: Boolean(client?.clientSecret),
+        isBuiltInDefault,
       };
     } catch (err: any) {
-      return { success: false, clientId: '', hasClientSecret: false, error: err.message };
+      return { success: false, clientId: '', hasClientSecret: false, isBuiltInDefault: false, error: err.message };
     }
   });
 

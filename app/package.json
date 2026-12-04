@@ -1,7 +1,7 @@
 {
   "name": "billing-app",
   "version": "1.0.0",
-  "description": "Offline-first Windows Desktop GST Billing, Inventory and Accounting Application",
+  "description": "Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting & D2C Online Store Suite",
   "main": "dist-electron/electron/main/index.js",
   "scripts": {
     "dev:vite": "vite",
@@ -13,6 +13,8 @@
     "dev": "npm run build:electron && concurrently -k -p \"[{name}]\" -n \"Vite,Electron\" -c \"cyan.bold,green.bold\" \"vite\" \"electron .\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "package:win": "npm run build && electron-builder --win --x64",
+    "package:mac": "npm run build && electron-builder --mac",
+    "package:linux": "npm run build && electron-builder --linux",
     "package:dir": "npm run build && electron-builder --win --dir"
   },
   "build": {
@@ -49,6 +51,43 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "BGS Billing Software"
+    },
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "category": "Office",
+      "executableName": "bgs-billing-software",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     }
   },
   "keywords": [
@@ -58,8 +97,8 @@
     "desktop",
     "electron"
   ],
-  "author": "",
-  "license": "ISC",
+  "author": "BGS Billing Software",
+  "license": "MIT",
   "dependencies": {
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
