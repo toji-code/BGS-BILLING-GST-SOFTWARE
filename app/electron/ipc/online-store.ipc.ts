@@ -77,6 +77,27 @@ export function registerOnlineStoreIPC(): void {
     }
   );
 
+  ipcMain.handle(
+    'onlineStore:bulkUpdateItems',
+    async (
+      _,
+      payload: {
+        itemIds: number[];
+        isVisible?: boolean;
+        isFeatured?: boolean;
+        discountPct?: number;
+        clearPriceOverride?: boolean;
+      }
+    ) => {
+      try {
+        const updated = repo.bulkUpdateItems(payload.itemIds, payload);
+        return { success: true, updated };
+      } catch (err: any) {
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
   ipcMain.handle('onlineStore:publishToDrive', async () => {
     return DriveStoreService.publishCatalogToDrive();
   });

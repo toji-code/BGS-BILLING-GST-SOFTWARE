@@ -66,14 +66,24 @@ export const DEFAULT_FOREIGN_CURRENCIES: ForeignCurrencyConfig[] = [
 ];
 
 export const DEFAULT_SETTINGS_MAP: SettingsMap = {
-  // 1. GENERAL
+  // 1. GENERAL & GLOBAL TYPOGRAPHY
   app_theme_mode: 'light',
   app_accent_palette: 'royal_blue',
   app_text_size: 'comfortable',
+  app_font_scale_pct: '112.5', // Phase 38 global accessible default (112.5%)
+  app_sidebar_font_px: '15.5', // Phase 38 sidebar large default (15.5px)
+  app_font_family: 'inter', // 'inter' | 'jakarta' | 'roboto' | 'system' | 'mono'
+  app_table_density: 'comfortable', // 'comfortable' | 'compact'
   app_screen_scale: '100%',
   app_sidebar_size: 'large',
   app_keep_sidebar_expanded: '0',
   sidebarSubmenusExpandedByDefault: '0',
+  app_industry_preset: 'retail', // 'retail' | 'wholesale' | 'services' | 'pharmacy' | 'restaurant'
+  sidebar_show_marketing: '1',
+  sidebar_show_utilities: '1',
+  sidebar_show_accounting: '1',
+  sidebar_show_reports: '1',
+  sidebar_show_manufacturing: '1',
   app_startup_page: 'dashboard',
   app_number_system: 'indian', // 'indian' | 'international'
   app_date_format: 'DD-MM-YYYY', // 'DD-MM-YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'DD MMM YYYY'
@@ -117,6 +127,8 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   txn_enable_proforma: '1',
   txn_enable_orders: '1',
   txn_enable_delivery_challan: '1',
+  txn_block_negative_stock: '0',
+  txn_mandatory_phone_credit: '0',
   txn_default_sale_terms:
     '1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction.\n3. Interest @ 18% p.a. will be charged on overdue bills.',
   txn_default_estimate_terms:
@@ -156,6 +168,7 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   tax_einvoice_irn_enabled: '1',
 
   // 6. TRANSACTION MESSAGE
+  txn_msg_master_enabled: '1', // Master kill-switch for all automatic/prompted txn dispatches
   msg_preferred_channel: 'whatsapp', // 'whatsapp' | 'email'
   msg_auto_attach_pdf: '1',
   msg_trigger_sale_invoice: '1',
@@ -229,7 +242,34 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   // 12. KEYBOARD SHORTCUTS
   shortcuts_show_button_hints: '1',
   shortcuts_enable_function_keys: '1',
+
+  // 13. MARKETING & ONLINE STORE
+  wa_privacy_mask_header: '0', // 1 = mask middle digits (+91 808••••416)
+  wa_auto_reconnect: '1', // 1 = silently restore saved session on boot
+  wa_multi_account_enabled: '0', // 0 = single account, 1 = multi-account pool + automatic failover
+  store_live_phone_preview_width: '310', // 260..420 px
+  store_default_orders_date_filter: 'ALL', // 'ALL' | 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH'
+  store_currency_symbol: '₹',
+  store_show_stock_badges: '1',
+  store_auto_sync_interval_sec: '15', // '15' | '30' | '60'
+
+  // 14. USERS & SECURITY EXTRAS
+  users_mask_cost_margin_staff: '0',
 };
+
+const FONT_FAMILY_STACKS: Record<string, string> = {
+  inter: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  jakarta: "'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, sans-serif",
+  roboto: "'Roboto', 'Segoe UI', Helvetica, Arial, sans-serif",
+  system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
+  mono: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+};
+
+export function shouldAutoSendTxnMessage(settings: SettingsMap, triggerKey?: string): boolean {
+  if (settings.txn_msg_master_enabled === '0') return false;
+  if (triggerKey && settings[triggerKey] === '0') return false;
+  return true;
+}
 
 export function applySettingsToDocument(settings: SettingsMap): void {
   if (typeof document === 'undefined') return;
@@ -260,6 +300,22 @@ export function applySettingsToDocument(settings: SettingsMap): void {
   // Screen zoom scale
   const scale = settings.app_screen_scale || '100%';
   (rootStyle as any).zoom = scale;
+
+  // Global typography & sidebar accessibility scaling
+  const rawPct = parseFloat(settings.app_font_scale_pct || '');
+  const resolvedPct = Number.isFinite(rawPct) && rawPct >= 85 && rawPct <= 150 ? rawPct : 112.5;
+  rootStyle.setProperty('--app-font-scale', `${resolvedPct}%`);
+  rootStyle.fontSize = `${resolvedPct}%`;
+
+  const rawSidebarPx = parseFloat(settings.app_sidebar_font_px || '');
+  const resolvedSidebarPx = Number.isFinite(rawSidebarPx) && rawSidebarPx >= 11 && rawSidebarPx <= 22 ? rawSidebarPx : 15.5;
+  rootStyle.setProperty('--sidebar-font-size', `${resolvedSidebarPx}px`);
+
+  const fontId = settings.app_font_family || 'inter';
+  rootStyle.setProperty('--app-font-family', FONT_FAMILY_STACKS[fontId] || FONT_FAMILY_STACKS.inter);
+
+  const density = settings.app_table_density === 'compact' ? 'compact' : 'comfortable';
+  document.documentElement.setAttribute('data-table-density', density);
 
   // Text size & sidebar size sync cleanly
   const txtSize = settings.app_text_size as TextSizeOption | undefined;

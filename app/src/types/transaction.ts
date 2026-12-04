@@ -104,6 +104,8 @@ export const CreateSalesTransactionSchema = z.object({
   store_id: z.number().optional().default(1),
   salesman_id: z.number().nullable().optional(),
   converted_from_txn_id: z.number().nullable().optional(),
+  is_online_order: z.number().optional().default(0),
+  online_order_id: z.number().nullable().optional(),
   line_items: z.array(LineItemSchema).min(1, 'At least one line item is required'),
 });
 
@@ -163,6 +165,11 @@ export interface SalesTransaction {
   salesman_id?: number | null;
   converted_from_txn_id?: number | null;
   converted_from_ref_number?: string;
+  converted_to_ref_number?: string;
+  is_online_order?: number;
+  online_order_id?: number | null;
+  online_order_code?: string;
+  online_order_status?: string;
   additional_charges: AdditionalChargeResult[];
   line_items: TransactionLineItem[];
 }

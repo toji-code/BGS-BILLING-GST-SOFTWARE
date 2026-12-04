@@ -9,11 +9,13 @@ import {
   Keyboard,
   Lock,
   Mail,
+  Megaphone,
   MessageSquare,
   Package,
   Plus,
   QrCode,
   ShieldCheck,
+  Store,
   Trash2,
   Users,
   Warehouse,
@@ -128,12 +130,64 @@ export const MessageSettingsTab: React.FC<AdvProps> = () => {
     }, 20);
   };
 
+  const masterMsgEnabled = getBool('txn_msg_master_enabled', true);
   const preferredChannel = getVal('msg_preferred_channel', 'whatsapp');
   const isWaConnected = waStatus.status === 'CONNECTED';
   const hasEmail = Boolean(googleStatus.isConnected || googleStatus.smtpConfigured);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-6xl">
+    <div className="space-y-5 max-w-6xl">
+      {/* Phase 38 Master Kill-Switch for All Post-Invoice / Transaction Messages */}
+      <Card
+        className={`border-2 transition-all ${
+          masterMsgEnabled
+            ? 'border-emerald-500/40 bg-emerald-500/5'
+            : 'border-rose-500/40 bg-rose-500/5'
+        }`}
+      >
+        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <MessageSquare
+                className={`w-4 h-4 ${masterMsgEnabled ? 'text-emerald-600' : 'text-rose-600'}`}
+              />
+              <h3 className="text-sm font-extrabold text-foreground">
+                Transaction Messaging Master Switch (WhatsApp &amp; Email)
+              </h3>
+              <Badge
+                variant="outline"
+                className={`text-[10px] font-bold ${
+                  masterMsgEnabled
+                    ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                    : 'border-rose-500/40 text-rose-700 dark:text-rose-300 bg-rose-500/10'
+                }`}
+              >
+                {masterMsgEnabled ? 'ENABLED (ACTIVE)' : 'DISABLED GLOBALLY'}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              When turned OFF, all automatic post-invoice WhatsApp/Email prompts and background alerts are muted immediately without losing your templates below.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void setSetting('txn_msg_master_enabled', !masterMsgEnabled)}
+            className={`shrink-0 px-4 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+              masterMsgEnabled
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                : 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
+            }`}
+          >
+            {masterMsgEnabled ? 'Master ON — Click to Mute All' : 'Master OFF — Click to Re-Enable'}
+          </button>
+        </CardContent>
+      </Card>
+
+      <div
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-6 items-start transition-opacity ${
+          masterMsgEnabled ? 'opacity-100' : 'opacity-50 pointer-events-none select-none'
+        }`}
+      >
       <div className="lg:col-span-7 space-y-5">
         {/* Real Delivery Channel Selector */}
         <Card className="border-border shadow-sm bg-card">
@@ -384,6 +438,143 @@ export const MessageSettingsTab: React.FC<AdvProps> = () => {
                 </pre>
               </div>
             )}
+          </CardContent>
+        </Card>
+      </div>
+      </div>
+    </div>
+  );
+};
+
+export const MarketingStoreSettingsTab: React.FC<AdvProps> = ({ highlightKey }) => {
+  const { getBool, getVal, getNum, setSetting } = useAppSettingsStore();
+  const { setCurrentRoute } = useUIStore();
+  const isHi = (k: string) => highlightKey === k;
+  const previewWidth = Math.min(420, Math.max(260, getNum('store_live_phone_preview_width', 310)));
+
+  return (
+    <div className="space-y-5 max-w-6xl text-xs">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Card 1: WhatsApp Top Bar, Startup & Failover */}
+        <Card className="border-border shadow-sm bg-card">
+          <CardContent className="p-5 space-y-3">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-emerald-600" />
+              WhatsApp Session &amp; Failover Controls
+            </h3>
+
+            <SettingToggleRow
+              checked={getBool('wa_privacy_mask_header', false)}
+              onChange={(v) => void setSetting('wa_privacy_mask_header', v)}
+              label="Mask Phone Number in Top Bar Header"
+              description="Displays +91 808••••416 instead of full number on counter displays"
+              highlight={isHi('wa_privacy_mask_header')}
+            />
+            <SettingToggleRow
+              checked={getBool('wa_auto_reconnect', true)}
+              onChange={(v) => void setSetting('wa_auto_reconnect', v)}
+              label="Auto-Reconnect Saved WhatsApp Session on Boot"
+              description="Automatically reconnect linked Chrome/LocalAuth session silently when app launches"
+              highlight={isHi('wa_auto_reconnect')}
+            />
+            <SettingToggleRow
+              checked={getBool('wa_multi_account_enabled', false)}
+              onChange={(v) => void setSetting('wa_multi_account_enabled', v)}
+              label="Enable Multi-WhatsApp Accounts & Automatic Failover"
+              description="Off = single-account mode (recommended). Turn ON to pair 2+ numbers and auto-failover if Primary drops."
+              highlight={isHi('wa_multi_account_enabled')}
+            />
+
+            <div className="pt-2 border-t border-border">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setCurrentRoute('marketing-whatsapp')}
+                className="h-8 text-xs gap-1.5"
+              >
+                <QrCode className="w-3.5 h-3.5 text-emerald-600" />
+                Open WhatsApp Connect Studio →
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Card 2: Online Store Phone Preview & Operations */}
+        <Card className="border-border shadow-sm bg-card">
+          <CardContent className="p-5 space-y-3.5">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
+              <Store className="w-4 h-4 text-indigo-600" />
+              Online Store Display &amp; Auto-Sync Preferences
+            </h3>
+
+            <div className={isHi('store_live_phone_preview_width') ? 'ring-2 ring-amber-400/70 p-2 rounded-lg' : ''}>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Live Mobile Phone Preview Width ({previewWidth}px)
+              </label>
+              <input
+                type="range"
+                min={260}
+                max={420}
+                step={10}
+                value={previewWidth}
+                onChange={(e) => void setSetting('store_live_phone_preview_width', e.target.value)}
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
+              <div className="flex justify-between text-[10px] text-muted-foreground">
+                <span>Compact (260px)</span>
+                <span className="font-semibold text-indigo-600">Default 310px</span>
+                <span>Wide (420px)</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-semibold block mb-1">Default Orders Date Filter</label>
+                <select
+                  value={getVal('store_default_orders_date_filter', 'ALL')}
+                  onChange={(e) => void setSetting('store_default_orders_date_filter', e.target.value)}
+                  className="w-full h-8 px-2 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="ALL">All Orders (Default)</option>
+                  <option value="TODAY">Today Only</option>
+                  <option value="THIS_WEEK">This Week</option>
+                  <option value="THIS_MONTH">This Month</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold block mb-1">Order Relay Auto-Sync Interval</label>
+                <select
+                  value={getVal('store_auto_sync_interval_sec', '15')}
+                  onChange={(e) => void setSetting('store_auto_sync_interval_sec', e.target.value)}
+                  className="w-full h-8 px-2 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="15">Every 15 Seconds (Fastest)</option>
+                  <option value="30">Every 30 Seconds</option>
+                  <option value="60">Every 60 Seconds</option>
+                </select>
+              </div>
+            </div>
+
+            <SettingToggleRow
+              checked={getBool('store_show_stock_badges', true)}
+              onChange={(v) => void setSetting('store_show_stock_badges', v)}
+              label="Show Live Stock Availability Badges on Web Storefront"
+              description="Displays 'In Stock' / 'Low Stock' pills on public customer product cards"
+            />
+
+            <div className="pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setCurrentRoute('marketing-online-store')}
+                className="h-8 text-xs gap-1.5"
+              >
+                <Megaphone className="w-3.5 h-3.5 text-indigo-600" />
+                Open Online Store Control Center →
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -1076,7 +1267,7 @@ export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
 export const UsersSecuritySettingsTab: React.FC<AdvProps> = () => {
   const { users, lockScreen } = useAuthStore();
   const { setCurrentRoute } = useUIStore();
-  const { getBool, setSetting } = useAppSettingsStore();
+  const { getBool, getVal, setSetting } = useAppSettingsStore();
 
   const roleCounts = useMemo(() => {
     const counts = { OWNER: 0, MANAGER: 0, ACCOUNTANT: 0, COUNTER_BILLER: 0 };
@@ -1144,6 +1335,29 @@ export const UsersSecuritySettingsTab: React.FC<AdvProps> = () => {
             label="Require User PIN / Passcode on Terminal Launch & Unlock"
           />
 
+          <SettingToggleRow
+            checked={getBool('users_mask_cost_margin_staff', false)}
+            onChange={(v) => void setSetting('users_mask_cost_margin_staff', v)}
+            label="Mask Purchase Cost & Profit Margins for Counter Staff"
+            description="Hide buying cost & profit badges for Counter Billers on Sale & POS views"
+          />
+
+          <div>
+            <label className="text-xs font-semibold text-foreground block mb-1">
+              Auto-Lock Terminal on Inactivity
+            </label>
+            <select
+              value={getVal('app_inactivity_lock_mins', '0')}
+              onChange={(e) => void setSetting('app_inactivity_lock_mins', e.target.value)}
+              className="w-full max-w-xs h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+            >
+              <option value="0">Never Auto-Lock</option>
+              <option value="5">After 5 Minutes Idle</option>
+              <option value="15">After 15 Minutes Idle</option>
+              <option value="30">After 30 Minutes Idle</option>
+            </select>
+          </div>
+
           <div className="divide-y divide-border">
             {users.map((u) => (
               <div key={u.user_id} className="py-2.5 flex items-center justify-between">
@@ -1199,7 +1413,7 @@ const SHORTCUT_GROUPS: Array<{
 ];
 
 export const KeyboardShortcutsSettingsTab: React.FC<AdvProps> = () => {
-  const { getBool, setSetting } = useAppSettingsStore();
+  const { getBool, getVal, setSetting } = useAppSettingsStore();
 
   return (
     <div className="space-y-5 max-w-5xl text-xs">

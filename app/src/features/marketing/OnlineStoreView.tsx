@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Package,
   Palette,
+  Pencil,
   Plus,
   Printer,
   QrCode,
@@ -29,11 +30,15 @@ import {
   Sparkles,
   Star,
   Store,
+  Tag,
   Truck,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useAppSettingsStore } from '../../store/settings.store';
+import { useUIStore } from '../../store/ui.store';
 import {
   OnlineStoreConfig,
   OnlineStoreItemRow,
@@ -69,6 +74,10 @@ export const OnlineStoreView: React.FC = () => {
   const { toast, showToast } = useMarketingToast();
   const branding = useBusinessBranding();
   const openWhatsAppShare = useWhatsAppShareStore((s) => s.openWhatsAppShare);
+  const { getVal, getNum, setSetting } = useAppSettingsStore();
+  const setCurrentRoute = useUIStore((s) => s.setCurrentRoute);
+
+  const previewWidthPx = Math.min(420, Math.max(260, getNum('store_live_phone_preview_width', 310)));
 
   // Config & Public Share URLs
   const [config, setConfig] = useState<OnlineStoreConfig | null>(null);
@@ -88,16 +97,22 @@ export const OnlineStoreView: React.FC = () => {
     qrDataUrl: '',
   });
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [justPublished, setJustPublished] = useState(false);
+  const [editingBrand, setEditingBrand] = useState(false);
+  const [editingOrdering, setEditingOrdering] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [showCustomDomain, setShowCustomDomain] = useState(false);
   const [showRelayConfig, setShowRelayConfig] = useState(false);
   const [relayLastChecked, setRelayLastChecked] = useState('');
 
-  // Catalog Items
+  // Catalog Items & Multi-Select Bulk State
   const [items, setItems] = useState<OnlineStoreItemRow[]>([]);
   const [itemSearch, setItemSearch] = useState('');
   const [itemCategory, setItemCategory] = useState('ALL');
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilter>('ALL');
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<number[]>([]);
+  const [bulkDiscountPct, setBulkDiscountPct] = useState('10');
   const [itemEdits, setItemEdits] = useState<
     Record<number, { priceOverride: string; badgeText: string }>
   >({});
@@ -107,9 +122,14 @@ export const OnlineStoreView: React.FC = () => {
   const [phoneCategory, setPhoneCategory] = useState('ALL');
   const [phoneCart, setPhoneCart] = useState<Record<number, number>>({});
 
-  // Orders Inbox
+  // Orders Inbox & Date Range Filter
   const [orders, setOrders] = useState<OnlineStoreOrder[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('ALL');
+  const [orderDatePreset, setOrderDatePreset] = useState<string>(() =>
+    getVal('store_default_orders_date_filter', 'ALL')
+  );
+  const [orderDateFrom, setOrderDateFrom] = useState('');
+  const [orderDateTo, setOrderDateTo] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
   const [showImportTextModal, setShowImportTextModal] = useState(false);
   const [pasteOrderText, setPasteOrderText] = useState('');
@@ -257,17 +277,64 @@ export const OnlineStoreView: React.FC = () => {
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+
+    const resolveDateBounds = (): { start?: string; end?: string } => {
+      if (orderDatePreset === 'ALL') return {};
+      if (orderDatePreset === 'TODAY') return { start: todayStr, end: todayStr };
+      if (orderDatePreset === 'THIS_WEEK') {
+        const d = new Date(now);
+        const day = d.getDay();
+        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+        d.setDate(diff);
+        return { start: d.toISOString().slice(0, 10), end: todayStr };
+      }
+      if (orderDatePreset === 'THIS_MONTH') {
+        return { start: `${todayStr.slice(0, 7)}-01`, end: todayStr };
+      }
+      if (orderDatePreset === 'LAST_MONTH') {
+        const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const e = new Date(now.getFullYear(), now.getMonth(), 0);
+        return { start: d.toISOString().slice(0, 10), end: e.toISOString().slice(0, 10) };
+      }
+      if (orderDatePreset === 'THIS_QUARTER') {
+        const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+        const d = new Date(now.getFullYear(), qStartMonth, 1);
+        return { start: d.toISOString().slice(0, 10), end: todayStr };
+      }
+      if (orderDatePreset === 'HALF_YEAR') {
+        const d = new Date(now);
+        d.setMonth(d.getMonth() - 6);
+        return { start: d.toISOString().slice(0, 10), end: todayStr };
+      }
+      if (orderDatePreset === 'THIS_YEAR') {
+        const fyYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+        return { start: `${fyYear}-04-01`, end: todayStr };
+      }
+      if (orderDatePreset === 'CUSTOM') {
+        return { start: orderDateFrom || undefined, end: orderDateTo || undefined };
+      }
+      return {};
+    };
+
+    const { start, end } = resolveDateBounds();
+
     return orders.filter((o) => {
       if (orderStatusFilter !== 'ALL' && o.status !== orderStatusFilter) return false;
+      const ordDate = String(o.created_at || '').slice(0, 10);
+      if (start && ordDate && ordDate < start) return false;
+      if (end && ordDate && ordDate > end) return false;
       if (!q) return true;
       return (
         o.order_code.toLowerCase().includes(q) ||
         o.customer_name.toLowerCase().includes(q) ||
         o.customer_phone.includes(q) ||
-        o.customer_address.toLowerCase().includes(q)
+        o.customer_address.toLowerCase().includes(q) ||
+        String(o.linked_sale_order_ref || '').toLowerCase().includes(q)
       );
     });
-  }, [orders, orderStatusFilter, orderSearch]);
+  }, [orders, orderStatusFilter, orderSearch, orderDatePreset, orderDateFrom, orderDateTo]);
 
   const orderKpis = useMemo(() => {
     const newCount = orders.filter((o) => o.status === 'NEW').length;
@@ -321,6 +388,7 @@ export const OnlineStoreView: React.FC = () => {
       const res = await window.api.publishOnlineStoreToDrive();
       if (res.success) {
         await loadAllStoreData();
+        setJustPublished(true);
         showToast(
           'success',
           res.driveSynced
@@ -329,6 +397,31 @@ export const OnlineStoreView: React.FC = () => {
         );
       } else {
         showToast('error', res.error || 'Publish failed.');
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSelectedBulkUpdate = async (action: {
+    isVisible?: boolean;
+    isFeatured?: boolean;
+    discountPct?: number;
+    clearPriceOverride?: boolean;
+  }) => {
+    if (selectedCatalogIds.length === 0) return;
+    setBusyAction('bulkCatalog');
+    try {
+      const res = await window.api.bulkUpdateOnlineStoreItems({
+        itemIds: selectedCatalogIds,
+        ...action,
+      });
+      if (res.success) {
+        setJustPublished(false);
+        await loadAllStoreData();
+        showToast('success', `Updated ${res.updated || selectedCatalogIds.length} selected store items.`);
+      } else {
+        showToast('error', res.error || 'Bulk update failed.');
       }
     } finally {
       setBusyAction(null);
@@ -679,37 +772,52 @@ export const OnlineStoreView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                role="switch"
+                aria-checked={config.is_live}
                 onClick={() => {
                   const next = { ...config, is_live: !config.is_live };
                   setConfig(next);
+                  setJustPublished(false);
                   void handleSaveConfig(next);
                 }}
-                className={`px-3 py-1.5 rounded-full text-xs font-extrabold border transition-all flex items-center gap-1.5 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold border transition-all flex items-center gap-2 cursor-pointer ${
                   config.is_live
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
                     : 'bg-muted text-muted-foreground border-border'
                 }`}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    config.is_live ? 'bg-emerald-500' : 'bg-slate-400'
+                  className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                    config.is_live ? 'bg-emerald-600' : 'bg-slate-400'
                   }`}
-                />
+                >
+                  <span
+                    className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                      config.is_live ? 'translate-x-3.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
                 {config.is_live ? 'STORE LIVE' : 'STORE OFFLINE'}
               </button>
 
               <Button
-                className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm"
+                className={
+                  justPublished
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                    : 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm'
+                }
                 size="sm"
                 onClick={() => void handlePublishStore()}
                 disabled={busyAction !== null}
               >
                 {busyAction === 'publish' ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                ) : justPublished ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
                 ) : (
                   <CloudUpload className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                Publish &amp; Sync Live Store
+                {justPublished ? '✓ Published & Synced Live!' : 'Publish & Sync Live Store'}
               </Button>
             </div>
           )
@@ -797,7 +905,7 @@ export const OnlineStoreView: React.FC = () => {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* LEFT 60% (7 cols): Modular Configuration Cards */}
           <div className="xl:col-span-7 space-y-4">
-            {/* Brand & Appearance Card */}
+            {/* Brand & Appearance Card (Clean View/Edit Mode) */}
             <div className="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
@@ -806,229 +914,389 @@ export const OnlineStoreView: React.FC = () => {
                     Brand Identity &amp; Theme Appearance
                   </h2>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  Synced cleanly into live phone preview →
-                </span>
+                {!editingBrand ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditingBrand(true)}
+                    className="h-7 text-xs gap-1"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingBrand(false);
+                        void loadAllStoreData();
+                      }}
+                      className="h-7 text-xs"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={async () => {
+                        await handleSaveConfig(config);
+                        setEditingBrand(false);
+                        setJustPublished(false);
+                      }}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <Save className="w-3 h-3" /> Save Changes
+                    </Button>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Store Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={config.store_name}
-                    onChange={(e) => setConfig({ ...config, store_name: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Tagline / Value Proposition
-                  </label>
-                  <input
-                    type="text"
-                    value={config.tagline}
-                    onChange={(e) => setConfig({ ...config, tagline: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Top Announcement Banner
-                  </label>
-                  <input
-                    type="text"
-                    value={config.banner_message}
-                    onChange={(e) => setConfig({ ...config, banner_message: e.target.value })}
-                    placeholder="e.g., Festive Deals Live • Fast Local Dispatch & GST Invoice"
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
-                  Curated Storefront Color Themes
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {CURATED_STORE_THEMES.map((t) => {
-                    const active = config.theme_color?.toLowerCase() === t.hex.toLowerCase();
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setConfig({ ...config, theme_color: t.hex })}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                          active
-                            ? 'border-primary ring-2 ring-primary/25 bg-primary/5 text-foreground'
-                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border border-white/40 shadow-sm"
-                          style={{ background: t.hex }}
-                        />
-                        {t.name}
-                      </button>
-                    );
-                  })}
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-border bg-background cursor-pointer">
-                    <span>Custom:</span>
-                    <input
-                      type="color"
-                      value={config.theme_color || '#4F46E5'}
-                      onChange={(e) => setConfig({ ...config, theme_color: e.target.value })}
-                      className="w-5 h-5 rounded cursor-pointer border-0"
+              {!editingBrand ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Store Display Name</div>
+                    <div className="font-extrabold text-foreground mt-0.5 truncate">{config.store_name}</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Tagline</div>
+                    <div className="font-semibold text-foreground mt-0.5 truncate">
+                      {config.tagline || 'Direct WhatsApp & Web Store'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Announcement Banner</div>
+                    <div className="font-medium text-foreground mt-0.5 truncate">
+                      {config.banner_message || 'No announcement banner set'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Brand Theme Color</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5">{config.theme_color || '#4F46E5'}</div>
+                    </div>
+                    <span
+                      className="w-7 h-7 rounded-lg border border-border shadow-sm"
+                      style={{ background: config.theme_color || '#4F46E5' }}
                     />
-                  </label>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Store Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={config.store_name}
+                        onChange={(e) => setConfig({ ...config, store_name: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Tagline / Value Proposition
+                      </label>
+                      <input
+                        type="text"
+                        value={config.tagline}
+                        onChange={(e) => setConfig({ ...config, tagline: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Top Announcement Banner
+                      </label>
+                      <input
+                        type="text"
+                        value={config.banner_message}
+                        onChange={(e) => setConfig({ ...config, banner_message: e.target.value })}
+                        placeholder="e.g., Festive Deals Live • Fast Local Dispatch & GST Invoice"
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                      Curated Storefront Color Themes
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {CURATED_STORE_THEMES.map((t) => {
+                        const active = config.theme_color?.toLowerCase() === t.hex.toLowerCase();
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setConfig({ ...config, theme_color: t.hex })}
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                              active
+                                ? 'border-primary ring-2 ring-primary/25 bg-primary/5 text-foreground'
+                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/40 shadow-sm"
+                              style={{ background: t.hex }}
+                            />
+                            {t.name}
+                          </button>
+                        );
+                      })}
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-border bg-background cursor-pointer">
+                        <span>Custom:</span>
+                        <input
+                          type="color"
+                          value={config.theme_color || '#4F46E5'}
+                          onChange={(e) => setConfig({ ...config, theme_color: e.target.value })}
+                          className="w-5 h-5 rounded cursor-pointer border-0"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Ordering, Delivery & Payments Card */}
+            {/* Ordering, Delivery & Payments Card (Clean View/Edit Mode) */}
             <div className="bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
-              <div className="flex items-center gap-2 border-b border-border pb-3">
-                <Truck className="w-4 h-4 text-primary" />
-                <h2 className="text-sm font-extrabold text-foreground">
-                  Ordering, Delivery ETA &amp; Checkout Options
-                </h2>
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-primary" />
+                  <h2 className="text-sm font-extrabold text-foreground">
+                    Ordering, Delivery ETA &amp; Checkout Options
+                  </h2>
+                </div>
+                {!editingOrdering ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditingOrdering(true)}
+                    className="h-7 text-xs gap-1"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditingOrdering(false);
+                        void loadAllStoreData();
+                      }}
+                      className="h-7 text-xs"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={async () => {
+                        await handleSaveConfig(config);
+                        setEditingOrdering(false);
+                        setJustPublished(false);
+                      }}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <Save className="w-3 h-3" /> Save Changes
+                    </Button>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Order Receiver WhatsApp #
-                  </label>
-                  <input
-                    type="text"
-                    value={config.whatsapp_number}
-                    onChange={(e) => setConfig({ ...config, whatsapp_number: e.target.value })}
-                    placeholder="919876543210"
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
-                  />
+              {!editingOrdering ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Order WhatsApp</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5">
+                        {config.whatsapp_number ? `+${config.whatsapp_number}` : 'Not set'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Merchant UPI VPA</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5 truncate">
+                        {config.upi_id || 'Not set'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Delivery ETA</div>
+                      <div className="font-semibold text-foreground mt-0.5">{config.delivery_eta || 'Same-Day'}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Min Order</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5">₹{config.min_order_amount}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Delivery Fee</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5">₹{config.delivery_charge}</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Free Delivery Above</div>
+                      <div className="font-mono font-bold text-emerald-600 mt-0.5">₹{config.free_delivery_above}</div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {config.accept_cod && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold border border-emerald-500/25">
+                        ✓ Cash on Delivery
+                      </span>
+                    )}
+                    {config.accept_upi && (
+                      <span className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold border border-indigo-500/25">
+                        ✓ UPI QR Checkout
+                      </span>
+                    )}
+                    {config.accept_pickup && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] font-bold border border-amber-500/25">
+                        ✓ Store Self-Pickup
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Merchant UPI VPA
-                  </label>
-                  <input
-                    type="text"
-                    value={config.upi_id}
-                    onChange={(e) => setConfig({ ...config, upi_id: e.target.value })}
-                    placeholder="merchant@ybl"
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Delivery ETA Badge
-                  </label>
-                  <input
-                    type="text"
-                    value={config.delivery_eta}
-                    onChange={(e) => setConfig({ ...config, delivery_eta: e.target.value })}
-                    placeholder="Same-Day Delivery"
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Min Order Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={config.min_order_amount}
-                    onChange={(e) =>
-                      setConfig({ ...config, min_order_amount: Number(e.target.value) || 0 })
-                    }
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Delivery Charge (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={config.delivery_charge}
-                    onChange={(e) =>
-                      setConfig({ ...config, delivery_charge: Number(e.target.value) || 0 })
-                    }
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                    Free Delivery Above (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={config.free_delivery_above}
-                    onChange={(e) =>
-                      setConfig({ ...config, free_delivery_above: Number(e.target.value) || 0 })
-                    }
-                    className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
-                  />
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Order Receiver WhatsApp #
+                      </label>
+                      <input
+                        type="text"
+                        value={config.whatsapp_number}
+                        onChange={(e) => setConfig({ ...config, whatsapp_number: e.target.value })}
+                        placeholder="919876543210"
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Merchant UPI VPA
+                      </label>
+                      <input
+                        type="text"
+                        value={config.upi_id}
+                        onChange={(e) => setConfig({ ...config, upi_id: e.target.value })}
+                        placeholder="merchant@ybl"
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Delivery ETA Badge
+                      </label>
+                      <input
+                        type="text"
+                        value={config.delivery_eta}
+                        onChange={(e) => setConfig({ ...config, delivery_eta: e.target.value })}
+                        placeholder="Same-Day Delivery"
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Min Order Amount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={config.min_order_amount}
+                        onChange={(e) =>
+                          setConfig({ ...config, min_order_amount: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Delivery Charge (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={config.delivery_charge}
+                        onChange={(e) =>
+                          setConfig({ ...config, delivery_charge: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                        Free Delivery Above (₹)
+                      </label>
+                      <input
+                        type="number"
+                        value={config.free_delivery_above}
+                        onChange={(e) =>
+                          setConfig({ ...config, free_delivery_above: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-3 py-1.5 text-xs bg-background border border-input rounded-lg"
+                      />
+                    </div>
+                  </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.accept_cod}
-                      onChange={(e) => setConfig({ ...config, accept_cod: e.target.checked })}
-                    />
-                    Cash on Delivery (COD)
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.accept_upi}
-                      onChange={(e) => setConfig({ ...config, accept_upi: e.target.checked })}
-                    />
-                    UPI QR Checkout
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.accept_pickup}
-                      onChange={(e) => setConfig({ ...config, accept_pickup: e.target.checked })}
-                    />
-                    Self Pickup at Store
-                  </label>
-                </div>
-
-                <Button
-                  onClick={() => void handleSaveConfig()}
-                  disabled={busyAction !== null}
-                >
-                  {busyAction === 'saveConfig' ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-                  ) : (
-                    <Save className="w-4 h-4 mr-1.5" />
-                  )}
-                  Save Store Settings
-                </Button>
-              </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs font-semibold pt-1">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.accept_cod}
+                        onChange={(e) => setConfig({ ...config, accept_cod: e.target.checked })}
+                      />
+                      Cash on Delivery (COD)
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.accept_upi}
+                        onChange={(e) => setConfig({ ...config, accept_upi: e.target.checked })}
+                      />
+                      UPI QR Checkout
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.accept_pickup}
+                        onChange={(e) => setConfig({ ...config, accept_pickup: e.target.checked })}
+                      />
+                      Self Pickup at Store
+                    </label>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Simplified Customer Storefront Link & Scannable QR Card */}
             <div className="bg-card border border-border rounded-xl p-5 shadow-sm flex flex-col sm:flex-row items-center gap-5">
               {shareUrls.qrDataUrl && (
-                <div className="shrink-0 text-center space-y-1.5">
-                  <img
-                    src={shareUrls.qrDataUrl}
-                    alt="Online Store QR"
-                    className="w-32 h-32 rounded-xl bg-white p-2 border border-border shadow-sm"
-                  />
-                  <div className="text-[10px] font-bold text-primary flex items-center justify-center gap-1">
-                    <QrCode className="w-3 h-3" /> Customer Store QR
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(true)}
+                  className="shrink-0 text-center space-y-1.5 group cursor-pointer"
+                  title="Click to enlarge QR Code Modal"
+                >
+                  <div className="relative">
+                    <img
+                      src={shareUrls.qrDataUrl}
+                      alt="Online Store QR"
+                      className="w-32 h-32 rounded-xl bg-white p-2 border border-border shadow-sm group-hover:ring-2 group-hover:ring-primary/50 transition-all"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 bg-slate-900/80 text-white p-1 rounded-md opacity-90 group-hover:opacity-100">
+                      <ZoomIn className="w-3 h-3" />
+                    </span>
                   </div>
-                </div>
+                  <div className="text-[10px] font-bold text-primary flex items-center justify-center gap-1">
+                    <QrCode className="w-3 h-3" /> Click to Enlarge QR
+                  </div>
+                </button>
               )}
 
               <div className="flex-1 min-w-0 space-y-3 w-full">
@@ -1193,16 +1461,43 @@ export const OnlineStoreView: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT 40% (5 cols): Live Interactive Mobile Phone Mockup Frame */}
+          {/* RIGHT 40% (5 cols): Compact Resizable Live Mobile Phone Mockup Frame */}
           <div className="xl:col-span-5 flex flex-col items-center">
-            <div className="w-full max-w-[380px] rounded-[42px] bg-slate-900 p-3 shadow-2xl border-4 border-slate-700/80 relative">
+            <div className="flex items-center justify-between w-full max-w-[380px] mb-2 px-1 text-[11px]">
+              <span className="font-bold text-muted-foreground flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                Live Mobile Storefront ({previewWidthPx}px)
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void setSetting('store_live_phone_preview_width', Math.max(260, previewWidthPx - 20))}
+                  className="px-2 py-0.5 rounded border border-border bg-card font-bold hover:bg-secondary cursor-pointer"
+                  title="Narrower Preview"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void setSetting('store_live_phone_preview_width', Math.min(420, previewWidthPx + 20))}
+                  className="px-2 py-0.5 rounded border border-border bg-card font-bold hover:bg-secondary cursor-pointer"
+                  title="Wider Preview"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div
+              style={{ width: `${previewWidthPx}px` }}
+              className="max-w-full rounded-[38px] bg-slate-900 p-2.5 shadow-2xl border-4 border-slate-700/80 relative transition-all duration-150"
+            >
               {/* Speaker notch */}
-              <div className="w-28 h-5 bg-slate-900 rounded-b-2xl mx-auto mb-1.5 flex items-center justify-center">
-                <div className="w-12 h-1.5 rounded-full bg-slate-700" />
+              <div className="w-24 h-4 bg-slate-900 rounded-b-2xl mx-auto mb-1 flex items-center justify-center">
+                <div className="w-10 h-1 rounded-full bg-slate-700" />
               </div>
 
               {/* Simulated Mobile Screen */}
-              <div className="rounded-[28px] bg-slate-50 text-slate-900 overflow-hidden flex flex-col h-[640px] border border-slate-800 relative">
+              <div className="rounded-[24px] bg-slate-50 text-slate-900 overflow-hidden flex flex-col h-[560px] border border-slate-800 relative">
                 {/* Mobile Store Header */}
                 <div
                   className="px-4 py-3.5 text-white shrink-0"
@@ -1514,11 +1809,116 @@ export const OnlineStoreView: React.FC = () => {
             </div>
           </div>
 
+            {/* Multi-Select Bulk Action Toolbar */}
+            {selectedCatalogIds.length > 0 && (
+              <div className="px-5 py-2.5 bg-indigo-500/10 border-b border-indigo-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
+                    {selectedCatalogIds.length} item{selectedCatalogIds.length > 1 ? 's' : ''} selected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCatalogIds([])}
+                    className="text-[11px] font-semibold text-muted-foreground hover:text-foreground underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSelectedBulkUpdate({ isVisible: true })}
+                    className="h-7 text-[11px]"
+                  >
+                    <Eye className="w-3 h-3 mr-1" /> Set Visible
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSelectedBulkUpdate({ isVisible: false })}
+                    className="h-7 text-[11px]"
+                  >
+                    <EyeOff className="w-3 h-3 mr-1" /> Hide
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSelectedBulkUpdate({ isFeatured: true })}
+                    className="h-7 text-[11px]"
+                  >
+                    <Star className="w-3 h-3 mr-1 text-amber-500" /> Mark Featured
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSelectedBulkUpdate({ isFeatured: false })}
+                    className="h-7 text-[11px]"
+                  >
+                    Remove Featured
+                  </Button>
+                  <div className="flex items-center gap-1 pl-1 border-l border-border">
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={bulkDiscountPct}
+                      onChange={(e) => setBulkDiscountPct(e.target.value)}
+                      className="w-14 h-7 px-2 text-xs rounded border border-input bg-background font-mono"
+                      title="Discount %"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        void handleSelectedBulkUpdate({
+                          discountPct: Math.min(90, Math.max(1, Number(bulkDiscountPct) || 10)),
+                        })
+                      }
+                      className="h-7 text-[11px]"
+                    >
+                      <Tag className="w-3 h-3 mr-1" /> Apply {bulkDiscountPct}% OFF
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleSelectedBulkUpdate({ clearPriceOverride: true })}
+                      className="h-7 text-[11px]"
+                    >
+                      Sync ERP Prices
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
           <div className="overflow-x-auto max-h-[540px]">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-slate-100 dark:bg-slate-800 border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground sticky top-0 z-20">
                 <tr>
-                  <th className="py-3 pl-5 pr-3 font-bold">Store Status</th>
+                  <th className="py-3 pl-4 pr-2 w-8">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredCatalogItems.length > 0 &&
+                        filteredCatalogItems.every((it) => selectedCatalogIds.includes(it.item_id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedCatalogIds(filteredCatalogItems.map((it) => it.item_id));
+                        } else {
+                          setSelectedCatalogIds([]);
+                        }
+                      }}
+                      title="Select All Filtered Items"
+                    />
+                  </th>
+                  <th className="py-3 px-2 font-bold">Store Status</th>
                   <th className="py-3 px-2 font-bold text-center">Featured</th>
                   <th className="py-3 px-3 font-bold">Product &amp; Category</th>
                   <th className="py-3 px-3 font-bold text-right">Stock</th>
@@ -1545,8 +1945,28 @@ export const OnlineStoreView: React.FC = () => {
                       : 0;
 
                   return (
-                    <tr key={it.item_id} className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 pl-5 pr-3">
+                    <tr
+                      key={it.item_id}
+                      className={`hover:bg-muted/40 transition-colors ${
+                        selectedCatalogIds.includes(it.item_id) ? 'bg-indigo-500/5' : ''
+                      }`}
+                    >
+                      <td className="py-2.5 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedCatalogIds.includes(it.item_id)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCatalogIds((prev) =>
+                                prev.includes(it.item_id) ? prev : [...prev, it.item_id]
+                              );
+                            } else {
+                              setSelectedCatalogIds((prev) => prev.filter((id) => id !== it.item_id));
+                            }
+                          }}
+                        />
+                      </td>
+                      <td className="py-2.5 px-2">
                         <button
                           type="button"
                           onClick={() => void handleToggleItemProp(it, 'isVisible')}
@@ -1767,6 +2187,56 @@ export const OnlineStoreView: React.FC = () => {
 
           {ordersSubView === 'queue' ? (
             <>
+              {/* Date Range Filter Strip */}
+              <div className="bg-card border border-border rounded-xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['ALL', 'All Orders'],
+                      ['TODAY', 'Today'],
+                      ['THIS_WEEK', 'This Week'],
+                      ['THIS_MONTH', 'This Month'],
+                      ['LAST_MONTH', 'Last Month'],
+                      ['THIS_QUARTER', 'This Quarter'],
+                      ['HALF_YEAR', 'Half Year'],
+                      ['THIS_YEAR', 'This Year'],
+                      ['CUSTOM', 'Custom'],
+                    ] as const
+                  ).map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setOrderDatePreset(preset)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                        orderDatePreset === preset
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted/50 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {orderDatePreset === 'CUSTOM' && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      value={orderDateFrom}
+                      onChange={(e) => setOrderDateFrom(e.target.value)}
+                      className="px-2 py-1 text-xs bg-background border border-input rounded-lg font-mono"
+                    />
+                    <span className="text-muted-foreground font-bold">to</span>
+                    <input
+                      type="date"
+                      value={orderDateTo}
+                      onChange={(e) => setOrderDateTo(e.target.value)}
+                      className="px-2 py-1 text-xs bg-background border border-input rounded-lg font-mono"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-wrap gap-1.5">
                 {(['ALL', 'NEW', 'CONFIRMED', 'CONVERTED', 'DISPATCHED', 'CANCELLED'] as const).map(
                   (st) => (
@@ -1839,6 +2309,16 @@ export const OnlineStoreView: React.FC = () => {
                                   : '✍️ Manual Entry'}{' '}
                               • {order.payment_mode}
                             </span>
+                            {order.linked_sale_order_ref && (
+                              <button
+                                type="button"
+                                onClick={() => setCurrentRoute('sales-orders')}
+                                className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 text-[10px] font-extrabold inline-flex items-center gap-1 hover:bg-indigo-500/25 cursor-pointer"
+                                title="Open linked Online Sale Order in Sales → Sale Orders"
+                              >
+                                🌐 {order.linked_sale_order_ref}
+                              </button>
+                            )}
                             {order.converted_ref_number && (
                               <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold inline-flex items-center gap-1">
                                 <FileCheck2 className="w-3 h-3" /> GST Bill{' '}
@@ -2192,6 +2672,71 @@ export const OnlineStoreView: React.FC = () => {
                 disabled={busyAction === 'manualOrder'}
               >
                 Save Store Order
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          ENLARGED STOREFRONT QR MODAL (320x320 + Share + Download Standee PNG)
+      ===================================================================== */}
+      {qrModalOpen && config && shareUrls.qrDataUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setQrModalOpen(false)}
+        >
+          <div
+            className="bg-card border border-border rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="text-left">
+                <h3 className="text-base font-extrabold text-foreground">
+                  {config.store_name} — Storefront QR
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Customers can scan directly with any mobile camera to shop 24x7
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 inline-block shadow-sm mx-auto">
+              <img
+                src={shareUrls.qrDataUrl}
+                alt="Large Online Store QR"
+                className="w-[320px] h-[320px] object-contain"
+              />
+            </div>
+
+            <div className="px-3 py-2 rounded-lg bg-muted/60 border border-border text-[11px] font-mono text-primary truncate">
+              {publicShareLink}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <Button
+                size="sm"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                onClick={() => {
+                  setQrModalOpen(false);
+                  handleShareStoreWhatsApp();
+                }}
+              >
+                <Send className="w-3.5 h-3.5 mr-1.5" /> WhatsApp
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => void handleCopyPublicLink()}>
+                {copiedFlag ? <Check className="w-3.5 h-3.5 mr-1.5" /> : <Copy className="w-3.5 h-3.5 mr-1.5" />}
+                {copiedFlag ? 'Copied!' : 'Copy Link'}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => void handleDownloadQrStandee()}>
+                <Download className="w-3.5 h-3.5 mr-1.5" /> Standee PNG
               </Button>
             </div>
           </div>

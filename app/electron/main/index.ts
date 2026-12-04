@@ -32,6 +32,7 @@ import { syncEventBus } from '../services/sync-engine.service';
 import { LanSyncService } from '../services/lan-sync.service';
 import { DriveDeltaSyncService } from '../services/drive-delta-sync.service';
 import { StoreOrderSyncService } from '../services/store-order-sync.service';
+import { WhatsAppService } from '../services/whatsapp.service';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -115,6 +116,11 @@ app.whenReady().then(async () => {
 
   // Start lightweight 15s background polling for Direct Website Checkout orders via Cloudflare Relay
   StoreOrderSyncService.startBackgroundPolling();
+
+  // Phase 38: Automatically reconnect saved WhatsApp session on startup if paired
+  setTimeout(() => {
+    void WhatsAppService.autoReconnectOnStartup();
+  }, 2200);
 
   // Initialize Multi-PC Sync runtime + relay status/data-changed events to Renderer windows
   await applySyncRuntimeFromConfig().catch((err) =>

@@ -10,7 +10,7 @@ import {
   OnlineStoreOrderStatus,
   OnlineStoreSyncLog,
 } from '../../../src/types/marketing';
-import { TXN_TYPE_SALE_INVOICE } from '../../../src/types/transaction';
+import { TXN_TYPE_SALE_INVOICE, TXN_TYPE_SALE_ORDER } from '../../../src/types/transaction';
 
 export const DEFAULT_PUBLIC_STORE_BASE_URL = 'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
 export const DEFAULT_ORDER_RELAY_URL = 'https://bgs-order-relay.toji-code.workers.dev';
@@ -604,6 +604,218 @@ export class OnlineStoreRepository {
     };
   }
 
+  public bulkUpdateItems(
+    itemIds: number[],
+    options: {
+      isVisible?: boolean;
+      isFeatured?: boolean;
+      discountPct?: number;
+      clearPriceOverride?: boolean;
+    }
+  ): number {
+    const conn = this.getConn();
+    const ids = (itemIds || []).filter((id) => Number.isFinite(Number(id)));
+    if (ids.length === 0) return 0;
+
+    let updated = 0;
+    conn.transaction(() => {
+      for (const itemId of ids) {
+        const existing = conn
+          .prepare('SELECT item_sale_unit_price FROM kb_items WHERE item_id = ?')
+          .get(itemId) as { item_sale_unit_price?: number } | undefined;
+        const salePrice = Number(existing?.item_sale_unit_price || 0);
+
+        let nextOverride: number | null | undefined = undefined;
+        if (options.clearPriceOverride) {
+          nextOverride = null;
+        } else if (options.discountPct !== undefined && Number(options.discountPct) > 0 && salePrice > 0) {
+          const pct = Math.min(90, Math.max(1, Number(options.discountPct)));
+          nextOverride = Math.round(salePrice * (1 - pct / 100) * 100) / 100;
+        }
+
+        const curRow = conn
+          .prepare('SELECT * FROM online_store_items WHERE item_id = ?')
+          .get(itemId) as any;
+
+        const isVisible =
+          options.isVisible !== undefined ? (options.isVisible ? 1 : 0) : curRow ? curRow.is_visible : 1;
+        const isFeatured =
+          options.isFeatured !== undefined ? (options.isFeatured ? 1 : 0) : curRow ? curRow.is_featured : 0;
+        const finalPrice =
+          nextOverride !== undefined ? nextOverride : curRow ? curRow.store_price_override : null;
+
+        conn
+          .prepare(
+            `INSERT INTO online_store_items (
+               item_id, is_visible, is_featured, store_price_override, updated_at
+             ) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(item_id) DO UPDATE SET
+               is_visible = excluded.is_visible,
+               is_featured = excluded.is_featured,
+               store_price_override = excluded.store_price_override,
+               updated_at = CURRENT_TIMESTAMP`
+          )
+          .run(itemId, isVisible, isFeatured, finalPrice);
+        updated++;
+      }
+    });
+
+    return updated;
+  }
+
+  private resolveCustomerAndLines(
+    order: {
+      customer_name: string;
+      customer_phone: string;
+      customer_address: string;
+      items: OnlineStoreOrderItem[];
+    }
+  ): { partyId: number | null; lineItems: any[] } {
+    const conn = this.getConn();
+    const partyRepo = new PartyRepository(conn);
+
+    const phoneDigits = String(order.customer_phone || '').replace(/\D/g, '').slice(-10);
+    let partyId: number | null = null;
+    if (phoneDigits.length >= 6) {
+      const existingPhone = conn
+        .prepare(
+          "SELECT name_id FROM kb_names WHERE name_is_active = 1 AND REPLACE(REPLACE(REPLACE(phone_number, ' ', ''), '-', ''), '+', '') LIKE ? LIMIT 1"
+        )
+        .get(`%${phoneDigits}`) as { name_id?: number } | undefined;
+      if (existingPhone?.name_id) partyId = Number(existingPhone.name_id);
+    }
+    if (!partyId && String(order.customer_name || '').trim()) {
+      const existingName = conn
+        .prepare(
+          'SELECT name_id FROM kb_names WHERE name_is_active = 1 AND LOWER(TRIM(full_name)) = LOWER(TRIM(?)) LIMIT 1'
+        )
+        .get(order.customer_name) as { name_id?: number } | undefined;
+      if (existingName?.name_id) partyId = Number(existingName.name_id);
+    }
+    if (!partyId) {
+      const created = partyRepo.createParty({
+        full_name: order.customer_name || 'Online Store Customer',
+        phone_number: order.customer_phone || '',
+        address: order.customer_address || '',
+        name_type: 1,
+        gst_type: 'Unregistered',
+      });
+      partyId = created.name_id ?? null;
+    }
+
+    const lineItems = order.items.map((it) => {
+      let itemRow: any = null;
+      if (it.item_id) {
+        itemRow = conn
+          .prepare(
+            `SELECT i.item_id, i.item_name, i.base_unit_id, i.item_tax_id, i.item_tax_type,
+                    i.item_hsn_sac_code, i.item_mrp, COALESCE(t.tax_rate, 0) AS tax_rate,
+                    COALESCE(u.unit_short_name, 'PCS') AS unit_name
+             FROM kb_items i
+             LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
+             LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+             WHERE i.item_id = ? AND COALESCE(i.is_deleted, 0) = 0`
+          )
+          .get(it.item_id);
+      }
+      if (!itemRow && it.item_name) {
+        itemRow = conn
+          .prepare(
+            `SELECT i.item_id, i.item_name, i.base_unit_id, i.item_tax_id, i.item_tax_type,
+                    i.item_hsn_sac_code, i.item_mrp, COALESCE(t.tax_rate, 0) AS tax_rate,
+                    COALESCE(u.unit_short_name, 'PCS') AS unit_name
+             FROM kb_items i
+             LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
+             LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
+             WHERE LOWER(TRIM(i.item_name)) = LOWER(TRIM(?)) AND COALESCE(i.is_deleted, 0) = 0
+             LIMIT 1`
+          )
+          .get(it.item_name);
+      }
+
+      const qty = Math.max(0.001, Number(it.qty) || 1);
+      const price = Math.max(
+        0,
+        Number(it.rate) > 0 ? Number(it.rate) : Number(it.amount || 0) / qty
+      );
+
+      return {
+        item_id: itemRow ? Number(itemRow.item_id) : null,
+        item_name: itemRow ? String(itemRow.item_name) : String(it.item_name),
+        quantity: qty,
+        priceperunit: price,
+        lineitem_unit_id: itemRow?.base_unit_id ? Number(itemRow.base_unit_id) : 1,
+        unit_name: itemRow?.unit_name || it.unit_name || 'PCS',
+        lineitem_tax_id: itemRow?.item_tax_id ? Number(itemRow.item_tax_id) : 1,
+        tax_rate: itemRow ? Number(itemRow.tax_rate || 0) : Number(it.tax_rate || 0),
+        lineitem_tax_type: (Number(itemRow?.item_tax_type) === 2 ? 2 : 1) as 1 | 2,
+        hsn_sac_code: String(itemRow?.item_hsn_sac_code || ''),
+        mrp: Number(itemRow?.item_mrp || 0),
+      };
+    });
+
+    return { partyId, lineItems };
+  }
+
+  private createLinkedSaleOrder(
+    orderId: number,
+    orderCode: string,
+    payload: {
+      customerName: string;
+      customerPhone: string;
+      customerAddress: string;
+      customerNotes: string;
+      paymentMode: 'COD' | 'UPI' | 'PAY_LATER';
+      deliveryCharge: number;
+      items: OnlineStoreOrderItem[];
+    }
+  ): { txnId: number; refNumber: string } | null {
+    const conn = this.getConn();
+    try {
+      const { partyId, lineItems } = this.resolveCustomerAndLines({
+        customer_name: payload.customerName,
+        customer_phone: payload.customerPhone,
+        customer_address: payload.customerAddress,
+        items: payload.items,
+      });
+      if (lineItems.length === 0) return null;
+
+      const salesRepo = new SalesRepository(conn);
+      const additionalCharges =
+        payload.deliveryCharge > 0
+          ? [{ name: 'Delivery Charge', baseAmount: payload.deliveryCharge, taxRatePercent: 0 }]
+          : [];
+
+      const so = salesRepo.createSalesTransaction({
+        txn_type: TXN_TYPE_SALE_ORDER,
+        txn_name_id: partyId,
+        customer_name: payload.customerName,
+        customer_phone: payload.customerPhone,
+        customer_address: payload.customerAddress,
+        txn_date: new Date().toISOString().slice(0, 10),
+        txn_payment_type_id: payload.paymentMode === 'UPI' ? 2 : 1,
+        amount_received: 0,
+        auto_round_off: true,
+        additional_charges: additionalCharges,
+        txn_notes: `Online Store Order ${orderCode}${payload.customerNotes ? ` | ${payload.customerNotes}` : ''}`,
+        is_online_order: 1,
+        online_order_id: orderId,
+        line_items: lineItems,
+      });
+
+      conn
+        .prepare(
+          'UPDATE online_store_orders SET linked_sale_order_txn_id = ?, linked_sale_order_ref = ? WHERE order_id = ?'
+        )
+        .run(so.txn_id, so.txn_ref_number_char, orderId);
+
+      return { txnId: so.txn_id, refNumber: so.txn_ref_number_char };
+    } catch (err) {
+      console.warn(`[OnlineStoreRepo] Failed creating linked Sale Order for ${orderCode}:`, err);
+      return null;
+    }
+  }
+
   public createOrImportOrder(input: {
     orderCode?: string;
     customerName: string;
@@ -666,6 +878,15 @@ export class OnlineStoreRepository {
       );
 
     const newId = Number(res.lastInsertRowid);
+    this.createLinkedSaleOrder(newId, orderCode, {
+      customerName: input.customerName.trim() || 'Online Customer',
+      customerPhone: input.customerPhone.trim(),
+      customerAddress: (input.customerAddress || '').trim(),
+      customerNotes: (input.customerNotes || '').trim(),
+      paymentMode: input.paymentMode || 'COD',
+      deliveryCharge: delivery,
+      items,
+    });
     this.addSyncLog({
       action: 'ORDER_IMPORTED',
       status: 'SUCCESS',
@@ -790,6 +1011,15 @@ export class OnlineStoreRepository {
         );
 
       const newId = Number(res.lastInsertRowid);
+      this.createLinkedSaleOrder(newId, orderCode, {
+        customerName,
+        customerPhone,
+        customerAddress,
+        customerNotes,
+        paymentMode,
+        deliveryCharge,
+        items: mappedItems,
+      });
       this.addSyncLog({
         action: 'WEBSITE_ORDER_RECEIVED',
         status: 'SUCCESS',
@@ -868,6 +1098,9 @@ export class OnlineStoreRepository {
       status: (r.status || 'NEW') as OnlineStoreOrderStatus,
       converted_txn_id: r.converted_txn_id != null ? Number(r.converted_txn_id) : null,
       converted_ref_number: String(r.converted_ref_number || ''),
+      linked_sale_order_txn_id:
+        r.linked_sale_order_txn_id != null ? Number(r.linked_sale_order_txn_id) : null,
+      linked_sale_order_ref: String(r.linked_sale_order_ref || ''),
       source: (r.source || 'WHATSAPP') as OnlineStoreOrder['source'],
       raw_message: String(r.raw_message || ''),
       created_at: String(r.created_at || ''),
@@ -882,6 +1115,15 @@ export class OnlineStoreRepository {
         'UPDATE online_store_orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
       )
       .run(status, orderId);
+
+    if (status === 'CANCELLED') {
+      const ord = this.getOrderById(orderId);
+      if (ord?.linked_sale_order_txn_id && !ord.converted_txn_id) {
+        conn
+          .prepare('UPDATE kb_transactions SET txn_status = 4 WHERE txn_id = ?')
+          .run(ord.linked_sale_order_txn_id);
+      }
+    }
 
     this.addSyncLog({
       action: status === 'CONFIRMED' ? 'ORDER_CONFIRMED' : 'ORDER_STATUS_UPDATED',
@@ -911,90 +1153,8 @@ export class OnlineStoreRepository {
       );
     }
 
-    const partyRepo = new PartyRepository(conn);
     const salesRepo = new SalesRepository(conn);
-
-    // Resolve existing customer party by phone or exact name, or create one
-    const phoneDigits = order.customer_phone.replace(/\D/g, '').slice(-10);
-    let partyId: number | null = null;
-    if (phoneDigits.length >= 6) {
-      const existingPhone = conn
-        .prepare(
-          "SELECT name_id FROM kb_names WHERE name_is_active = 1 AND REPLACE(REPLACE(REPLACE(phone_number, ' ', ''), '-', ''), '+', '') LIKE ? LIMIT 1"
-        )
-        .get(`%${phoneDigits}`) as { name_id?: number } | undefined;
-      if (existingPhone?.name_id) partyId = Number(existingPhone.name_id);
-    }
-    if (!partyId && order.customer_name.trim()) {
-      const existingName = conn
-        .prepare(
-          'SELECT name_id FROM kb_names WHERE name_is_active = 1 AND LOWER(TRIM(full_name)) = LOWER(TRIM(?)) LIMIT 1'
-        )
-        .get(order.customer_name) as { name_id?: number } | undefined;
-      if (existingName?.name_id) partyId = Number(existingName.name_id);
-    }
-    if (!partyId) {
-      const created = partyRepo.createParty({
-        full_name: order.customer_name || 'Online Store Customer',
-        phone_number: order.customer_phone || '',
-        address: order.customer_address || '',
-        name_type: 1,
-        gst_type: 'Unregistered',
-      });
-      partyId = created.name_id ?? null;
-    }
-
-    // Resolve line items cleanly against kb_items so stock & GST rates match live database
-    const lineItems = order.items.map((it) => {
-      let itemRow: any = null;
-      if (it.item_id) {
-        itemRow = conn
-          .prepare(
-            `SELECT i.item_id, i.item_name, i.base_unit_id, i.item_tax_id, i.item_tax_type,
-                    i.item_hsn_sac_code, i.item_mrp, COALESCE(t.tax_rate, 0) AS tax_rate,
-                    COALESCE(u.unit_short_name, 'PCS') AS unit_name
-             FROM kb_items i
-             LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
-             LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-             WHERE i.item_id = ? AND COALESCE(i.is_deleted, 0) = 0`
-          )
-          .get(it.item_id);
-      }
-      if (!itemRow && it.item_name) {
-        itemRow = conn
-          .prepare(
-            `SELECT i.item_id, i.item_name, i.base_unit_id, i.item_tax_id, i.item_tax_type,
-                    i.item_hsn_sac_code, i.item_mrp, COALESCE(t.tax_rate, 0) AS tax_rate,
-                    COALESCE(u.unit_short_name, 'PCS') AS unit_name
-             FROM kb_items i
-             LEFT JOIN kb_tax_code t ON i.item_tax_id = t.tax_code_id
-             LEFT JOIN kb_item_units u ON i.base_unit_id = u.unit_id
-             WHERE LOWER(TRIM(i.item_name)) = LOWER(TRIM(?)) AND COALESCE(i.is_deleted, 0) = 0
-             LIMIT 1`
-          )
-          .get(it.item_name);
-      }
-
-      const qty = Math.max(0.001, Number(it.qty) || 1);
-      const price = Math.max(
-        0,
-        Number(it.rate) > 0 ? Number(it.rate) : Number(it.amount || 0) / qty
-      );
-
-      return {
-        item_id: itemRow ? Number(itemRow.item_id) : null,
-        item_name: itemRow ? String(itemRow.item_name) : String(it.item_name),
-        quantity: qty,
-        priceperunit: price,
-        lineitem_unit_id: itemRow?.base_unit_id ? Number(itemRow.base_unit_id) : 1,
-        unit_name: itemRow?.unit_name || it.unit_name || 'PCS',
-        lineitem_tax_id: itemRow?.item_tax_id ? Number(itemRow.item_tax_id) : 1,
-        tax_rate: itemRow ? Number(itemRow.tax_rate || 0) : Number(it.tax_rate || 0),
-        lineitem_tax_type: (Number(itemRow?.item_tax_type) === 2 ? 2 : 1) as 1 | 2,
-        hsn_sac_code: String(itemRow?.item_hsn_sac_code || ''),
-        mrp: Number(itemRow?.item_mrp || 0),
-      };
-    });
+    const { partyId, lineItems } = this.resolveCustomerAndLines(order);
 
     const payTypeId =
       options?.paymentTypeId ?? (order.payment_mode === 'UPI' ? 2 : 1);
@@ -1017,9 +1177,18 @@ export class OnlineStoreRepository {
       amount_received: markPaid ? order.total_amount : 0,
       auto_round_off: true,
       additional_charges: additionalCharges,
+      converted_from_txn_id: order.linked_sale_order_txn_id || undefined,
+      is_online_order: 1,
+      online_order_id: orderId,
       txn_notes: `Converted from Online Store Order ${order.order_code}${order.customer_notes ? ` | ${order.customer_notes}` : ''}`,
       line_items: lineItems,
     });
+
+    if (order.linked_sale_order_txn_id) {
+      conn
+        .prepare('UPDATE kb_transactions SET txn_status = 3 WHERE txn_id = ?')
+        .run(order.linked_sale_order_txn_id);
+    }
 
     conn
       .prepare(

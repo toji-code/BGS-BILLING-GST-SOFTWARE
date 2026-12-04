@@ -6,6 +6,22 @@ export type WhatsAppConnectionStatus =
   | 'CONNECTED'
   | 'ERROR';
 
+export interface WhatsAppAccountSlotSummary {
+  id: string;
+  label: string;
+  clientId: string;
+  isPrimary: boolean;
+  status: WhatsAppConnectionStatus;
+  phoneNumber: string;
+  pushName: string;
+  qrDataUrl: string | null;
+  lastError: string | null;
+  connectedAt: string | null;
+  profilePicUrl?: string | null;
+  battery?: number | null;
+  platform?: string | null;
+}
+
 export interface WhatsAppSessionState {
   status: WhatsAppConnectionStatus;
   phoneNumber: string;
@@ -18,6 +34,11 @@ export interface WhatsAppSessionState {
   battery?: number | null;
   platform?: string | null;
   listeningForOrders?: boolean;
+  activeAccountId?: string;
+  primaryAccountId?: string;
+  multiAccountEnabled?: boolean;
+  connectedAccountsCount?: number;
+  accounts?: WhatsAppAccountSlotSummary[];
 }
 
 export type MarketingMessageType =
@@ -372,6 +393,8 @@ export interface OnlineStoreOrder {
   status: OnlineStoreOrderStatus;
   converted_txn_id: number | null;
   converted_ref_number: string;
+  linked_sale_order_txn_id?: number | null;
+  linked_sale_order_ref?: string;
   source: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT' | 'DIRECT_WEBSITE';
   raw_message: string;
   created_at: string;

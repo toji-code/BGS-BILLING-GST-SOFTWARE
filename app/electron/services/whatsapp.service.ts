@@ -5,8 +5,10 @@ import QRCode from 'qrcode';
 import {
   MarketingCampaignLogRecord,
   OnlineStoreOrder,
+  WhatsAppAccountSlotSummary,
   WhatsAppAutomationSettings,
   WhatsAppBulkProgressEvent,
+  WhatsAppConnectionStatus,
   WhatsAppMediaPayload,
   WhatsAppSendBulkRequest,
   WhatsAppSendSingleRequest,
@@ -24,6 +26,35 @@ import { ActivityLoggerService } from './activity-logger.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
+
+export interface PersistedWaAccountMeta {
+  id: string;
+  label: string;
+  clientId: string;
+}
+
+interface SlotRuntime {
+  id: string;
+  label: string;
+  clientId: string;
+  client: any | null;
+  initPromise: Promise<WhatsAppSessionState> | null;
+  status: WhatsAppConnectionStatus;
+  phoneNumber: string;
+  pushName: string;
+  qrDataUrl: string | null;
+  lastError: string | null;
+  connectedAt: string | null;
+  profilePicUrl: string | null;
+  battery: number | null;
+  platform: string | null;
+}
+
+const DEFAULT_ACCOUNT_META: PersistedWaAccountMeta = {
+  id: 'default',
+  label: 'Primary Business',
+  clientId: 'bgs-billing-session',
+};
 
 export function detectChromiumExecutablePath(): string | undefined {
   const envPath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH;
@@ -70,29 +101,191 @@ function getSessionStorageDir(): string {
   }
 }
 
-class WhatsAppServiceImpl {
-  private client: any | null = null;
-  private initPromise: Promise<WhatsAppSessionState> | null = null;
-  private state: WhatsAppSessionState = {
-    status: 'DISCONNECTED',
-    phoneNumber: '',
-    pushName: '',
-    qrDataUrl: null,
-    lastError: null,
-    browserDetected: detectChromiumExecutablePath() || null,
-    connectedAt: null,
-    profilePicUrl: null,
-    battery: null,
-    platform: null,
-    listeningForOrders: true,
-  };
+/**
+ * Pure priority/failover slot resolver (exported for unit verification):
+ * - Always prefers the Primary connected slot first.
+ * - If Multi-Account Failover is enabled, returns remaining connected slots as backups.
+ * - If Multi-Account is OFF, strictly restricts to the Primary slot only.
+ */
+export function resolveDispatchSlotsPriority<
+  T extends { id: string; isPrimary?: boolean; status: string }
+>(slots: T[], primaryAccountId: string, multiAccountEnabled: boolean): T[] {
+  const connected = slots.filter((s) => s.status === 'CONNECTED');
+  const primary = connected.find((s) => s.id === primaryAccountId || s.isPrimary);
+  if (!multiAccountEnabled) {
+    return primary ? [primary] : [];
+  }
+  const rest = connected.filter((s) => s.id !== primary?.id);
+  return primary ? [primary, ...rest] : rest;
+}
 
+class WhatsAppServiceImpl {
+  private slots = new Map<string, SlotRuntime>();
   private activeJob: {
     jobId: string;
     campaignId: number;
     paused: boolean;
     cancelled: boolean;
   } | null = null;
+
+  constructor() {
+    this.ensureSlotRuntime(DEFAULT_ACCOUNT_META);
+  }
+
+  private getBrowserDetected(): string | null {
+    return detectChromiumExecutablePath() || null;
+  }
+
+  private isMultiAccountEnabled(): boolean {
+    try {
+      return new SettingsRepository().get('wa_multi_account_enabled', '0') === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private getPrimaryAccountId(): string {
+    try {
+      const saved = new SettingsRepository().get('wa_primary_account_id', 'default');
+      return saved && this.slots.has(saved) ? saved : 'default';
+    } catch {
+      return 'default';
+    }
+  }
+
+  private loadPersistedAccounts(): PersistedWaAccountMeta[] {
+    try {
+      const raw = new SettingsRepository().get('wa_accounts_meta_json', '');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const valid = parsed
+            .filter((x: any) => x && typeof x.id === 'string' && typeof x.clientId === 'string')
+            .map((x: any) => ({
+              id: String(x.id),
+              label: String(x.label || x.id),
+              clientId: String(x.clientId),
+            }));
+          if (!valid.some((x) => x.id === 'default')) {
+            valid.unshift(DEFAULT_ACCOUNT_META);
+          }
+          return valid;
+        }
+      }
+    } catch {
+      // fallback to default slot
+    }
+    return [DEFAULT_ACCOUNT_META];
+  }
+
+  private savePersistedAccounts(list: PersistedWaAccountMeta[]): void {
+    try {
+      new SettingsRepository().set('wa_accounts_meta_json', JSON.stringify(list));
+    } catch {
+      // ignore if DB not active yet
+    }
+  }
+
+  private syncSlotsWithSettings(): void {
+    const metaList = this.loadPersistedAccounts();
+    for (const meta of metaList) {
+      const slot = this.ensureSlotRuntime(meta);
+      slot.label = meta.label;
+      slot.clientId = meta.clientId;
+    }
+  }
+
+  private ensureSlotRuntime(meta: PersistedWaAccountMeta): SlotRuntime {
+    let slot = this.slots.get(meta.id);
+    if (!slot) {
+      slot = {
+        id: meta.id,
+        label: meta.label,
+        clientId: meta.clientId,
+        client: null,
+        initPromise: null,
+        status: 'DISCONNECTED',
+        phoneNumber: '',
+        pushName: '',
+        qrDataUrl: null,
+        lastError: null,
+        connectedAt: null,
+        profilePicUrl: null,
+        battery: null,
+        platform: null,
+      };
+      this.slots.set(meta.id, slot);
+    }
+    return slot;
+  }
+
+  public getAccounts(): WhatsAppAccountSlotSummary[] {
+    this.syncSlotsWithSettings();
+    const primaryId = this.getPrimaryAccountId();
+    const list: WhatsAppAccountSlotSummary[] = [];
+    for (const slot of this.slots.values()) {
+      list.push({
+        id: slot.id,
+        label: slot.label,
+        clientId: slot.clientId,
+        isPrimary: slot.id === primaryId,
+        status: slot.status,
+        phoneNumber: slot.phoneNumber,
+        pushName: slot.pushName,
+        qrDataUrl: slot.qrDataUrl,
+        lastError: slot.lastError,
+        connectedAt: slot.connectedAt,
+        profilePicUrl: slot.profilePicUrl,
+        battery: slot.battery,
+        platform: slot.platform,
+      });
+    }
+    return list;
+  }
+
+  private getDisplaySlot(): SlotRuntime {
+    this.syncSlotsWithSettings();
+    const primaryId = this.getPrimaryAccountId();
+    const primary = this.slots.get(primaryId);
+    if (primary && primary.status === 'CONNECTED') return primary;
+    for (const s of this.slots.values()) {
+      if (s.status === 'CONNECTED') return s;
+    }
+    if (primary && (primary.status === 'QR_READY' || primary.status === 'CONNECTING' || primary.status === 'AUTHENTICATED')) {
+      return primary;
+    }
+    for (const s of this.slots.values()) {
+      if (s.status === 'QR_READY' || s.status === 'CONNECTING' || s.status === 'AUTHENTICATED') return s;
+    }
+    return primary || this.slots.get('default')!;
+  }
+
+  public getStatus(): WhatsAppSessionState {
+    const accounts = this.getAccounts();
+    const primaryId = this.getPrimaryAccountId();
+    const multiEnabled = this.isMultiAccountEnabled();
+    const display = this.getDisplaySlot();
+    const connectedCount = accounts.filter((a) => a.status === 'CONNECTED').length;
+
+    return {
+      status: display.status,
+      phoneNumber: display.phoneNumber,
+      pushName: display.pushName,
+      qrDataUrl: display.qrDataUrl,
+      lastError: display.lastError,
+      browserDetected: this.getBrowserDetected(),
+      connectedAt: display.connectedAt,
+      profilePicUrl: display.profilePicUrl,
+      battery: display.battery,
+      platform: display.platform,
+      listeningForOrders: this.getAutomationSettings().autoListenStoreOrders,
+      activeAccountId: display.id,
+      primaryAccountId: primaryId,
+      multiAccountEnabled: multiEnabled,
+      connectedAccountsCount: connectedCount,
+      accounts,
+    };
+  }
 
   private emitState(): void {
     const snapshot = this.getStatus();
@@ -168,21 +361,18 @@ class WhatsAppServiceImpl {
         wa_auto_attach_upi_qr: next.autoAttachUpiQr ? '1' : '0',
         wa_auto_listen_store_orders: next.autoListenStoreOrders ? '1' : '0',
       });
+      const display = this.getDisplaySlot();
       new MarketingRepository().recordSessionLog({
         eventType: 'SETTINGS_SAVED',
         status: 'SUCCESS',
-        phoneNumber: this.state.phoneNumber,
-        pushName: this.state.pushName,
+        phoneNumber: display.phoneNumber,
+        pushName: display.pushName,
         details: `Delay ${next.minDelayMs}-${next.maxDelayMs}ms | Order Listener: ${next.autoListenStoreOrders ? 'ON' : 'OFF'}`,
       });
     } catch {
       // Ignore if DB not initialized
     }
 
-    this.state = {
-      ...this.state,
-      listeningForOrders: next.autoListenStoreOrders,
-    };
     this.emitState();
     return next;
   }
@@ -201,53 +391,151 @@ class WhatsAppServiceImpl {
     }
   }
 
-  public getStatus(): WhatsAppSessionState {
-    return { ...this.state };
+  public async addAccountSlot(label: string): Promise<{
+    success: boolean;
+    account?: WhatsAppAccountSlotSummary;
+    error?: string;
+  }> {
+    this.syncSlotsWithSettings();
+    const cleanLabel = String(label || '').trim() || `WhatsApp #${this.slots.size + 1}`;
+    if (this.slots.size >= 4) {
+      return { success: false, error: 'Maximum 4 linked WhatsApp slots supported simultaneously.' };
+    }
+    const idx = this.slots.size + 1;
+    const id = `account_${Date.now().toString().slice(-4)}_${idx}`;
+    const clientId = `bgs-wa-${id}`;
+    const current = this.loadPersistedAccounts();
+    const nextMeta = [...current, { id, label: cleanLabel, clientId }];
+    this.savePersistedAccounts(nextMeta);
+    this.ensureSlotRuntime({ id, label: cleanLabel, clientId });
+    try {
+      new SettingsRepository().set('wa_multi_account_enabled', '1');
+    } catch {
+      // ignore
+    }
+    this.emitState();
+    return {
+      success: true,
+      account: this.getAccounts().find((a) => a.id === id),
+    };
   }
 
-  public async initSession(): Promise<WhatsAppSessionState> {
-    if (this.state.status === 'CONNECTED' && this.client) {
+  public async setPrimaryAccount(accountId: string): Promise<WhatsAppSessionState> {
+    this.syncSlotsWithSettings();
+    if (!this.slots.has(accountId)) {
+      throw new Error(`WhatsApp account slot '${accountId}' not found.`);
+    }
+    try {
+      new SettingsRepository().set('wa_primary_account_id', accountId);
+    } catch {
+      // ignore
+    }
+    const slot = this.slots.get(accountId)!;
+    this.safeRecordSessionLog({
+      eventType: 'PRIMARY_SWITCH',
+      status: 'INFO',
+      phoneNumber: slot.phoneNumber,
+      pushName: slot.pushName,
+      details: `Set "${slot.label}" (${accountId}) as ★ Primary WhatsApp number.`,
+    });
+    this.emitState();
+    return this.getStatus();
+  }
+
+  public async removeAccountSlot(accountId: string): Promise<WhatsAppSessionState> {
+    if (accountId === 'default') {
+      throw new Error('Cannot delete the default WhatsApp slot; use Disconnect instead.');
+    }
+    await this.logout(accountId);
+    const remaining = this.loadPersistedAccounts().filter((m) => m.id !== accountId);
+    this.savePersistedAccounts(remaining);
+    this.slots.delete(accountId);
+    if (this.getPrimaryAccountId() === accountId) {
+      try {
+        new SettingsRepository().set('wa_primary_account_id', 'default');
+      } catch {
+        // ignore
+      }
+    }
+    this.emitState();
+    return this.getStatus();
+  }
+
+  public async autoReconnectOnStartup(): Promise<void> {
+    try {
+      const settingsRepo = new SettingsRepository();
+      if (settingsRepo.get('wa_auto_reconnect', '1') === '0') {
+        return;
+      }
+      const sessionDir = getSessionStorageDir();
+      if (!fs.existsSync(sessionDir)) return;
+
+      this.syncSlotsWithSettings();
+      const multiEnabled = this.isMultiAccountEnabled();
+      const primaryId = this.getPrimaryAccountId();
+
+      const candidates = Array.from(this.slots.values()).filter((s) =>
+        multiEnabled ? true : s.id === primaryId
+      );
+
+      for (const slot of candidates) {
+        const savedFolder = path.join(sessionDir, `session-${slot.clientId}`);
+        if (fs.existsSync(savedFolder)) {
+          this.safeRecordSessionLog({
+            eventType: 'AUTO_RECONNECT_BOOT',
+            status: 'INFO',
+            details: `Found saved session for "${slot.label}". Auto-reconnecting in background...`,
+          });
+          void this.initSession(slot.id).catch((err) => {
+            console.warn(`[WhatsApp] Auto-reconnect skipped for ${slot.id}:`, err);
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[WhatsApp] autoReconnectOnStartup warning:', err);
+    }
+  }
+
+  public async initSession(accountId?: string): Promise<WhatsAppSessionState> {
+    this.syncSlotsWithSettings();
+    const targetId = accountId && this.slots.has(accountId) ? accountId : this.getPrimaryAccountId();
+    const slot = this.slots.get(targetId) || this.ensureSlotRuntime(DEFAULT_ACCOUNT_META);
+
+    if (slot.status === 'CONNECTED' && slot.client) {
       return this.getStatus();
     }
-    if (this.initPromise) {
-      return this.initPromise;
+    if (slot.initPromise) {
+      return slot.initPromise;
     }
 
-    this.initPromise = this._startClientInternal().finally(() => {
-      this.initPromise = null;
+    slot.initPromise = this._startClientInternal(slot).finally(() => {
+      slot.initPromise = null;
     });
-    return this.initPromise;
+    return slot.initPromise;
   }
 
-  private async _startClientInternal(): Promise<WhatsAppSessionState> {
+  private async _startClientInternal(slot: SlotRuntime): Promise<WhatsAppSessionState> {
     const browserPath = detectChromiumExecutablePath();
-    this.state = {
-      ...this.state,
-      status: 'CONNECTING',
-      qrDataUrl: null,
-      lastError: null,
-      browserDetected: browserPath || null,
-    };
+    slot.status = 'CONNECTING';
+    slot.qrDataUrl = null;
+    slot.lastError = null;
     this.emitState();
 
     if (!browserPath) {
-      this.state = {
-        ...this.state,
-        status: 'ERROR',
-        lastError:
-          'Chrome or Microsoft Edge browser binary not found on this PC. Install Edge/Chrome to enable QR linking.',
-      };
+      slot.status = 'ERROR';
+      slot.lastError =
+        'Chrome or Microsoft Edge browser binary not found on this PC. Install Edge/Chrome to enable QR linking.';
       this.emitState();
       return this.getStatus();
     }
 
-    if (this.client) {
+    if (slot.client) {
       try {
-        await this.client.destroy();
+        await slot.client.destroy();
       } catch {
         // Ignore stale client cleanup failure
       }
-      this.client = null;
+      slot.client = null;
     }
 
     const sessionDir = getSessionStorageDir();
@@ -255,7 +543,7 @@ class WhatsAppServiceImpl {
 
     const client = new Client({
       authStrategy: new LocalAuth({
-        clientId: 'bgs-billing-session',
+        clientId: slot.clientId,
         dataPath: sessionDir,
       }),
       puppeteer: {
@@ -279,40 +567,31 @@ class WhatsAppServiceImpl {
           margin: 2,
           color: { dark: '#0f172a', light: '#ffffff' },
         });
-        this.state = {
-          ...this.state,
-          status: 'QR_READY',
-          qrDataUrl: dataUrl,
-          lastError: null,
-        };
+        slot.status = 'QR_READY';
+        slot.qrDataUrl = dataUrl;
+        slot.lastError = null;
         this.safeRecordSessionLog({
           eventType: 'QR_READY',
           status: 'INFO',
-          details: 'WhatsApp multi-device pairing QR code generated.',
+          details: `[${slot.label}] WhatsApp multi-device pairing QR code generated.`,
         });
         this.emitState();
       } catch (err: any) {
-        this.state = {
-          ...this.state,
-          status: 'ERROR',
-          lastError: `Failed to render WhatsApp QR: ${err?.message || String(err)}`,
-        };
+        slot.status = 'ERROR';
+        slot.lastError = `Failed to render WhatsApp QR: ${err?.message || String(err)}`;
         this.safeRecordSessionLog({
           eventType: 'QR_ERROR',
           status: 'ERROR',
-          details: this.state.lastError || 'QR render failed',
+          details: slot.lastError || 'QR render failed',
         });
         this.emitState();
       }
     });
 
     client.on('authenticated', () => {
-      this.state = {
-        ...this.state,
-        status: 'AUTHENTICATED',
-        qrDataUrl: null,
-        lastError: null,
-      };
+      slot.status = 'AUTHENTICATED';
+      slot.qrDataUrl = null;
+      slot.lastError = null;
       this.emitState();
     });
 
@@ -341,63 +620,53 @@ class WhatsAppServiceImpl {
         battery = null;
       }
 
-      const autoCfg = this.getAutomationSettings();
-      this.state = {
-        ...this.state,
-        status: 'CONNECTED',
-        phoneNumber: phone,
-        pushName: push,
-        qrDataUrl: null,
-        lastError: null,
-        connectedAt: new Date().toISOString(),
-        profilePicUrl,
-        battery,
-        platform,
-        listeningForOrders: autoCfg.autoListenStoreOrders,
-      };
+      slot.status = 'CONNECTED';
+      slot.phoneNumber = phone;
+      slot.pushName = push;
+      slot.qrDataUrl = null;
+      slot.lastError = null;
+      slot.connectedAt = new Date().toISOString();
+      slot.profilePicUrl = profilePicUrl;
+      slot.battery = battery;
+      slot.platform = platform;
+
       this.safeRecordSessionLog({
         eventType: 'CONNECTED',
         status: 'SUCCESS',
         phoneNumber: phone,
         pushName: push,
-        details: `Connected (${platform})`,
+        details: `[${slot.label}] Connected (${platform})`,
       });
       this.emitState();
     });
 
     client.on('auth_failure', (msg: string) => {
-      this.state = {
-        ...this.state,
-        status: 'ERROR',
-        qrDataUrl: null,
-        lastError: `WhatsApp authentication failed: ${msg || 'Session rejected'}`,
-      };
+      slot.status = 'ERROR';
+      slot.qrDataUrl = null;
+      slot.lastError = `WhatsApp authentication failed: ${msg || 'Session rejected'}`;
       this.safeRecordSessionLog({
         eventType: 'AUTH_FAILURE',
         status: 'ERROR',
-        details: this.state.lastError || 'Auth failed',
+        details: `[${slot.label}] ${slot.lastError || 'Auth failed'}`,
       });
       this.emitState();
     });
 
     client.on('disconnected', (reason: string) => {
-      this.state = {
-        ...this.state,
-        status: 'DISCONNECTED',
-        phoneNumber: '',
-        pushName: '',
-        qrDataUrl: null,
-        connectedAt: null,
-        profilePicUrl: null,
-        battery: null,
-        platform: null,
-        lastError: reason ? `Disconnected: ${reason}` : null,
-      };
-      this.client = null;
+      slot.status = 'DISCONNECTED';
+      slot.phoneNumber = '';
+      slot.pushName = '';
+      slot.qrDataUrl = null;
+      slot.connectedAt = null;
+      slot.profilePicUrl = null;
+      slot.battery = null;
+      slot.platform = null;
+      slot.lastError = reason ? `Disconnected: ${reason}` : null;
+      slot.client = null;
       this.safeRecordSessionLog({
         eventType: 'DISCONNECTED',
         status: 'WARNING',
-        details: reason ? `Disconnected: ${reason}` : 'Disconnected',
+        details: `[${slot.label}] ${reason ? `Disconnected: ${reason}` : 'Disconnected'}`,
       });
       this.emitState();
     });
@@ -456,7 +725,7 @@ class WhatsAppServiceImpl {
           status: 'SUCCESS',
           phoneNumber: savedOrder.customer_phone,
           pushName: savedOrder.customer_name,
-          details: `Auto-imported WhatsApp Store Order ${savedOrder.order_code} (₹${savedOrder.total_amount.toFixed(2)})`,
+          details: `[${slot.label}] Auto-imported WhatsApp Store Order ${savedOrder.order_code} (₹${savedOrder.total_amount.toFixed(2)})`,
         });
 
         this.emitStoreOrderReceived(savedOrder);
@@ -465,134 +734,142 @@ class WhatsAppServiceImpl {
       }
     });
 
-    this.client = client;
+    slot.client = client;
 
     try {
-      // Kick off initialization without blocking IPC indefinitely until QR fires
       client.initialize().catch((err: any) => {
-        console.error('[WhatsApp] Client initialize error:', err);
-        this.state = {
-          ...this.state,
-          status: 'ERROR',
-          qrDataUrl: null,
-          lastError: err?.message || String(err),
-        };
+        console.error(`[WhatsApp] Client initialize error (${slot.id}):`, err);
+        slot.status = 'ERROR';
+        slot.qrDataUrl = null;
+        slot.lastError = err?.message || String(err);
         this.emitState();
       });
     } catch (err: any) {
-      this.state = {
-        ...this.state,
-        status: 'ERROR',
-        lastError: err?.message || String(err),
-      };
+      slot.status = 'ERROR';
+      slot.lastError = err?.message || String(err);
       this.emitState();
     }
 
     return this.getStatus();
   }
 
-  public async logout(): Promise<WhatsAppSessionState> {
-    if (this.activeJob) {
+  public async logout(accountId?: string): Promise<WhatsAppSessionState> {
+    this.syncSlotsWithSettings();
+    const targetId = accountId && this.slots.has(accountId) ? accountId : this.getDisplaySlot().id;
+    const slot = this.slots.get(targetId);
+    if (!slot) return this.getStatus();
+
+    if (this.activeJob && !accountId) {
       this.activeJob.cancelled = true;
     }
 
-    if (this.client) {
+    if (slot.client) {
       try {
-        await this.client.logout();
+        await slot.client.logout();
       } catch {
         // Continue to destroy if session already expired
       }
       try {
-        await this.client.destroy();
+        await slot.client.destroy();
       } catch {
         // Ignore cleanup errors
       }
-      this.client = null;
+      slot.client = null;
     }
 
     const sessionDir = getSessionStorageDir();
+    const slotSessionFolder = path.join(sessionDir, `session-${slot.clientId}`);
     try {
-      if (fs.existsSync(sessionDir)) {
-        fs.rmSync(sessionDir, { recursive: true, force: true });
+      if (fs.existsSync(slotSessionFolder)) {
+        fs.rmSync(slotSessionFolder, { recursive: true, force: true });
       }
     } catch (err) {
       console.warn('[WhatsApp] Session folder cleanup warning:', err);
     }
 
-    this.state = {
-      status: 'DISCONNECTED',
-      phoneNumber: '',
-      pushName: '',
-      qrDataUrl: null,
-      lastError: null,
-      browserDetected: detectChromiumExecutablePath() || null,
-      connectedAt: null,
-      profilePicUrl: null,
-      battery: null,
-      platform: null,
-      listeningForOrders: this.getAutomationSettings().autoListenStoreOrders,
-    };
+    slot.status = 'DISCONNECTED';
+    slot.phoneNumber = '';
+    slot.pushName = '';
+    slot.qrDataUrl = null;
+    slot.lastError = null;
+    slot.connectedAt = null;
+    slot.profilePicUrl = null;
+    slot.battery = null;
+    slot.platform = null;
+
     this.safeRecordSessionLog({
       eventType: 'LOGOUT',
       status: 'INFO',
-      details: 'Disconnected and cleared WhatsApp session folder.',
+      details: `[${slot.label}] Disconnected and cleared WhatsApp session folder.`,
     });
     this.emitState();
     return this.getStatus();
   }
 
-  public async resetSession(): Promise<WhatsAppSessionState> {
-    if (this.activeJob) {
+  public async resetSession(accountId?: string): Promise<WhatsAppSessionState> {
+    this.syncSlotsWithSettings();
+    const targetId = accountId && this.slots.has(accountId) ? accountId : this.getDisplaySlot().id;
+    const slot = this.slots.get(targetId);
+    if (!slot) return this.getStatus();
+
+    if (this.activeJob && !accountId) {
       this.activeJob.cancelled = true;
     }
-    this.initPromise = null;
-    if (this.client) {
+    slot.initPromise = null;
+    if (slot.client) {
       try {
-        await this.client.destroy();
+        await slot.client.destroy();
       } catch {
         // Ignore cleanup failure
       }
-      this.client = null;
+      slot.client = null;
     }
     const sessionDir = getSessionStorageDir();
+    const slotSessionFolder = path.join(sessionDir, `session-${slot.clientId}`);
     try {
-      if (fs.existsSync(sessionDir)) {
-        fs.rmSync(sessionDir, { recursive: true, force: true });
+      if (fs.existsSync(slotSessionFolder)) {
+        fs.rmSync(slotSessionFolder, { recursive: true, force: true });
       }
     } catch (err) {
       console.warn('[WhatsApp] Reset session cleanup warning:', err);
     }
 
-    this.state = {
-      status: 'DISCONNECTED',
-      phoneNumber: '',
-      pushName: '',
-      qrDataUrl: null,
-      lastError: null,
-      browserDetected: detectChromiumExecutablePath() || null,
-      connectedAt: null,
-      profilePicUrl: null,
-      battery: null,
-      platform: null,
-      listeningForOrders: this.getAutomationSettings().autoListenStoreOrders,
-    };
+    slot.status = 'DISCONNECTED';
+    slot.phoneNumber = '';
+    slot.pushName = '';
+    slot.qrDataUrl = null;
+    slot.lastError = null;
+    slot.connectedAt = null;
+    slot.profilePicUrl = null;
+    slot.battery = null;
+    slot.platform = null;
+
     this.safeRecordSessionLog({
       eventType: 'SESSION_RESET',
       status: 'WARNING',
-      details: 'Cleared stuck WhatsApp session cache for fresh pairing.',
+      details: `[${slot.label}] Cleared stuck WhatsApp session cache for fresh pairing.`,
     });
     this.emitState();
     return this.getStatus();
   }
 
   public async sendSelfTestMessage(): Promise<{ success: boolean; error?: string }> {
-    if (!this.client || this.state.status !== 'CONNECTED' || !this.state.phoneNumber) {
+    const candidates = resolveDispatchSlotsPriority(
+      Array.from(this.slots.values()).map((s) => ({
+        ...s,
+        isPrimary: s.id === this.getPrimaryAccountId(),
+      })),
+      this.getPrimaryAccountId(),
+      this.isMultiAccountEnabled()
+    );
+    const target = candidates[0];
+    if (!target || !target.client || !target.phoneNumber) {
       return { success: false, error: 'Connect WhatsApp via QR scan before sending a test ping.' };
     }
-    const msg = `✅ *WhatsApp Connection Test Passed!*\nConnected Device: ${this.state.pushName || 'Business Account'} (+${this.state.phoneNumber})\nTimestamp: ${new Date().toLocaleString('en-IN')}\n\nYour BGS Billing Software Marketing & Online Store dispatcher is ready.`;
+    const msg = `✅ *WhatsApp Connection Test Passed!*\nConnected Device: ${target.pushName || target.label} (+${target.phoneNumber})\nTimestamp: ${new Date().toLocaleString('en-IN')}\n\nYour BGS Billing Software Marketing & Online Store dispatcher is ready.`;
     const res = await this.sendMessage({
-      partyName: this.state.pushName || 'Self Test',
-      phoneNumber: this.state.phoneNumber,
+      partyName: target.pushName || 'Self Test',
+      phoneNumber: target.phoneNumber,
       message: msg,
       messageType: 'CUSTOM_BROADCAST',
       refNumber: 'SELF-TEST',
@@ -600,9 +877,11 @@ class WhatsAppServiceImpl {
     this.safeRecordSessionLog({
       eventType: 'SELF_TEST',
       status: res.success ? 'SUCCESS' : 'ERROR',
-      phoneNumber: this.state.phoneNumber,
-      pushName: this.state.pushName,
-      details: res.success ? 'Sent self-test verification message.' : res.error || 'Self-test failed',
+      phoneNumber: target.phoneNumber,
+      pushName: target.pushName,
+      details: res.success
+        ? `[${target.label}] Sent self-test verification message.`
+        : res.error || 'Self-test failed',
     });
     return { success: res.success, error: res.error };
   }
@@ -617,9 +896,15 @@ class WhatsAppServiceImpl {
     );
   }
 
-  public async sendMessage(
-    req: WhatsAppSendSingleRequest
-  ): Promise<{ success: boolean; logId?: number; error?: string; sanitizedPhone?: string }> {
+  public async sendMessage(req: WhatsAppSendSingleRequest): Promise<{
+    success: boolean;
+    logId?: number;
+    error?: string;
+    sanitizedPhone?: string;
+    accountUsed?: string;
+    failoverUsed?: boolean;
+  }> {
+    this.syncSlotsWithSettings();
     const repo = new MarketingRepository();
     const sanitized = sanitizePhoneForWhatsApp(req.phoneNumber);
     const chatId = buildWhatsAppChatId(req.phoneNumber);
@@ -640,7 +925,17 @@ class WhatsAppServiceImpl {
       return { success: false, logId, error: 'Invalid phone number for WhatsApp.' };
     }
 
-    if (!this.client || this.state.status !== 'CONNECTED') {
+    const primaryId = this.getPrimaryAccountId();
+    const multiEnabled = this.isMultiAccountEnabled();
+    const candidateSlots = resolveDispatchSlotsPriority(
+      Array.from(this.slots.values())
+        .filter((s) => Boolean(s.client))
+        .map((s) => ({ ...s, isPrimary: s.id === primaryId })),
+      primaryId,
+      multiEnabled
+    );
+
+    if (candidateSlots.length === 0) {
       const logId = repo.createCampaignLog({
         campaignId: req.campaignId ?? null,
         partyId: req.partyId ?? null,
@@ -657,65 +952,89 @@ class WhatsAppServiceImpl {
         success: false,
         logId,
         sanitizedPhone: sanitized,
-        error: 'WhatsApp Web is not connected. Scan QR code in Tab 1 or use wa.me fallback.',
+        error: 'WhatsApp Web is not connected. Scan QR code in WhatsApp Connect or use wa.me fallback.',
       };
     }
 
-    try {
-      const mediaObj = this.buildMessageMedia(req.media);
-      if (mediaObj) {
-        const isDoc =
-          req.media?.mimeType === 'application/pdf' ||
-          !String(req.media?.mimeType || '').startsWith('image/');
-        await this.client.sendMessage(chatId, mediaObj, {
-          caption: req.message || '',
-          sendMediaAsDocument: isDoc,
-        });
-      } else {
-        await this.client.sendMessage(chatId, req.message || '');
-      }
-
-      const logId = repo.createCampaignLog({
-        campaignId: req.campaignId ?? null,
-        partyId: req.partyId ?? null,
-        partyName: req.partyName,
-        phoneNumber: sanitized,
-        messageType: req.messageType || 'PROMO_POSTER',
-        refNumber: req.refNumber,
-        attachmentName: req.media?.filename || '',
-        messagePreview: req.message,
-        status: 'SENT',
-      });
-
+    let lastErr = '';
+    for (let idx = 0; idx < candidateSlots.length; idx++) {
+      const slot = candidateSlots[idx];
+      const isFailover = slot.id !== primaryId && multiEnabled;
       try {
-        ActivityLoggerService.log({
-          actionType: 'EXPORT',
-          moduleName: 'WhatsApp',
-          description: `Sent WhatsApp ${req.media?.filename ? `with ${req.media.filename}` : 'message'} to ${req.partyName} (+${sanitized})${req.refNumber ? ` [${req.refNumber}]` : ''}`,
-          entityType: 'whatsapp',
-          entityId: logId,
-        });
-      } catch {
-        // Ignore audit failure if no active DB yet
-      }
+        const mediaObj = this.buildMessageMedia(req.media);
+        if (mediaObj) {
+          const isDoc =
+            req.media?.mimeType === 'application/pdf' ||
+            !String(req.media?.mimeType || '').startsWith('image/');
+          await slot.client.sendMessage(chatId, mediaObj, {
+            caption: req.message || '',
+            sendMediaAsDocument: isDoc,
+          });
+        } else {
+          await slot.client.sendMessage(chatId, req.message || '');
+        }
 
-      return { success: true, logId, sanitizedPhone: sanitized };
-    } catch (err: any) {
-      const errMsg = err?.message || String(err);
-      const logId = repo.createCampaignLog({
-        campaignId: req.campaignId ?? null,
-        partyId: req.partyId ?? null,
-        partyName: req.partyName,
-        phoneNumber: sanitized,
-        messageType: req.messageType || 'PROMO_POSTER',
-        refNumber: req.refNumber,
-        attachmentName: req.media?.filename || '',
-        messagePreview: req.message,
-        status: 'FAILED',
-        errorMessage: errMsg,
-      });
-      return { success: false, logId, sanitizedPhone: sanitized, error: errMsg };
+        if (isFailover) {
+          this.safeRecordSessionLog({
+            eventType: 'FAILOVER_DISPATCH',
+            status: 'WARNING',
+            phoneNumber: slot.phoneNumber,
+            pushName: slot.pushName,
+            details: `Primary unavailable/failed; auto-failed over to "${slot.label}" (+${slot.phoneNumber}) for ${req.partyName}`,
+          });
+        }
+
+        const logId = repo.createCampaignLog({
+          campaignId: req.campaignId ?? null,
+          partyId: req.partyId ?? null,
+          partyName: req.partyName,
+          phoneNumber: sanitized,
+          messageType: req.messageType || 'PROMO_POSTER',
+          refNumber: req.refNumber,
+          attachmentName: req.media?.filename || '',
+          messagePreview: req.message,
+          status: 'SENT',
+        });
+
+        try {
+          ActivityLoggerService.log({
+            actionType: 'EXPORT',
+            moduleName: 'WhatsApp',
+            description: `Sent WhatsApp${isFailover ? ` [Failover: ${slot.label}]` : ''} ${
+              req.media?.filename ? `with ${req.media.filename}` : 'message'
+            } to ${req.partyName} (+${sanitized})${req.refNumber ? ` [${req.refNumber}]` : ''}`,
+            entityType: 'whatsapp',
+            entityId: logId,
+          });
+        } catch {
+          // Ignore audit failure
+        }
+
+        return {
+          success: true,
+          logId,
+          sanitizedPhone: sanitized,
+          accountUsed: slot.id,
+          failoverUsed: isFailover,
+        };
+      } catch (err: any) {
+        lastErr = err?.message || String(err);
+      }
     }
+
+    const logId = repo.createCampaignLog({
+      campaignId: req.campaignId ?? null,
+      partyId: req.partyId ?? null,
+      partyName: req.partyName,
+      phoneNumber: sanitized,
+      messageType: req.messageType || 'PROMO_POSTER',
+      refNumber: req.refNumber,
+      attachmentName: req.media?.filename || '',
+      messagePreview: req.message,
+      status: 'FAILED',
+      errorMessage: lastErr,
+    });
+    return { success: false, logId, sanitizedPhone: sanitized, error: lastErr };
   }
 
   public async renderHtmlPdfBase64(params: {
@@ -787,7 +1106,7 @@ class WhatsAppServiceImpl {
     message: string;
     refNumber: string;
     messageType?: WhatsAppSendSingleRequest['messageType'];
-  }): Promise<{ success: boolean; error?: string; pdfPath?: string }> {
+  }): Promise<{ success: boolean; error?: string; pdfPath?: string; failoverUsed?: boolean }> {
     const tempDir = path.join(app.getPath('temp'), 'bgs-wa-pdfs');
     fs.mkdirSync(tempDir, { recursive: true });
     const safeName = params.fileName.replace(/[<>:"/\\|?*]+/g, '_');
@@ -823,6 +1142,7 @@ class WhatsAppServiceImpl {
         success: sendRes.success,
         error: sendRes.error,
         pdfPath: pdfRes.filePath,
+        failoverUsed: sendRes.failoverUsed,
       };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err) };
@@ -841,7 +1161,16 @@ class WhatsAppServiceImpl {
     campaignId?: number;
     error?: string;
   }> {
-    if (!this.client || this.state.status !== 'CONNECTED') {
+    this.syncSlotsWithSettings();
+    const candidates = resolveDispatchSlotsPriority(
+      Array.from(this.slots.values())
+        .filter((s) => Boolean(s.client))
+        .map((s) => ({ ...s, isPrimary: s.id === this.getPrimaryAccountId() })),
+      this.getPrimaryAccountId(),
+      this.isMultiAccountEnabled()
+    );
+
+    if (candidates.length === 0) {
       return {
         success: false,
         error: 'WhatsApp Web is not connected. Link a device via QR code first.',
@@ -877,7 +1206,6 @@ class WhatsAppServiceImpl {
       cancelled: false,
     };
 
-    // Run async loop without blocking IPC return
     void this._runBulkQueue(jobId, campaignId, req);
 
     return { success: true, jobId, campaignId };
@@ -1007,7 +1335,6 @@ class WhatsAppServiceImpl {
           },
         });
 
-        // Human-like anti-ban delay between recipients (persisted defaults or caller overrides)
         if (i < total - 1 && this.activeJob && !this.activeJob.cancelled) {
           const autoCfg = this.getAutomationSettings();
           const minD = req.minDelayMs ?? autoCfg.minDelayMs;

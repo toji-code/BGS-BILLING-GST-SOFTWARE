@@ -14,10 +14,10 @@ import { ActivityLoggerService } from '../services/activity-logger.service';
 export function registerWhatsAppIPC(): void {
   const repo = new MarketingRepository();
 
-  // WhatsApp Web Multi-Device Lifecycle
-  ipcMain.handle('whatsapp:init-session', async () => {
+  // WhatsApp Web Multi-Device Lifecycle (Single + Optional Multi-Account Failover)
+  ipcMain.handle('whatsapp:init-session', async (_, accountId?: string) => {
     try {
-      const state = await WhatsAppService.initSession();
+      const state = await WhatsAppService.initSession(accountId);
       return { success: true, state };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
@@ -28,18 +28,44 @@ export function registerWhatsAppIPC(): void {
     return WhatsAppService.getStatus();
   });
 
-  ipcMain.handle('whatsapp:logout', async () => {
+  ipcMain.handle('whatsapp:list-accounts', async () => {
+    return WhatsAppService.getAccounts();
+  });
+
+  ipcMain.handle('whatsapp:add-account', async (_, label: string) => {
+    return WhatsAppService.addAccountSlot(label);
+  });
+
+  ipcMain.handle('whatsapp:set-primary-account', async (_, accountId: string) => {
     try {
-      const state = await WhatsAppService.logout();
+      const state = await WhatsAppService.setPrimaryAccount(accountId);
       return { success: true, state };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
     }
   });
 
-  ipcMain.handle('whatsapp:reset-session', async () => {
+  ipcMain.handle('whatsapp:remove-account', async (_, accountId: string) => {
     try {
-      const state = await WhatsAppService.resetSession();
+      const state = await WhatsAppService.removeAccountSlot(accountId);
+      return { success: true, state };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  ipcMain.handle('whatsapp:logout', async (_, accountId?: string) => {
+    try {
+      const state = await WhatsAppService.logout(accountId);
+      return { success: true, state };
+    } catch (err: any) {
+      return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };
+    }
+  });
+
+  ipcMain.handle('whatsapp:reset-session', async (_, accountId?: string) => {
+    try {
+      const state = await WhatsAppService.resetSession(accountId);
       return { success: true, state };
     } catch (err: any) {
       return { success: false, error: err?.message || String(err), state: WhatsAppService.getStatus() };

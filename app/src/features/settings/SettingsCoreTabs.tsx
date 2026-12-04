@@ -133,20 +133,105 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">App Text Size</label>
-              <select
-                value={textSize}
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Global Typography Scale ({getVal('app_font_scale_pct', '112.5')}%)
+              </label>
+              <div className="grid grid-cols-5 gap-1 mb-2">
+                {[
+                  { pct: '95', label: '95%', size: 'compact' as TextSizeOption },
+                  { pct: '100', label: '100%', size: 'comfortable' as TextSizeOption },
+                  { pct: '112.5', label: '112.5% ★', size: 'comfortable' as TextSizeOption },
+                  { pct: '125', label: '125%', size: 'large' as TextSizeOption },
+                  { pct: '135', label: '135%', size: 'extra-large' as TextSizeOption },
+                ].map((opt) => {
+                  const active = getVal('app_font_scale_pct', '112.5') === opt.pct;
+                  return (
+                    <button
+                      key={opt.pct}
+                      type="button"
+                      onClick={() => {
+                        setTextSize(opt.size);
+                        void setSetting('app_font_scale_pct', opt.pct);
+                        void setSetting('app_text_size', opt.size);
+                      }}
+                      className={`py-1 px-1 text-[10px] rounded-md border font-bold transition-colors ${
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'border-border hover:bg-secondary text-foreground'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={90}
+                max={135}
+                step={2.5}
+                value={parseFloat(getVal('app_font_scale_pct', '112.5')) || 112.5}
                 onChange={(e) => {
-                  const next = e.target.value as TextSizeOption;
-                  setTextSize(next);
-                  void setSetting('app_text_size', next);
+                  const val = e.target.value;
+                  void setSetting('app_font_scale_pct', val);
+                }}
+                className="w-full accent-primary cursor-pointer"
+              />
+              <div className="flex justify-between text-[10px] text-muted-foreground">
+                <span>Compact 90%</span>
+                <span className="font-semibold text-primary">Default 112.5% (Senior-Friendly)</span>
+                <span>Max 135%</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">App Font Family</label>
+                <select
+                  value={getVal('app_font_family', 'inter')}
+                  onChange={(e) => void setSetting('app_font_family', e.target.value)}
+                  className="w-full h-8 px-2 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="inter">Inter (Modern UI)</option>
+                  <option value="jakarta">Plus Jakarta Sans</option>
+                  <option value="roboto">Roboto (Classic)</option>
+                  <option value="system">System UI Default</option>
+                  <option value="mono">JetBrains Mono (Data)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">Table Row Density</label>
+                <select
+                  value={getVal('app_table_density', 'comfortable')}
+                  onChange={(e) => void setSetting('app_table_density', e.target.value)}
+                  className="w-full h-8 px-2 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="comfortable">Comfortable (Spacious)</option>
+                  <option value="compact">Compact (High Density)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Sidebar Navigation Text Size ({getVal('app_sidebar_font_px', '15.5')}px)
+              </label>
+              <select
+                value={getVal('app_sidebar_font_px', '15.5')}
+                onChange={(e) => {
+                  const px = e.target.value;
+                  void setSetting('app_sidebar_font_px', px);
+                  const nextSb: SidebarSizeOption =
+                    px === '13' ? 'standard' : px === '17' ? 'extra-large' : 'large';
+                  setSidebarSize(nextSb);
+                  void setSetting('app_sidebar_size', nextSb);
                 }}
                 className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
               >
-                <option value="compact">Compact (95%)</option>
-                <option value="comfortable">Comfortable Default (105%)</option>
-                <option value="large">Large Accessibility (115%)</option>
-                <option value="extra-large">Extra Large (125%)</option>
+                <option value="13">Compact (13px)</option>
+                <option value="14">Standard (14px)</option>
+                <option value="15.5">Large Default (15.5px — Senior Friendly)</option>
+                <option value="17">Extra Large (17px)</option>
               </select>
             </div>
 
@@ -171,7 +256,7 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">Sidebar Density</label>
+              <label className="text-xs font-semibold text-foreground block mb-1">Sidebar Width &amp; Density</label>
               <select
                 value={sidebarSize}
                 onChange={(e) => {
@@ -309,6 +394,45 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
                   { key: 'txn_enable_delivery_challan', label: 'Delivery Challans' },
                 ].map((m) => (
                   <label key={m.key} className="flex items-center gap-2 cursor-pointer py-1">
+                    <input
+                      type="checkbox"
+                      checked={getBool(m.key, true)}
+                      onChange={(e) => void setSetting(m.key, e.target.checked)}
+                      className="rounded border-border text-primary"
+                    />
+                    <span className="text-[11px] font-medium text-foreground">{m.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-border space-y-2">
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">
+                  Business Industry Preset
+                </label>
+                <select
+                  value={getVal('app_industry_preset', 'retail')}
+                  onChange={(e) => void setSetting('app_industry_preset', e.target.value)}
+                  className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background text-foreground"
+                >
+                  <option value="retail">General Retail &amp; Superstore</option>
+                  <option value="wholesale">Wholesale &amp; B2B Distribution</option>
+                  <option value="services">Professional Services &amp; Agency</option>
+                  <option value="pharmacy">Pharmacy / Medical Store</option>
+                  <option value="restaurant">Restaurant / Cafe / F&amp;B</option>
+                </select>
+              </div>
+              <div className="text-xs font-bold text-foreground pt-1">Left Sidebar Section Visibility</div>
+              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                {[
+                  { key: 'sidebar_show_marketing', label: 'Marketing & Store' },
+                  { key: 'sidebar_show_accounting', label: 'Accounting' },
+                  { key: 'sidebar_show_reports', label: 'Reports Suite' },
+                  { key: 'sidebar_show_utilities', label: 'Utilities Hub' },
+                  { key: 'sidebar_show_manufacturing', label: 'Manufacturing BOM' },
+                ].map((m) => (
+                  <label key={m.key} className="flex items-center gap-2 cursor-pointer py-0.5">
                     <input
                       type="checkbox"
                       checked={getBool(m.key, true)}
@@ -476,6 +600,21 @@ export const TransactionSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }
               onChange={(v) => void setSetting('txn_merge_duplicate_items', v)}
               label="Merge Duplicate Items Automatically"
               description="Increment existing line quantity when same item is picked twice"
+            />
+            <SettingToggleRow
+              checked={getBool('txn_block_negative_stock', false)}
+              onChange={(v) => {
+                void setSetting('txn_block_negative_stock', v);
+                void setSetting('item_negative_stock_behavior', v ? 'block' : 'warn');
+              }}
+              label="Block Negative Stock on Invoices"
+              description="Prevent billing when warehouse qty falls below zero"
+            />
+            <SettingToggleRow
+              checked={getBool('txn_mandatory_phone_credit', false)}
+              onChange={(v) => void setSetting('txn_mandatory_phone_credit', v)}
+              label="Mandatory Phone on Credit / Unpaid Bills"
+              description="Require customer WhatsApp/mobile before saving unpaid balance"
             />
 
             <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-border">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2,
   ChevronDown,
@@ -16,11 +16,15 @@ import {
   Keyboard,
   CalendarRange,
   LogOut,
-  MessageSquare,
+  Power,
+  RefreshCw,
+  ExternalLink,
+  Star,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
+import { useAppSettingsStore } from '../../store/settings.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -34,11 +38,15 @@ export const TopHeader: React.FC = () => {
     useCompanyStore();
   const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
   const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin, canAccessRoute } = useAuthStore();
-  const { waStatus } = useWhatsAppShareStore();
+  const { waStatus, refreshWaStatus } = useWhatsAppShareStore();
+  const appSettings = useAppSettingsStore((s) => s.settings);
   const canManageCompanies = canRoleManageCompanies(currentUser?.role);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
+  const [isWaPopoverOpen, setIsWaPopoverOpen] = useState(false);
+  const [waBusy, setWaBusy] = useState(false);
+  const waPopoverRef = useRef<HTMLDivElement | null>(null);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
 
@@ -64,6 +72,34 @@ export const TopHeader: React.FC = () => {
     window.addEventListener('bgs:open-shortcuts', handleOpenShortcuts);
     return () => window.removeEventListener('bgs:open-shortcuts', handleOpenShortcuts);
   }, []);
+
+  useEffect(() => {
+    if (!isWaPopoverOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (waPopoverRef.current && !waPopoverRef.current.contains(e.target as Node)) {
+        setIsWaPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsWaPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isWaPopoverOpen]);
+
+  const formatHeaderWaPhone = (rawPhone?: string) => {
+    const digits = String(rawPhone || '').replace(/\D/g, '');
+    if (!digits) return 'Linked';
+    const mask = appSettings.wa_privacy_mask_header === '1';
+    if (!mask || digits.length < 7) return `+${digits}`;
+    const cc = digits.length > 10 ? digits.slice(0, digits.length - 10) : '';
+    const tail = digits.slice(-10);
+    return `${cc ? `+${cc} ` : ''}${tail.slice(0, 3)}••••${tail.slice(-3)}`;
+  };
 
   const handleSwitchUser = async (targetUser: User) => {
     const needsSecret =
@@ -334,39 +370,199 @@ export const TopHeader: React.FC = () => {
           );
         })()}
 
-        {/* Phase 26 Live WhatsApp Status Pill */}
+        {/* Phase 26 + 38 Live WhatsApp Official Status Pill & Quick Control Popover */}
         {canAccessRoute('marketing') && (
-          <button
-            type="button"
-            onClick={() => {
-              (window as any).__bgsPendingMarketingTab = 'connect';
-              window.dispatchEvent(new CustomEvent('bgs:open-marketing-tab', { detail: { tab: 'connect' } }));
-              setCurrentRoute('marketing');
-            }}
-            title={
-              waStatus.status === 'CONNECTED'
-                ? `WhatsApp Connected: +${waStatus.phoneNumber} (Click to manage)`
-                : 'WhatsApp Not Linked — Click to scan QR code'
-            }
-            className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all hover:opacity-90 ${
-              waStatus.status === 'CONNECTED'
-                ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100'
-                : waStatus.status === 'QR_READY' || waStatus.status === 'CONNECTING'
-                  ? 'border-amber-400/40 bg-amber-500/20 text-amber-100'
-                  : 'border-white/15 bg-white/5 text-slate-300'
-            }`}
-          >
-            <MessageSquare className="w-3 h-3" />
-            <span>
-              {waStatus.status === 'CONNECTED'
-                ? `WA +${waStatus.phoneNumber || 'Linked'}`
-                : waStatus.status === 'QR_READY'
-                  ? 'Scan WA QR'
-                  : waStatus.status === 'CONNECTING'
-                    ? 'WA Connecting'
-                    : 'WA Offline'}
-            </span>
-          </button>
+          <div className="relative hidden lg:block" ref={waPopoverRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsWaPopoverOpen((v) => !v);
+                void refreshWaStatus();
+              }}
+              title={
+                waStatus.status === 'CONNECTED'
+                  ? `WhatsApp Connected: +${waStatus.phoneNumber} (Click for Quick Controls)`
+                  : 'WhatsApp Disconnected — Click for Quick Controls'
+              }
+              className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border text-xs font-bold transition-all hover:opacity-95 cursor-pointer ${
+                waStatus.status === 'CONNECTED'
+                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 shadow-xs'
+                  : waStatus.status === 'QR_READY' || waStatus.status === 'CONNECTING'
+                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-100'
+                    : 'border-white/15 bg-white/5 text-slate-300'
+              }`}
+            >
+              {/* Official circular WhatsApp phone-in-speech-bubble SVG */}
+              <svg
+                viewBox="0 0 32 32"
+                className="w-4 h-4 shrink-0"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="16"
+                  cy="16"
+                  r="15"
+                  fill={waStatus.status === 'CONNECTED' ? '#25D366' : waStatus.status === 'QR_READY' ? '#F59E0B' : '#475569'}
+                />
+                <path
+                  fill="#FFFFFF"
+                  d="M16 6.8c-5.05 0-9.15 4.02-9.15 8.98 0 1.72.5 3.38 1.44 4.82L7.2 24.9l4.46-1.06c1.36.75 2.84 1.14 4.34 1.14 5.05 0 9.15-4.02 9.15-8.98 0-2.4-.95-4.65-2.68-6.35A9.17 9.17 0 0 0 16 6.8Zm5.3 12.7c-.22.61-1.29 1.17-1.78 1.24-.47.07-1.06.1-1.72-.11-.4-.13-.91-.3-1.57-.58-2.76-1.18-4.56-3.93-4.7-4.11-.13-.18-1.12-1.48-1.12-2.82 0-1.34.7-2 .95-2.27.25-.27.54-.34.72-.34.18 0 .36 0 .52.01.17.01.4-.06.62.47.22.54.76 1.85.83 1.98.07.14.11.3.02.48-.09.18-.13.3-.27.46-.13.16-.28.36-.4.48-.13.13-.27.28-.12.55.16.27.7 1.14 1.5 1.85 1.03.91 1.9 1.2 2.18 1.33.27.14.43.11.59-.07.16-.18.67-.78.85-1.05.18-.27.36-.22.61-.13.25.09 1.59.74 1.86.88.27.14.45.2.52.31.07.11.07.66-.15 1.28Z"
+                />
+              </svg>
+              <span className="tracking-tight">
+                {waStatus.status === 'CONNECTED'
+                  ? formatHeaderWaPhone(waStatus.phoneNumber)
+                  : waStatus.status === 'QR_READY'
+                    ? 'Scan WA QR'
+                    : waStatus.status === 'CONNECTING'
+                      ? 'WA Connecting...'
+                      : 'WA Offline'}
+              </span>
+              <ChevronDown className="w-3 h-3 opacity-80" />
+            </button>
+
+            {isWaPopoverOpen && (
+              <div className="absolute right-0 top-full mt-2 w-80 rounded-xl border border-border bg-card text-foreground shadow-2xl p-3.5 z-50 space-y-3 animate-in fade-in zoom-in-95 duration-100">
+                <div className="flex items-start justify-between gap-2 border-b border-border pb-2.5">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full ${
+                          waStatus.status === 'CONNECTED'
+                            ? 'bg-emerald-500 animate-pulse'
+                            : waStatus.status === 'QR_READY' || waStatus.status === 'CONNECTING'
+                              ? 'bg-amber-500 animate-pulse'
+                              : 'bg-slate-400'
+                        }`}
+                      />
+                      <span className="text-xs font-extrabold uppercase tracking-wide">
+                        {waStatus.status === 'CONNECTED'
+                          ? 'WhatsApp Connected'
+                          : waStatus.status === 'QR_READY'
+                            ? 'Scan QR to Link'
+                            : waStatus.status === 'CONNECTING'
+                              ? 'Connecting Session...'
+                              : 'WhatsApp Disconnected'}
+                      </span>
+                    </div>
+                    {waStatus.status === 'CONNECTED' ? (
+                      <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                        <div className="font-semibold text-foreground">
+                          {waStatus.pushName || 'Business Device'} • {formatHeaderWaPhone(waStatus.phoneNumber)}
+                        </div>
+                        <div className="flex items-center gap-2 text-[10px]">
+                          {waStatus.platform && <span>{waStatus.platform}</span>}
+                          {typeof waStatus.battery === 'number' && <span>• Battery {waStatus.battery}%</span>}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        {waStatus.lastError || 'Connect your business number to send invoices, posters & receipts.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {waStatus.status === 'QR_READY' && waStatus.qrDataUrl && (
+                  <div className="flex flex-col items-center p-2 bg-white rounded-lg border border-border">
+                    <img src={waStatus.qrDataUrl} alt="WhatsApp QR" className="w-40 h-40 object-contain" />
+                    <span className="text-[10px] font-semibold text-slate-600 mt-1">
+                      Open WhatsApp → Linked Devices → Scan
+                    </span>
+                  </div>
+                )}
+
+                {waStatus.multiAccountEnabled && (waStatus.accounts?.length || 0) > 1 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                      Linked Failover Pool ({waStatus.connectedAccountsCount || 0} Online)
+                    </div>
+                    <div className="space-y-1 max-h-28 overflow-y-auto">
+                      {waStatus.accounts!.map((acc) => (
+                        <div
+                          key={acc.id}
+                          className="flex items-center justify-between px-2 py-1 rounded-md bg-secondary/50 text-[11px]"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                acc.status === 'CONNECTED' ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span className="font-semibold truncate">{acc.label}</span>
+                            {acc.isPrimary && (
+                              <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                            )}
+                          </div>
+                          {!acc.isPrimary && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await window.api.setPrimaryWhatsAppAccount(acc.id);
+                                await refreshWaStatus();
+                              }}
+                              className="text-[10px] font-bold text-primary hover:underline shrink-0"
+                            >
+                              Make Primary
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={waBusy}
+                    onClick={async () => {
+                      setWaBusy(true);
+                      try {
+                        await window.api.initWhatsAppSession();
+                        await refreshWaStatus();
+                      } finally {
+                        setWaBusy(false);
+                      }
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${waBusy ? 'animate-spin' : ''}`} />
+                    {waStatus.status === 'CONNECTED' ? 'Reconnect' : 'Connect Now'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={waBusy || waStatus.status === 'DISCONNECTED'}
+                    onClick={async () => {
+                      setWaBusy(true);
+                      try {
+                        await window.api.logoutWhatsApp();
+                        await refreshWaStatus();
+                      } finally {
+                        setWaBusy(false);
+                      }
+                    }}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-rose-500/40 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    Disconnect
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsWaPopoverOpen(false);
+                    setCurrentRoute('marketing-whatsapp');
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-secondary hover:bg-secondary/80 text-foreground transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-primary" />
+                  Open WhatsApp Connect Studio →
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* User Role Switcher Dropdown */}

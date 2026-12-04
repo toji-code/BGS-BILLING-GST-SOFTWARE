@@ -659,11 +659,15 @@ export interface ElectronAPI {
     error?: string;
   }>;
 
-  // Phase 22 + 33: WhatsApp Multi-Device & Marketing Studio APIs
-  initWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  // Phase 22 + 33 + 38: WhatsApp Multi-Device & Failover APIs
+  initWhatsAppSession: (accountId?: string) => Promise<{ success: boolean; state?: any; error?: string }>;
   getWhatsAppStatus: () => Promise<any>;
-  logoutWhatsApp: () => Promise<{ success: boolean; state?: any; error?: string }>;
-  resetWhatsAppSession: () => Promise<{ success: boolean; state?: any; error?: string }>;
+  listWhatsAppAccounts: () => Promise<any[]>;
+  addWhatsAppAccount: (label: string) => Promise<{ success: boolean; account?: any; error?: string }>;
+  setPrimaryWhatsAppAccount: (accountId: string) => Promise<{ success: boolean; state?: any; error?: string }>;
+  removeWhatsAppAccount: (accountId: string) => Promise<{ success: boolean; state?: any; error?: string }>;
+  logoutWhatsApp: (accountId?: string) => Promise<{ success: boolean; state?: any; error?: string }>;
+  resetWhatsAppSession: (accountId?: string) => Promise<{ success: boolean; state?: any; error?: string }>;
   sendWhatsAppSelfTest: () => Promise<{ success: boolean; error?: string }>;
   getWhatsAppAutomationSettings: () => Promise<WhatsAppAutomationSettings>;
   saveWhatsAppAutomationSettings: (
@@ -732,6 +736,13 @@ export interface ElectronAPI {
   bulkOnlineStoreVisibility: (payload: {
     itemIds: number[];
     isVisible: boolean;
+  }) => Promise<{ success: boolean; updated?: number; error?: string }>;
+  bulkUpdateOnlineStoreItems: (payload: {
+    itemIds: number[];
+    isVisible?: boolean;
+    isFeatured?: boolean;
+    discountPct?: number;
+    clearPriceOverride?: boolean;
   }) => Promise<{ success: boolean; updated?: number; error?: string }>;
   publishOnlineStoreToDrive: () => Promise<{
     success: boolean;

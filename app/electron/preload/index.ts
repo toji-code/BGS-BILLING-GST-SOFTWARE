@@ -378,11 +378,17 @@ contextBridge.exposeInMainWorld('api', {
   }) => ipcRenderer.invoke('logs:record', input),
   listActivityLogs: (filter?: any) => ipcRenderer.invoke('logs:list', filter),
 
-  // Phase 22 + 33: WhatsApp Multi-Device & Marketing Studio APIs
-  initWhatsAppSession: () => ipcRenderer.invoke('whatsapp:init-session'),
+  // Phase 22 + 33 + 38: WhatsApp Multi-Device & Multi-Account Failover APIs
+  initWhatsAppSession: (accountId?: string) => ipcRenderer.invoke('whatsapp:init-session', accountId),
   getWhatsAppStatus: () => ipcRenderer.invoke('whatsapp:get-status'),
-  logoutWhatsApp: () => ipcRenderer.invoke('whatsapp:logout'),
-  resetWhatsAppSession: () => ipcRenderer.invoke('whatsapp:reset-session'),
+  listWhatsAppAccounts: () => ipcRenderer.invoke('whatsapp:list-accounts'),
+  addWhatsAppAccount: (label: string) => ipcRenderer.invoke('whatsapp:add-account', label),
+  setPrimaryWhatsAppAccount: (accountId: string) =>
+    ipcRenderer.invoke('whatsapp:set-primary-account', accountId),
+  removeWhatsAppAccount: (accountId: string) =>
+    ipcRenderer.invoke('whatsapp:remove-account', accountId),
+  logoutWhatsApp: (accountId?: string) => ipcRenderer.invoke('whatsapp:logout', accountId),
+  resetWhatsAppSession: (accountId?: string) => ipcRenderer.invoke('whatsapp:reset-session', accountId),
   sendWhatsAppSelfTest: () => ipcRenderer.invoke('whatsapp:send-self-test'),
   getWhatsAppAutomationSettings: () => ipcRenderer.invoke('whatsapp:get-automation-settings'),
   saveWhatsAppAutomationSettings: (partial: any) =>
@@ -427,6 +433,13 @@ contextBridge.exposeInMainWorld('api', {
   updateOnlineStoreItemConfig: (input: any) => ipcRenderer.invoke('onlineStore:updateItemConfig', input),
   bulkOnlineStoreVisibility: (payload: { itemIds: number[]; isVisible: boolean }) =>
     ipcRenderer.invoke('onlineStore:bulkVisibility', payload),
+  bulkUpdateOnlineStoreItems: (payload: {
+    itemIds: number[];
+    isVisible?: boolean;
+    isFeatured?: boolean;
+    discountPct?: number;
+    clearPriceOverride?: boolean;
+  }) => ipcRenderer.invoke('onlineStore:bulkUpdateItems', payload),
   publishOnlineStoreToDrive: () => ipcRenderer.invoke('onlineStore:publishToDrive'),
   getOnlineStoreShareUrls: () => ipcRenderer.invoke('onlineStore:getShareUrls'),
   openOnlineStorePreview: () => ipcRenderer.invoke('onlineStore:openPreviewBrowser'),

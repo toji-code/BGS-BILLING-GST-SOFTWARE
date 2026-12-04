@@ -85,7 +85,11 @@ export const LeftSidebar: React.FC = () => {
   const enableOrders = appSettings.txn_enable_orders !== '0';
   const enableChallan = appSettings.txn_enable_delivery_challan !== '0';
   const enableGodowns = appSettings.app_godowns_enabled !== '0';
-  const enableAccounting = appSettings.acc_enabled !== '0';
+  const enableAccounting = appSettings.acc_enabled !== '0' && appSettings.sidebar_show_accounting !== '0';
+  const enableMarketing = appSettings.sidebar_show_marketing !== '0';
+  const enableReports = appSettings.sidebar_show_reports !== '0';
+  const enableUtilities = appSettings.sidebar_show_utilities !== '0';
+  const enableManufacturing = appSettings.sidebar_show_manufacturing !== '0';
 
   const getInitialSubmenuState = () => {
     const liveSetting = useAppSettingsStore.getState().settings;
@@ -163,6 +167,7 @@ export const LeftSidebar: React.FC = () => {
 
   return (
     <aside
+      data-sidebar-root="true"
       onClickCapture={(e) => {
         if (sidebarCollapsed) {
           // Whole-sidebar clickable expand: when collapsed, clicking anywhere on the sidebar opens it
@@ -780,15 +785,17 @@ export const LeftSidebar: React.FC = () => {
               >
                 Batch & Serial
               </button>
-              <button
-                onClick={() => navigate('manufacturing')}
-                className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
-                  currentRoute === 'manufacturing' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                Manufacturing (BOM)
-              </button>
+              {enableManufacturing && (
+                <button
+                  onClick={() => navigate('manufacturing')}
+                  className={cn(
+                    'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                    currentRoute === 'manufacturing' ? 'text-amber-400 font-bold' : 'text-slate-400 hover:text-slate-200'
+                  )}
+                >
+                  Manufacturing (BOM)
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -812,7 +819,7 @@ export const LeftSidebar: React.FC = () => {
         )}
 
         {/* 9. Reports */}
-        {canAccessRoute('reports') && (
+        {canAccessRoute('reports') && enableReports && (
         <button
           onClick={() => navigate('reports')}
           className={cn(
@@ -828,12 +835,12 @@ export const LeftSidebar: React.FC = () => {
         </button>
         )}
 
-        {/* 10. Grow Your Business — Marketing & Store Accordion */}
-        {canAccessRoute('marketing') && (
+        {/* 10. Grow Your Business — Marketing and Online Store Accordion */}
+        {canAccessRoute('marketing') && enableMarketing && (
         <div>
           <button
             onClick={() => {
-              navigate('marketing-poster-studio');
+              navigate('marketing-online-store');
               if (!sidebarCollapsed) {
                 setMarketingExpanded(!marketingExpanded);
               }
@@ -845,18 +852,18 @@ export const LeftSidebar: React.FC = () => {
                 currentRoute === 'marketing-poster-studio' ||
                 currentRoute === 'marketing-broadcast' ||
                 currentRoute === 'marketing-online-store'
-                ? 'text-white font-bold'
+                ? 'text-white font-bold bg-slate-800/80'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             )}
-            title={sidebarCollapsed ? 'Marketing & Store' : undefined}
+            title={sidebarCollapsed ? 'Marketing and Online Store' : undefined}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
-              {!sidebarCollapsed && <span className="truncate">Marketing & Store</span>}
+              {!sidebarCollapsed && <span className="truncate">Marketing and Online Store</span>}
             </div>
             {!sidebarCollapsed && (
               <ChevronDown
-                className={cn('w-3.5 h-3.5 transition-transform text-slate-400', !marketingExpanded && '-rotate-90')}
+                className={cn('w-3.5 h-3.5 shrink-0 transition-transform text-slate-400', !marketingExpanded && '-rotate-90')}
               />
             )}
           </button>
@@ -864,11 +871,22 @@ export const LeftSidebar: React.FC = () => {
           {!sidebarCollapsed && marketingExpanded && (
             <div className="ml-7 mt-1 pl-2.5 border-l border-slate-700/80 space-y-0.5">
               <button
+                onClick={() => navigate('marketing-online-store')}
+                className={cn(
+                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
+                  currentRoute === 'marketing-online-store' || currentRoute === 'marketing'
+                    ? 'text-indigo-400 font-bold bg-indigo-500/10'
+                    : 'text-slate-400 hover:text-slate-200'
+                )}
+              >
+                Online Store
+              </button>
+              <button
                 onClick={() => navigate('marketing-whatsapp')}
                 className={cn(
                   'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
                   currentRoute === 'marketing-whatsapp'
-                    ? 'text-emerald-400 font-bold'
+                    ? 'text-emerald-400 font-bold bg-emerald-500/10'
                     : 'text-slate-400 hover:text-slate-200'
                 )}
               >
@@ -878,8 +896,8 @@ export const LeftSidebar: React.FC = () => {
                 onClick={() => navigate('marketing-poster-studio')}
                 className={cn(
                   'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
-                  currentRoute === 'marketing-poster-studio' || currentRoute === 'marketing'
-                    ? 'text-amber-300 font-bold'
+                  currentRoute === 'marketing-poster-studio'
+                    ? 'text-amber-300 font-bold bg-amber-500/10'
                     : 'text-slate-400 hover:text-slate-200'
                 )}
               >
@@ -890,22 +908,11 @@ export const LeftSidebar: React.FC = () => {
                 className={cn(
                   'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
                   currentRoute === 'marketing-broadcast'
-                    ? 'text-blue-400 font-bold'
+                    ? 'text-blue-400 font-bold bg-blue-500/10'
                     : 'text-slate-400 hover:text-slate-200'
                 )}
               >
-                Broadcasting & Dispatch
-              </button>
-              <button
-                onClick={() => navigate('marketing-online-store')}
-                className={cn(
-                  'w-full px-2.5 py-1 rounded-md text-xs text-left transition-colors',
-                  currentRoute === 'marketing-online-store'
-                    ? 'text-indigo-400 font-bold'
-                    : 'text-slate-400 hover:text-slate-200'
-                )}
-              >
-                Online Store
+                Broadcasting &amp; Dispatch
               </button>
             </div>
           )}
@@ -913,7 +920,7 @@ export const LeftSidebar: React.FC = () => {
         )}
 
         {/* 11. Utilities (8 Focused Pages) */}
-        {canAccessRoute('utilities') && (
+        {canAccessRoute('utilities') && enableUtilities && (
         <div>
           <button
             onClick={() => {

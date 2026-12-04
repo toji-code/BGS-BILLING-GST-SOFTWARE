@@ -8,6 +8,7 @@ import {
   Globe,
   Keyboard,
   Loader2,
+  Megaphone,
   MessageSquare,
   Package,
   Printer,
@@ -46,6 +47,7 @@ import {
   AccountingSettingsTab,
   ItemInventorySettingsTab,
   KeyboardShortcutsSettingsTab,
+  MarketingStoreSettingsTab,
   MessageSettingsTab,
   MultiCurrencySettingsTab,
   PartySettingsTab,
@@ -59,6 +61,7 @@ const CATEGORY_ICONS: Record<SettingsCategoryId, React.ComponentType<{ className
   print: Printer,
   taxes: FileSpreadsheet,
   message: MessageSquare,
+  'marketing-store': Megaphone,
   party: Users,
   item: Package,
   accounting: BookOpen,
@@ -205,6 +208,8 @@ export const SettingsView: React.FC = () => {
         return <TaxesGstSettingsTab highlightKey={highlightKey} />;
       case 'message':
         return <MessageSettingsTab highlightKey={highlightKey} />;
+      case 'marketing-store':
+        return <MarketingStoreSettingsTab highlightKey={highlightKey} />;
       case 'party':
         return <PartySettingsTab highlightKey={highlightKey} />;
       case 'item':

@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   BatteryCharging,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Loader2,
   LogOut,
   MessageSquare,
+  Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -18,9 +19,12 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Star,
+  Trash2,
   Wifi,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { useAppSettingsStore } from '../../store/settings.store';
 import {
   WhatsAppAutomationSettings,
   WhatsAppSessionLogRecord,
@@ -38,6 +42,9 @@ export const WhatsAppConnectView: React.FC = () => {
   const waState = useWhatsAppLiveStatus();
   const { toast, showToast } = useMarketingToast();
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const { getBool, setSetting } = useAppSettingsStore();
+  const multiAccountEnabled = getBool('wa_multi_account_enabled', false);
+  const [newSlotLabel, setNewSlotLabel] = useState('');
 
   // Automation settings persisted in kb_settings
   const [settings, setSettings] = useState<WhatsAppAutomationSettings>({
@@ -404,6 +411,170 @@ export const WhatsAppConnectView: React.FC = () => {
                 <span className="font-mono truncate max-w-[340px]">
                   {waState.browserDetected || 'Not detected (Chrome / Edge needed)'}
                 </span>
+              </div>
+
+              {/* Phase 38 Multi-WhatsApp Account Failover Switch + Manager */}
+              <div className="pt-2 border-t border-border space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-foreground">
+                      Multi-WhatsApp Failover Mode
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Off = single WhatsApp (default). Turn ON to pair backup numbers for automatic failover.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !multiAccountEnabled;
+                      void setSetting('wa_multi_account_enabled', next);
+                      void window.api.getWhatsAppStatus();
+                    }}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                      multiAccountEnabled
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-secondary text-muted-foreground border-border'
+                    }`}
+                  >
+                    {multiAccountEnabled ? 'Multi-Account ON' : 'Single Mode'}
+                  </button>
+                </div>
+
+                {multiAccountEnabled && (
+                  <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-foreground">
+                        WhatsApp Number Pool ({waState.connectedAccountsCount || 0} Connected)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newSlotLabel}
+                          onChange={(e) => setNewSlotLabel(e.target.value)}
+                          placeholder="e.g. Dispatch Desk"
+                          className="h-7 px-2 text-xs rounded-md border border-input bg-background w-36"
+                        />
+                        <Button
+                          size="sm"
+                          type="button"
+                          onClick={async () => {
+                            setBusyAction('addSlot');
+                            try {
+                              const res = await window.api.addWhatsAppAccount(
+                                newSlotLabel.trim() || `WhatsApp #${(waState.accounts?.length || 1) + 1}`
+                              );
+                              if (res.success) {
+                                setNewSlotLabel('');
+                                showToast('success', 'Added new WhatsApp failover slot. Click Connect QR on it.');
+                              } else if (res.error) {
+                                showToast('error', res.error);
+                              }
+                            } finally {
+                              setBusyAction(null);
+                            }
+                          }}
+                          disabled={busyAction !== null}
+                          className="h-7 text-[11px]"
+                        >
+                          <Plus className="w-3 h-3 mr-1" /> Add Number
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {(waState.accounts || []).map((acc) => (
+                        <div
+                          key={acc.id}
+                          className="p-2.5 rounded-lg bg-card border border-border flex flex-col gap-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                  acc.status === 'CONNECTED'
+                                    ? 'bg-emerald-500'
+                                    : acc.status === 'QR_READY' || acc.status === 'CONNECTING'
+                                      ? 'bg-amber-500 animate-pulse'
+                                      : 'bg-slate-400'
+                                }`}
+                              />
+                              <span className="text-xs font-bold text-foreground truncate">
+                                {acc.label}
+                              </span>
+                              {acc.isPrimary && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                                  <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                                  Primary
+                                </span>
+                              )}
+                              <span className="text-[11px] font-mono text-muted-foreground">
+                                {acc.phoneNumber ? `+${acc.phoneNumber}` : acc.status}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              {!acc.isPrimary && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await window.api.setPrimaryWhatsAppAccount(acc.id);
+                                    showToast('success', `Set "${acc.label}" as ★ Primary Number.`);
+                                  }}
+                                  className="px-2 py-1 rounded border border-border text-[10px] font-bold hover:bg-secondary cursor-pointer"
+                                >
+                                  Set Primary
+                                </button>
+                              )}
+                              {acc.status !== 'CONNECTED' ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await window.api.initWhatsAppSession(acc.id);
+                                  }}
+                                  className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  Connect QR
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await window.api.logoutWhatsApp(acc.id);
+                                  }}
+                                  className="px-2 py-1 rounded border border-rose-500/40 text-rose-600 text-[10px] font-bold hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  Disconnect
+                                </button>
+                              )}
+                              {acc.id !== 'default' && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await window.api.removeWhatsAppAccount(acc.id);
+                                  }}
+                                  className="p-1 rounded text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                  title="Remove slot"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {acc.status === 'QR_READY' && acc.qrDataUrl && acc.id !== waState.activeAccountId && (
+                            <div className="flex items-center gap-3 p-2 bg-white rounded border border-border">
+                              <img src={acc.qrDataUrl} alt={`QR for ${acc.label}`} className="w-28 h-28" />
+                              <span className="text-[11px] text-slate-700 font-semibold">
+                                Scan with your secondary WhatsApp device to add it to failover pool.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

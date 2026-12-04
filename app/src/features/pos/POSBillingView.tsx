@@ -418,7 +418,9 @@ export const POSBillingView: React.FC = () => {
     const effectivePrint = andPrint || autoPrintOnCheckout;
     const txn = await completePOSCheckout({ openReceipt: effectivePrint });
     if (txn) {
-      if (autoOpenWhatsAppOnCheckout) {
+      const txnMsgMasterOn = localStorage.getItem('setting_txn_msg_master_enabled') !== '0';
+      const posTriggerOn = localStorage.getItem('setting_msg_trigger_pos_receipt') !== '0';
+      if (autoOpenWhatsAppOnCheckout && txnMsgMasterOn && posTriggerOn) {
         useWhatsAppShareStore.getState().openWhatsAppShare({
           documentType: 'POS_RECEIPT',
           title: `Share POS Receipt ${txn.txn_ref_number_char}`,

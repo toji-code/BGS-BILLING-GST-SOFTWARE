@@ -623,6 +623,28 @@ export class MigrationRunner {
         .run('024_store_api_relay');
       console.log('[Migration] 024_store_api_relay applied successfully.');
     }
+
+    // 25. Check if 025_online_sale_orders is applied
+    const applied025 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('025_online_sale_orders');
+
+    if (!applied025) {
+      console.log('[Migration] Applying 025_online_sale_orders...');
+      this.db.transaction(() => {
+        this.ensureColumn('kb_transactions', 'is_online_order', 'INTEGER DEFAULT 0');
+        this.ensureColumn('kb_transactions', 'online_order_id', 'INTEGER');
+        this.ensureColumn('online_store_orders', 'linked_sale_order_txn_id', 'INTEGER');
+        this.ensureColumn('online_store_orders', 'linked_sale_order_ref', "TEXT DEFAULT ''");
+        this.db.exec(
+          'CREATE INDEX IF NOT EXISTS idx_kb_txn_online_order ON kb_transactions(online_order_id);'
+        );
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('025_online_sale_orders');
+      console.log('[Migration] 025_online_sale_orders applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

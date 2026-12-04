@@ -5,6 +5,7 @@ export type SettingsCategoryId =
   | 'print'
   | 'taxes'
   | 'message'
+  | 'marketing-store'
   | 'party'
   | 'item'
   | 'accounting'
@@ -37,10 +38,20 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'app_theme_mode',
       'app_accent_palette',
       'app_text_size',
+      'app_font_scale_pct',
+      'app_sidebar_font_px',
+      'app_font_family',
+      'app_table_density',
       'app_screen_scale',
       'app_sidebar_size',
       'app_keep_sidebar_expanded',
       'sidebarSubmenusExpandedByDefault',
+      'app_industry_preset',
+      'sidebar_show_marketing',
+      'sidebar_show_utilities',
+      'sidebar_show_accounting',
+      'sidebar_show_reports',
+      'sidebar_show_manufacturing',
       'app_startup_page',
       'app_number_system',
       'app_date_format',
@@ -89,6 +100,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'txn_enable_proforma',
       'txn_enable_orders',
       'txn_enable_delivery_challan',
+      'txn_block_negative_stock',
+      'txn_mandatory_phone_credit',
       'txn_default_sale_terms',
       'txn_default_estimate_terms',
     ],
@@ -146,8 +159,9 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     id: 'message',
     label: 'TRANSACTION MESSAGE',
-    subtitle: 'Live WhatsApp & Gmail/SMTP automated templates',
+    subtitle: 'Master kill-switch, WhatsApp & Gmail/SMTP automated templates',
     keys: [
+      'txn_msg_master_enabled',
       'msg_preferred_channel',
       'msg_auto_attach_pdf',
       'msg_trigger_sale_invoice',
@@ -161,6 +175,21 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'msg_tpl_payment_in',
       'msg_tpl_estimate',
       'msg_tpl_reminder',
+    ],
+  },
+  {
+    id: 'marketing-store',
+    label: 'MARKETING & STORE',
+    subtitle: 'WhatsApp privacy/failover, Phone Preview size & Online Store rules',
+    keys: [
+      'wa_privacy_mask_header',
+      'wa_auto_reconnect',
+      'wa_multi_account_enabled',
+      'store_live_phone_preview_width',
+      'store_default_orders_date_filter',
+      'store_currency_symbol',
+      'store_show_stock_badges',
+      'store_auto_sync_interval_sec',
     ],
   },
   {
@@ -238,8 +267,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     id: 'users',
     label: 'USERS & SECURITY',
-    subtitle: 'Role overview, terminal PIN & RBAC access shortcut',
-    keys: ['app_passcode_enabled'],
+    subtitle: 'Role overview, terminal PIN, inactivity lock & staff privacy',
+    keys: ['app_passcode_enabled', 'app_inactivity_lock_mins', 'users_mask_cost_margin_staff'],
   },
   {
     id: 'shortcuts',
@@ -316,8 +345,18 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'tax_slabs_manager', category: 'taxes', section: 'GST Tax Slabs', title: 'Interactive GST Tax Slabs Manager', description: 'Add custom GST/Cess slabs & activate/deactivate rates in kb_tax_code', keywords: 'tax slab custom rate gst 3% 0.25%' },
 
   // Transaction Message
+  { key: 'txn_msg_master_enabled', category: 'message', section: 'Master Dispatch Control', title: 'Transaction Message Master Switch (All Channels)', description: 'Instantly enable or disable all post-invoice WhatsApp & Email prompts globally', keywords: 'kill switch master disable whatsapp email prompt mute' },
   { key: 'msg_preferred_channel', category: 'message', section: 'Real Messaging Channels', title: 'Connected WhatsApp & Gmail/SMTP Delivery Channels', description: 'Live WhatsApp QR status, Gmail OAuth/SMTP status & auto-PDF attachment', keywords: 'whatsapp gmail email smtp pdf message trigger template' },
   { key: 'msg_tpl_sale', category: 'message', section: 'Message Templates & Variables', title: 'Automated Triggers & Editable Document Templates', description: 'Customize Sale, Payment-In, Estimate & Reminder templates with {variables}', keywords: 'template reminder notification trigger variable' },
+
+  // Marketing & Store
+  { key: 'wa_privacy_mask_header', category: 'marketing-store', section: 'WhatsApp Privacy & Multi-Account', title: 'Mask WhatsApp Number in Top Header', description: 'Show masked phone digits (+91 808••••416) on counter screens', keywords: 'privacy mask header phone whatsapp' },
+  { key: 'wa_auto_reconnect', category: 'marketing-store', section: 'WhatsApp Privacy & Multi-Account', title: 'Auto-Reconnect WhatsApp Session on Startup', description: 'Silently reconnect linked .wwebjs_auth session when Electron starts', keywords: 'auto reconnect startup whatsapp' },
+  { key: 'wa_multi_account_enabled', category: 'marketing-store', section: 'WhatsApp Privacy & Multi-Account', title: 'Enable Multiple WhatsApp Accounts & Failover', description: 'Pair secondary WhatsApp sessions and automatically fail over when primary drops', keywords: 'multi account failover primary whatsapp' },
+  { key: 'store_live_phone_preview_width', category: 'marketing-store', section: 'Online Store UI & Sync', title: 'Live Phone Preview Frame Width (260px - 420px)', description: 'Adjust the compact mobile frame size inside Online Store', keywords: 'phone preview width mobile frame slider' },
+  { key: 'store_default_orders_date_filter', category: 'marketing-store', section: 'Online Store UI & Sync', title: 'Default Customer Orders Date Filter', description: 'All Orders, Today, This Week, or This Month', keywords: 'orders date filter online store' },
+  { key: 'app_font_scale_pct', category: 'general', section: 'Appearance & Ergonomics', title: 'Global Font Scale & Font Family', description: 'Scale overall app typography (95%-135%) and choose Inter, Plus Jakarta Sans, or Roboto', keywords: 'font scale typography size accessibility senior inter roboto' },
+  { key: 'app_sidebar_font_px', category: 'general', section: 'Appearance & Ergonomics', title: 'Sidebar Menu Text Size (px)', description: '13px Compact, 14px Standard, 15.5px Large Default, 17px Extra Large', keywords: 'sidebar text size font px' },
 
   // Party
   { key: 'party_grouping', category: 'party', section: 'Party Fields & Validation', title: 'Party Grouping, Shipping Address & Unique Validation', description: 'Unique phone/GSTIN, 15-digit GSTIN checksum & custom license fields', keywords: 'party group shipping phone gstin checksum fssai drug license' },

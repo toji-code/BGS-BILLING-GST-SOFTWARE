@@ -610,10 +610,25 @@ export const SalesListView: React.FC = () => {
                       }`}
                     >
                       <td className="py-3 px-4 font-mono font-semibold text-foreground">
-                        {txn.txn_ref_number_char}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{txn.txn_ref_number_char}</span>
+                          {Number(txn.is_online_order || 0) === 1 && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-sans text-[10px] font-bold"
+                              title={txn.online_order_code ? `Synced from Online Store Order ${txn.online_order_code}` : 'Online Store Sale Order'}
+                            >
+                              🌐 Online Sale Order
+                            </span>
+                          )}
+                        </div>
                         {txn.converted_from_ref_number && (
                           <span className="block text-[10px] text-primary font-sans font-normal">
                             from {txn.converted_from_ref_number}
+                          </span>
+                        )}
+                        {txn.converted_to_ref_number && (
+                          <span className="block text-[10px] text-emerald-600 dark:text-emerald-400 font-sans font-bold">
+                            Invoiced → {txn.converted_to_ref_number}
                           </span>
                         )}
                       </td>
@@ -670,7 +685,8 @@ export const SalesListView: React.FC = () => {
                           {(txn.txn_type === TXN_TYPE_ESTIMATE ||
                             txn.txn_type === TXN_TYPE_SALE_ORDER ||
                             txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN) &&
-                            !isCancelled && (
+                            !isCancelled &&
+                            !txn.converted_to_ref_number && (
                               <button
                                 onClick={() => handleConvert(txn)}
                                 className="p-1.5 rounded-lg border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 transition-colors"

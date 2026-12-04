@@ -38,13 +38,22 @@ interface UIState {
 }
 
 const applyTextSize = (size: TextSizeOption) => {
+  const customPct = getInitialStorage('setting_app_font_scale_pct');
+  if (customPct && Number.isFinite(parseFloat(customPct))) {
+    const pctStr = `${parseFloat(customPct)}%`;
+    document.documentElement.style.setProperty('--app-font-scale', pctStr);
+    document.documentElement.style.fontSize = pctStr;
+    return;
+  }
   const sizeMap: Record<TextSizeOption, string> = {
     compact: '95%',
-    comfortable: '105%', // Default 16px-17px scale (Point 7)
-    large: '115%',
-    'extra-large': '125%',
+    comfortable: '112.5%', // Phase 38 senior-friendly large default
+    large: '125%',
+    'extra-large': '135%',
   };
-  document.documentElement.style.fontSize = sizeMap[size] || '105%';
+  const nextScale = sizeMap[size] || '112.5%';
+  document.documentElement.style.setProperty('--app-font-scale', nextScale);
+  document.documentElement.style.fontSize = nextScale;
 };
 
 // Initial setup from localStorage

@@ -158,14 +158,14 @@ export function MarketingPageHeader<T extends string>({
     <div className="space-y-3 shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl px-5 py-3.5 shadow-sm">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
             {icon}
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg font-extrabold tracking-tight text-foreground truncate">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
               {title}
             </h1>
-            <p className="text-xs text-muted-foreground truncate">{subtitle}</p>
+            <p className="text-xs font-medium text-muted-foreground truncate mt-0.5">{subtitle}</p>
           </div>
         </div>
 
@@ -219,7 +219,7 @@ export function MarketingPageHeader<T extends string>({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 bg-card border border-border rounded-xl p-1.5 shadow-sm">
+      <div className="flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-2 shadow-sm">
         {tabs.map((tab) => {
           const active = tab.id === activeTab;
           return (
@@ -227,7 +227,7 @@ export function MarketingPageHeader<T extends string>({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-bold transition-all cursor-pointer ${
                 active
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-muted/70 hover:text-foreground'

@@ -170,14 +170,14 @@ export class SalesRepository {
           txn_discount_amount, txn_tax_amount, txn_cgst_amount, txn_sgst_amount, txn_igst_amount,
           txn_cess_amount, txn_ref_number_char, txn_status, txn_reverse_charge, txn_place_of_supply,
           txn_round_off_amount, txn_payment_type_id, txn_additional_charges_json, txn_notes, txn_terms,
-          converted_from_txn_id, txn_description
+          converted_from_txn_id, is_online_order, online_order_id, txn_description
         ) VALUES (
           ?, 1, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
-          ?, ?
+          ?, ?, ?, ?
         )
       `);
 
@@ -210,6 +210,8 @@ export class SalesRepository {
         input.txn_notes || '',
         input.txn_terms || '',
         input.converted_from_txn_id || null,
+        input.is_online_order ? 1 : 0,
+        input.online_order_id ?? null,
         input.customer_name ? `Customer: ${input.customer_name}` : ''
       );
 
@@ -804,7 +806,57 @@ export class SalesRepository {
       })),
     };
 
-    return this.createSalesTransaction(payload);
+    const createdTxn = this.createSalesTransaction(payload);
+
+    // Bidirectional Sync (Phase 38): Converting an Online Sale Order into a Sale Invoice
+    // also updates the linked record in online_store_orders and logs conversion atomically.
+    const conn = this.getConn();
+    if (
+      (targetTxnType === TXN_TYPE_SALE_INVOICE || targetTxnType === TXN_TYPE_POS_SALE) &&
+      source.txn_type === TXN_TYPE_SALE_ORDER
+    ) {
+      try {
+        conn
+          .prepare('UPDATE kb_transactions SET txn_status = ? WHERE txn_id = ?')
+          .run(TXN_STATUS_PAID, sourceTxnId);
+
+        const onlineId =
+          source.online_order_id != null
+            ? Number(source.online_order_id)
+            : (conn
+                .prepare(
+                  'SELECT order_id FROM online_store_orders WHERE linked_sale_order_txn_id = ? LIMIT 1'
+                )
+                .get(sourceTxnId) as { order_id?: number } | undefined)?.order_id;
+
+        if (onlineId) {
+          conn
+            .prepare(
+              `UPDATE online_store_orders SET
+                 status = 'CONVERTED',
+                 converted_txn_id = ?,
+                 converted_ref_number = ?,
+                 updated_at = CURRENT_TIMESTAMP
+               WHERE order_id = ?`
+            )
+            .run(createdTxn.txn_id, createdTxn.txn_ref_number_char, onlineId);
+
+          conn
+            .prepare(
+              `INSERT INTO online_store_sync_logs (action, status, items_count, details)
+               VALUES ('CONVERTED_FROM_SALE_ORDER', 'SUCCESS', ?, ?)`
+            )
+            .run(
+              createdTxn.line_items?.length || source.line_items.length,
+              `Sale Order ${source.txn_ref_number_char} converted to Invoice ${createdTxn.txn_ref_number_char}; linked Online Order #${onlineId} marked CONVERTED.`
+            );
+        }
+      } catch (err) {
+        console.warn('[SalesRepo] Online order bidirectional sync warning:', err);
+      }
+    }
+
+    return createdTxn;
   }
 
   public getSalesTransactionById(txnId: number): SalesTransaction | null {
@@ -817,12 +869,20 @@ export class SalesRepository {
              n.address AS customer_address,
              p.payment_type_name,
              s.store_name,
-             parent.txn_ref_number_char AS converted_from_ref_number
+             parent.txn_ref_number_char AS converted_from_ref_number,
+             oso.order_code AS online_order_code,
+             oso.status AS online_order_status,
+             (SELECT child.txn_ref_number_char FROM kb_transactions child
+              WHERE child.converted_from_txn_id = t.txn_id
+                AND COALESCE(child.is_deleted, 0) = 0
+                AND child.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE})
+              ORDER BY child.txn_id DESC LIMIT 1) AS converted_to_ref_number
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
       LEFT JOIN kb_paymentTypes p ON t.txn_payment_type_id = p.payment_type_id
       LEFT JOIN stores s ON COALESCE(t.store_id, 1) = s.store_id
       LEFT JOIN kb_transactions parent ON t.converted_from_txn_id = parent.txn_id
+      LEFT JOIN online_store_orders oso ON t.online_order_id = oso.order_id
       WHERE t.txn_id = ?
     `;
 
@@ -888,6 +948,11 @@ export class SalesRepository {
       txn_round_off_amount: row.txn_round_off_amount,
       txn_payment_type_id: row.txn_payment_type_id,
       bank_account_id: row.bank_account_id ?? null,
+      is_online_order: Number(row.is_online_order || 0),
+      online_order_id: row.online_order_id ?? null,
+      online_order_code: row.online_order_code || '',
+      online_order_status: row.online_order_status || '',
+      converted_to_ref_number: row.converted_to_ref_number || '',
       payment_type_name: row.payment_type_name || 'Cash',
       txn_description: row.txn_description,
       txn_notes: row.txn_notes || '',
@@ -940,11 +1005,19 @@ export class SalesRepository {
              n.phone_number AS customer_phone,
              n.name_gstin_number AS customer_gstin,
              p.payment_type_name,
-             parent.txn_ref_number_char AS converted_from_ref_number
+             parent.txn_ref_number_char AS converted_from_ref_number,
+             oso.order_code AS online_order_code,
+             oso.status AS online_order_status,
+             (SELECT child.txn_ref_number_char FROM kb_transactions child
+              WHERE child.converted_from_txn_id = t.txn_id
+                AND COALESCE(child.is_deleted, 0) = 0
+                AND child.txn_type IN (${TXN_TYPE_SALE_INVOICE}, ${TXN_TYPE_POS_SALE})
+              ORDER BY child.txn_id DESC LIMIT 1) AS converted_to_ref_number
       FROM kb_transactions t
       LEFT JOIN kb_names n ON t.txn_name_id = n.name_id
       LEFT JOIN kb_paymentTypes p ON t.txn_payment_type_id = p.payment_type_id
       LEFT JOIN kb_transactions parent ON t.converted_from_txn_id = parent.txn_id
+      LEFT JOIN online_store_orders oso ON t.online_order_id = oso.order_id
       WHERE COALESCE(t.is_deleted, 0) = 0
     `;
     const params: any[] = [];
@@ -1041,6 +1114,11 @@ export class SalesRepository {
         txn_terms: row.txn_terms || '',
         converted_from_txn_id: row.converted_from_txn_id,
         converted_from_ref_number: row.converted_from_ref_number,
+        converted_to_ref_number: row.converted_to_ref_number || '',
+        is_online_order: Number(row.is_online_order || 0),
+        online_order_id: row.online_order_id ?? null,
+        online_order_code: row.online_order_code || '',
+        online_order_status: row.online_order_status || '',
         additional_charges: additionalCharges,
         line_items: [], // Left empty for list performance; load in getById
       };
