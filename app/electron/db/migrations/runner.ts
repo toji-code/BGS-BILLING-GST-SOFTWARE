@@ -3,13 +3,90 @@ import path from 'path';
 import crypto from 'crypto';
 import { SQLiteConnection } from '../connection';
 import { reconcileAllWarehouseStock } from '../repositories/stock-sync';
-import {
-  DEFAULT_TAXES,
-  DEFAULT_TAX_MAPPINGS,
-  DEFAULT_UNITS,
-  DEFAULT_PAYMENT_TYPES,
-  DEFAULT_SETTINGS,
-} from '../seed/default_data';
+
+interface SeedDataBundle {
+  DEFAULT_TAXES: Array<{
+    tax_code_id: number;
+    tax_code_name: string;
+    tax_rate: number;
+    tax_code_type: number;
+    tax_rate_type: number | null;
+  }>;
+  DEFAULT_TAX_MAPPINGS: Array<{
+    tax_mapping_id: number;
+    tax_mapping_group_id: number;
+    tax_mapping_code_id: number;
+  }>;
+  DEFAULT_UNITS: Array<{
+    unit_id: number;
+    unit_name: string;
+    unit_short_name: string;
+    unit_full_name_editable: number;
+    unit_deletable: number;
+  }>;
+  DEFAULT_PAYMENT_TYPES: Array<{
+    payment_type_id: number;
+    payment_type_name: string;
+    is_active: number;
+  }>;
+  DEFAULT_SETTINGS: Array<{
+    setting_key: string;
+    setting_value: string;
+  }>;
+}
+
+const FALLBACK_SEED_BUNDLE: SeedDataBundle = {
+  DEFAULT_TAXES: [
+    { tax_code_id: 1, tax_code_name: 'GST@0%', tax_rate: 0, tax_code_type: 1, tax_rate_type: null },
+    { tax_code_id: 2, tax_code_name: 'GST@5%', tax_rate: 5, tax_code_type: 1, tax_rate_type: null },
+    { tax_code_id: 3, tax_code_name: 'GST@12%', tax_rate: 12, tax_code_type: 1, tax_rate_type: null },
+    { tax_code_id: 4, tax_code_name: 'GST@18%', tax_rate: 18, tax_code_type: 1, tax_rate_type: null },
+    { tax_code_id: 5, tax_code_name: 'GST@28%', tax_rate: 28, tax_code_type: 1, tax_rate_type: null },
+  ],
+  DEFAULT_TAX_MAPPINGS: [],
+  DEFAULT_UNITS: [
+    { unit_id: 1, unit_name: 'PIECES', unit_short_name: 'PCS', unit_full_name_editable: 0, unit_deletable: 0 },
+    { unit_id: 2, unit_name: 'BOX', unit_short_name: 'BOX', unit_full_name_editable: 0, unit_deletable: 1 },
+  ],
+  DEFAULT_PAYMENT_TYPES: [
+    { payment_type_id: 1, payment_type_name: 'Cash', is_active: 1 },
+    { payment_type_id: 2, payment_type_name: 'Cheque', is_active: 1 },
+    { payment_type_id: 3, payment_type_name: 'Bank Transfer / UPI', is_active: 1 },
+  ],
+  DEFAULT_SETTINGS: [
+    { setting_key: 'app_currency_symbol', setting_value: '₹' },
+    { setting_key: 'app_amount_decimals', setting_value: '2' },
+    { setting_key: 'tax_gst_enabled', setting_value: '1' },
+  ],
+};
+
+function loadSeedBundle(): SeedDataBundle {
+  const candidates = [
+    path.resolve(__dirname, '../seed/default_data.js'),
+    path.resolve(__dirname, '../seed/default_data.ts'),
+    path.resolve(__dirname, '../seed/default_data.example.js'),
+    path.resolve(__dirname, '../seed/default_data.example.ts'),
+  ];
+  for (const p of candidates) {
+    if (!fs.existsSync(p)) continue;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const mod = require(p);
+      if (mod && Array.isArray(mod.DEFAULT_TAXES)) {
+        return {
+          DEFAULT_TAXES: mod.DEFAULT_TAXES || FALLBACK_SEED_BUNDLE.DEFAULT_TAXES,
+          DEFAULT_TAX_MAPPINGS: mod.DEFAULT_TAX_MAPPINGS || [],
+          DEFAULT_UNITS: mod.DEFAULT_UNITS || FALLBACK_SEED_BUNDLE.DEFAULT_UNITS,
+          DEFAULT_PAYMENT_TYPES: mod.DEFAULT_PAYMENT_TYPES || FALLBACK_SEED_BUNDLE.DEFAULT_PAYMENT_TYPES,
+          DEFAULT_SETTINGS: mod.DEFAULT_SETTINGS || FALLBACK_SEED_BUNDLE.DEFAULT_SETTINGS,
+        };
+      }
+    } catch {
+      // Fallback safely to next candidate or built-in defaults
+    }
+  }
+  return FALLBACK_SEED_BUNDLE;
+}
 
 export class MigrationRunner {
   private db: SQLiteConnection;
@@ -1258,35 +1335,36 @@ export class MigrationRunner {
 
   private seedInitialData(): void {
     console.log('[Seed] Seeding default GST tax slabs, units, settings, and payment types...');
+    const seed = loadSeedBundle();
 
     this.db.transaction(() => {
-      // 1. Seed Tax Codes (33 codes)
+      // 1. Seed Tax Codes
       const taxStmt = this.db.prepare(`
         INSERT OR IGNORE INTO kb_tax_code 
         (tax_code_id, tax_code_name, tax_rate, tax_code_type, tax_rate_type) 
         VALUES (?, ?, ?, ?, ?)
       `);
-      for (const t of DEFAULT_TAXES) {
+      for (const t of seed.DEFAULT_TAXES) {
         taxStmt.run(t.tax_code_id, t.tax_code_name, t.tax_rate, t.tax_code_type, t.tax_rate_type);
       }
 
-      // 2. Seed Tax Mappings (16 mappings)
+      // 2. Seed Tax Mappings
       const mapStmt = this.db.prepare(`
         INSERT OR IGNORE INTO kb_tax_mapping
         (tax_mapping_id, tax_mapping_group_id, tax_mapping_code_id)
         VALUES (?, ?, ?)
       `);
-      for (const m of DEFAULT_TAX_MAPPINGS) {
+      for (const m of seed.DEFAULT_TAX_MAPPINGS) {
         mapStmt.run(m.tax_mapping_id, m.tax_mapping_group_id, m.tax_mapping_code_id);
       }
 
-      // 3. Seed Units (29 units)
+      // 3. Seed Units
       const unitStmt = this.db.prepare(`
         INSERT OR IGNORE INTO kb_item_units
         (unit_id, unit_name, unit_short_name, unit_full_name_editable, unit_deletable)
         VALUES (?, ?, ?, ?, ?)
       `);
-      for (const u of DEFAULT_UNITS) {
+      for (const u of seed.DEFAULT_UNITS) {
         unitStmt.run(u.unit_id, u.unit_name, u.unit_short_name, u.unit_full_name_editable, u.unit_deletable);
       }
 
@@ -1296,17 +1374,17 @@ export class MigrationRunner {
         (payment_type_id, payment_type_name, is_active)
         VALUES (?, ?, ?)
       `);
-      for (const p of DEFAULT_PAYMENT_TYPES) {
+      for (const p of seed.DEFAULT_PAYMENT_TYPES) {
         paymentStmt.run(p.payment_type_id, p.payment_type_name, p.is_active);
       }
 
-      // 5. Seed Default Settings (390+ configuration values)
+      // 5. Seed Default Settings
       const settingStmt = this.db.prepare(`
         INSERT OR IGNORE INTO kb_settings
         (setting_key, setting_value)
         VALUES (?, ?)
       `);
-      for (const s of DEFAULT_SETTINGS) {
+      for (const s of seed.DEFAULT_SETTINGS) {
         settingStmt.run(s.setting_key, s.setting_value);
       }
     });

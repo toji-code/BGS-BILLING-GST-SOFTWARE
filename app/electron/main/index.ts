@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { CompanyManager } from './company-manager';
 import { registerCompanyIPC } from '../ipc/company.ipc';
@@ -41,14 +42,27 @@ let companyManager: CompanyManager | null = null;
 let autoBackupTimer: NodeJS.Timeout | null = null;
 let closeBackupDone = false;
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(app.getAppPath(), 'dist/icon.png'),
+    path.join(app.getAppPath(), 'public/icon.png'),
+    path.join(app.getAppPath(), 'build/icon.png'),
+    path.join(process.cwd(), 'public/icon.png'),
+    path.join(process.cwd(), 'build/icon.png'),
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 async function createWindow(): Promise<BrowserWindow> {
+  const iconPath = resolveAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 768,
     minWidth: 1024,
     minHeight: 640,
-    title: 'Billing & Accounting System',
+    title: 'BGS Billing & GST Software',
     backgroundColor: '#09090b',
+    ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

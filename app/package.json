@@ -1,6 +1,6 @@
 {
   "name": "billing-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting & D2C Online Store Suite",
   "main": "dist-electron/electron/main/index.js",
   "scripts": {
@@ -21,7 +21,8 @@
     "appId": "com.bgs.billingsoftware",
     "productName": "BGS Billing & GST Software",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
@@ -29,6 +30,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -53,6 +55,7 @@
       "shortcutName": "BGS Billing Software"
     },
     "mac": {
+      "icon": "build/icon.png",
       "category": "public.app-category.business",
       "target": [
         {
@@ -72,6 +75,7 @@
       ]
     },
     "linux": {
+      "icon": "build/icon.png",
       "category": "Office",
       "executableName": "bgs-billing-software",
       "target": [
