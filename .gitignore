@@ -5,6 +5,7 @@ dist/
 app/dist/
 dist-electron/
 app/dist-electron/
+storefront-web/download/
 release/
 app/release/
 .vite/

@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'storefront-web/**'
+      - 'download-site/**'
       - '.github/workflows/deploy-storefront.yml'
   workflow_dispatch:
 
@@ -30,6 +31,11 @@ jobs:
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
+
+      - name: Stage showcase & download site under /download/
+        run: |
+          mkdir -p storefront-web/download
+          cp download-site/index.html storefront-web/download/index.html
 
       - name: Upload storefront artifact
         uses: actions/upload-pages-artifact@v3
