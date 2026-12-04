@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  Clock,
   Cloud,
   Database,
   Download,
@@ -11,9 +12,11 @@ import {
   HardDrive,
   IndianRupee,
   Layers,
+  MessageSquare,
   Package,
   Printer,
   RefreshCw,
+  Send,
   ShieldCheck,
   TrendingUp,
   Users,
@@ -27,6 +30,7 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { CompanyHubAnalytics, CompanyHubAnalyticsPeriod } from '../../types/company-hub';
 import { useUIStore } from '../../store/ui.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 
 const formatINR = (amount: number): string =>
   new Intl.NumberFormat('en-IN', {
@@ -41,11 +45,14 @@ interface CompanyAnalyticsEngineProps {
 }
 
 const PERIOD_OPTIONS: Array<{ id: CompanyHubAnalyticsPeriod; label: string }> = [
+  { id: 'today', label: 'Today' },
+  { id: 'this_week', label: 'This Week' },
   { id: 'this_month', label: 'This Month' },
   { id: 'last_month', label: 'Last Month' },
   { id: 'this_quarter', label: 'Quarter' },
   { id: 'this_fy', label: 'This FY' },
   { id: 'all_time', label: 'All Time' },
+  { id: 'custom', label: 'Custom' },
 ];
 
 export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
@@ -53,7 +60,13 @@ export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
   onNotify,
 }) => {
   const { setCurrentRoute } = useUIStore();
+  const openWhatsAppShare = useWhatsAppShareStore((s) => s.openWhatsAppShare);
   const [period, setPeriod] = useState<CompanyHubAnalyticsPeriod>('this_fy');
+  const [customStart, setCustomStart] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [customEnd, setCustomEnd] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [analytics, setAnalytics] = useState<CompanyHubAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTableCounts, setShowTableCounts] = useState(false);
@@ -61,23 +74,30 @@ export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
   const [healingBusy, setHealingBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
 
-  const loadAnalytics = useCallback(async (targetPeriod: CompanyHubAnalyticsPeriod) => {
-    setLoading(true);
-    try {
-      const res = await window.api?.getCompanyHubAnalytics?.(targetPeriod);
-      if (res?.success && res.analytics) {
-        setAnalytics(res.analytics);
+  const loadAnalytics = useCallback(
+    async (targetPeriod: CompanyHubAnalyticsPeriod, sDate?: string, eDate?: string) => {
+      setLoading(true);
+      try {
+        const res = await window.api?.getCompanyHubAnalytics?.(
+          targetPeriod,
+          targetPeriod === 'custom' ? sDate : undefined,
+          targetPeriod === 'custom' ? eDate : undefined
+        );
+        if (res?.success && res.analytics) {
+          setAnalytics(res.analytics);
+        }
+      } catch (err) {
+        console.error('[CompanyAnalyticsEngine] failed to load:', err);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.error('[CompanyAnalyticsEngine] failed to load:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
-    void loadAnalytics(period);
-  }, [period, loadAnalytics]);
+    void loadAnalytics(period, customStart, customEnd);
+  }, [period, customStart, customEnd, loadAnalytics]);
 
   const handleVerifyAndHeal = async () => {
     setHealingBusy(true);
@@ -214,7 +234,7 @@ export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-secondary/60 p-1 rounded-lg border border-border text-[11px] font-semibold">
+          <div className="inline-flex flex-wrap bg-secondary/60 p-1 rounded-lg border border-border text-[11px] font-semibold">
             {PERIOD_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -231,11 +251,29 @@ export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
             ))}
           </div>
 
+          {period === 'custom' && (
+            <div className="flex items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                className="bg-secondary/40 border border-border rounded-lg px-2 py-1 text-xs"
+              />
+              <span className="text-muted-foreground">to</span>
+              <input
+                type="date"
+                value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                className="bg-secondary/40 border border-border rounded-lg px-2 py-1 text-xs"
+              />
+            </div>
+          )}
+
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => loadAnalytics(period)}
+            onClick={() => loadAnalytics(period, customStart, customEnd)}
             className="h-8 text-xs gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -555,6 +593,430 @@ export const CompanyAnalyticsEngine: React.FC<CompanyAnalyticsEngineProps> = ({
                   </span>
                 </div>
               ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Executive Ratios Strip */}
+      {k && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">Gross Margin</div>
+            <div className="text-base font-black text-emerald-600 mt-0.5 tabular-nums">
+              {k.grossMarginPercent.toFixed(1)}%
+            </div>
+            <div className="text-[10px] text-muted-foreground">COGS {formatINR(k.cogs)}</div>
+          </Card>
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">OpEx Ratio</div>
+            <div className="text-base font-black text-foreground mt-0.5 tabular-nums">
+              {k.opexRatioPercent.toFixed(1)}%
+            </div>
+            <div className="text-[10px] text-muted-foreground">Expenses {formatINR(k.expenses)}</div>
+          </Card>
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">Avg Order Value</div>
+            <div className="text-base font-black text-blue-600 mt-0.5 tabular-nums">
+              {formatINR(k.averageOrderValue)}
+            </div>
+            <div className="text-[10px] text-muted-foreground">{k.invoiceCount} total bills</div>
+          </Card>
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">Working Capital</div>
+            <div className="text-base font-black text-foreground mt-0.5 tabular-nums">
+              {formatINR(k.netWorkingCapital)}
+            </div>
+            <div className="text-[10px] text-muted-foreground">Cash + AR + Stock - AP</div>
+          </Card>
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">DSO / DPO Cycle</div>
+            <div className="text-base font-black text-foreground mt-0.5 tabular-nums">
+              {k.dsoDays}d / {k.dpoDays}d
+            </div>
+            <div className="text-[10px] text-muted-foreground">Collection vs Payables</div>
+          </Card>
+          <Card className="p-3 bg-card border-border shadow-xs">
+            <div className="text-[10px] font-bold uppercase text-muted-foreground">Cash Runway</div>
+            <div className="text-base font-black text-cyan-600 mt-0.5 tabular-nums">
+              {k.cashRunwayDays !== null ? `${k.cashRunwayDays} days` : 'Positive / Zero Burn'}
+            </div>
+            <div className="text-[10px] text-muted-foreground">At current burn rate</div>
+          </Card>
+        </div>
+      )}
+
+      {/* Deep BI Modules Grid (Peak Hours, ABC/Dead Stock, RFM Churn, Ageing, Cash Flow, GST Split) */}
+      {analytics && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* 1. Peak Billing Hours, Weekday Pattern & Margin Leakage */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Clock className="w-4 h-4 text-blue-600" />
+                <span>Sales Dynamics, Peak Days &amp; Discount Leakage</span>
+              </h3>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                Return Rate: {analytics.salesDynamics.returnRatePercent}%
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                <div className="text-[10px] font-bold uppercase text-muted-foreground">Discounts Given</div>
+                <div className="font-mono font-bold text-amber-600 mt-0.5">
+                  {formatINR(analytics.salesDynamics.discountLeakageAmount)} ({analytics.salesDynamics.discountRatePercent}%)
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                <div className="text-[10px] font-bold uppercase text-muted-foreground">Returns / Credit Notes</div>
+                <div className="font-mono font-bold text-rose-600 mt-0.5">
+                  {formatINR(analytics.kpis.saleReturns)} ({analytics.salesDynamics.returnRatePercent}%)
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">Revenue by Weekday</div>
+              <div className="grid grid-cols-7 gap-1.5 items-end h-20 pt-2">
+                {analytics.salesDynamics.peakDays.map((d) => {
+                  const maxD = Math.max(1, ...analytics.salesDynamics.peakDays.map((x) => x.amount));
+                  const pct = Math.max(8, Math.round((d.amount / maxD) * 100));
+                  return (
+                    <div key={d.dayLabel} className="flex flex-col items-center gap-1 h-full justify-end">
+                      <div
+                        className="w-full rounded-t bg-blue-600/80"
+                        style={{ height: `${pct}%` }}
+                        title={`${d.dayLabel}: ${formatINR(d.amount)} (${d.count} bills)`}
+                      />
+                      <span className="text-[10px] font-semibold text-muted-foreground">{d.dayLabel}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {analytics.salesDynamics.peakHours.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <span className="font-bold text-muted-foreground">Peak Hours:</span>
+                {analytics.salesDynamics.peakHours.map((h) => (
+                  <span key={h.hour} className="px-2 py-0.5 rounded bg-secondary border border-border font-mono">
+                    {h.hourLabel} ({h.count} • {formatINR(h.amount)})
+                  </span>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* 2. Inventory ABC Classification & 60+ Day Dead Stock Alert */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Package className="w-4 h-4 text-purple-600" />
+                <span>Inventory ABC &amp; 60+ Day Dead Stock</span>
+              </h3>
+              {analytics.inventoryIntelligence.deadStockCount > 0 && (
+                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px]">
+                  {analytics.inventoryIntelligence.deadStockCount} Dead SKUs ({formatINR(analytics.inventoryIntelligence.deadStockValue)})
+                </Badge>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">CLASS A (Top 70%)</div>
+                <div className="font-bold text-foreground mt-0.5">{analytics.inventoryIntelligence.abcCounts.aCount} items</div>
+                <div className="text-[10px] text-muted-foreground">{formatINR(analytics.inventoryIntelligence.abcCounts.aRevenue)}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30">
+                <div className="text-[10px] font-bold text-blue-700 dark:text-blue-300">CLASS B (Next 20%)</div>
+                <div className="font-bold text-foreground mt-0.5">{analytics.inventoryIntelligence.abcCounts.bCount} items</div>
+                <div className="text-[10px] text-muted-foreground">{formatINR(analytics.inventoryIntelligence.abcCounts.bRevenue)}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[10px] font-bold text-muted-foreground">CLASS C (Tail 10%)</div>
+                <div className="font-bold text-foreground mt-0.5">{analytics.inventoryIntelligence.abcCounts.cCount} items</div>
+                <div className="text-[10px] text-muted-foreground">{formatINR(analytics.inventoryIntelligence.abcCounts.cRevenue)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                Slow / Dead Stock Alert (No Sale in 60+ Days)
+              </div>
+              {analytics.inventoryIntelligence.deadStockItems.length === 0 ? (
+                <p className="text-[11px] text-emerald-600 font-medium py-2">
+                  Healthy turnover — zero 60+ day dead stock detected.
+                </p>
+              ) : (
+                <div className="divide-y divide-border/60 max-h-36 overflow-y-auto pr-1">
+                  {analytics.inventoryIntelligence.deadStockItems.slice(0, 5).map((d) => (
+                    <div key={d.itemId} className="py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">{d.itemName}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Qty: {d.qty} • Last sold: {d.lastSoldDate || 'Never sold'}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-amber-600 shrink-0">{formatINR(d.stockValue)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 3. Customer RFM Retention & 1-Click Win-Back WhatsApp */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-600" />
+                <span>Customer RFM &amp; Churn Radar</span>
+              </h3>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                Top-5 Share: {analytics.customerRfm.top5ConcentrationPercent}%
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 text-center text-xs">
+              <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                <div className="text-sm font-black text-emerald-600">{analytics.customerRfm.championsCount}</div>
+                <div className="text-[10px] text-muted-foreground">Champions</div>
+              </div>
+              <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20">
+                <div className="text-sm font-black text-blue-600">{analytics.customerRfm.loyalCount}</div>
+                <div className="text-[10px] text-muted-foreground">Loyal</div>
+              </div>
+              <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/20">
+                <div className="text-sm font-black text-indigo-600">{analytics.customerRfm.newCustomersCount}</div>
+                <div className="text-[10px] text-muted-foreground">New</div>
+              </div>
+              <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20">
+                <div className="text-sm font-black text-rose-600">{analytics.customerRfm.atRiskCount}</div>
+                <div className="text-[10px] text-muted-foreground">At Risk (45d+)</div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                At-Risk Customers (No Purchase in 45+ Days)
+              </div>
+              {analytics.customerRfm.atRiskCustomers.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground py-2">No inactive / at-risk customers right now.</p>
+              ) : (
+                <div className="divide-y divide-border/60 max-h-40 overflow-y-auto pr-1">
+                  {analytics.customerRfm.atRiskCustomers.slice(0, 5).map((c) => (
+                    <div key={c.partyId} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">{c.partyName}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {c.daysSinceLastOrder}d ago • Lifetime {formatINR(c.totalSales)}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          openWhatsAppShare({
+                            documentType: 'PARTY_REMINDER',
+                            title: `Win-Back Offer — ${c.partyName}`,
+                            defaultPartyId: c.partyId,
+                            defaultPartyName: c.partyName,
+                            defaultPhone: c.phone,
+                            defaultMessage: `Hello ${c.partyName}, we miss you at ${companyName}! Enjoy a special welcome-back offer on your next order with us. Visit or reply on WhatsApp to order!`,
+                          })
+                        }
+                        className="h-7 text-[10px] gap-1 shrink-0 text-emerald-700 border-emerald-500/30"
+                      >
+                        <MessageSquare className="w-3 h-3" />
+                        <span>Win-Back Offer</span>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 4. Receivables & Payables Ageing + 1-Click UPI Reminder */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <IndianRupee className="w-4 h-4 text-amber-600" />
+                <span>Receivables &amp; Payables Ageing</span>
+              </h3>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                DSO {analytics.ageingIntelligence.dsoDays}d • DPO {analytics.ageingIntelligence.dpoDays}d
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 text-xs">
+              {analytics.ageingIntelligence.receivablesBuckets.map((b) => (
+                <div key={b.bucket} className="p-2 rounded-lg bg-secondary/35 border border-border">
+                  <div className="text-[10px] font-bold text-muted-foreground">{b.bucket}</div>
+                  <div className="font-mono font-bold text-foreground mt-0.5 truncate">{formatINR(b.amount)}</div>
+                  <div className="text-[10px] text-muted-foreground">{b.partyCount} parties</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">Top Overdue Receivables</div>
+              {analytics.ageingIntelligence.topOverdueReceivables.length === 0 ? (
+                <p className="text-[11px] text-emerald-600 font-medium py-2">All customer receivables settled!</p>
+              ) : (
+                <div className="divide-y divide-border/60 max-h-40 overflow-y-auto pr-1">
+                  {analytics.ageingIntelligence.topOverdueReceivables.slice(0, 5).map((r) => (
+                    <div key={r.partyId} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">
+                          {r.partyName}{' '}
+                          <span className="text-[10px] font-mono text-amber-600">({r.bucket})</span>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground font-mono">
+                          Due: {formatINR(r.amount)} • {r.ageDays}d old
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          openWhatsAppShare({
+                            documentType: 'PARTY_REMINDER',
+                            title: `Payment Reminder — ${r.partyName}`,
+                            defaultPartyId: r.partyId,
+                            defaultPartyName: r.partyName,
+                            defaultPhone: r.phone,
+                            includeUpiQrOption: true,
+                            upiAmount: r.amount,
+                            defaultMessage: `Hello ${r.partyName}, friendly reminder regarding your outstanding balance of ${formatINR(r.amount)} (${r.ageDays} days) with ${companyName}. Please pay using the attached UPI QR or reply once settled. Thank you!`,
+                          })
+                        }
+                        className="h-7 text-[10px] gap-1 shrink-0 text-blue-700 border-blue-500/30"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>UPI Reminder</span>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 5. Cash Flow Waterfall & Expense Category Breakdown */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-cyan-600" />
+                <span>Cash Flow &amp; Operating Expenses</span>
+              </h3>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                Burn: {formatINR(analytics.cashFlowIntelligence.dailyBurnRate)}/day
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Cash Inflow</div>
+                <div className="font-mono font-bold text-foreground mt-0.5">
+                  {formatINR(analytics.cashFlowIntelligence.operatingInflow)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20">
+                <div className="text-[10px] font-bold uppercase text-rose-700 dark:text-rose-300">Cash Outflow</div>
+                <div className="font-mono font-bold text-foreground mt-0.5">
+                  {formatINR(analytics.cashFlowIntelligence.operatingOutflow)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
+                <div className="text-[10px] font-bold uppercase text-muted-foreground">Net Operating</div>
+                <div
+                  className={`font-mono font-bold mt-0.5 ${
+                    analytics.cashFlowIntelligence.netOperatingCashFlow >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  {formatINR(analytics.cashFlowIntelligence.netOperatingCashFlow)}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">Top Expense Heads</div>
+              {analytics.cashFlowIntelligence.expenseCategories.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground py-2">No expenses recorded in this period.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {analytics.cashFlowIntelligence.expenseCategories.map((ex) => (
+                    <div key={ex.category} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-foreground truncate">{ex.category}</span>
+                        <span className="font-mono text-muted-foreground">
+                          {formatINR(ex.amount)} ({ex.percent}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
+                        <div className="h-full bg-cyan-600 rounded-full" style={{ width: `${Math.min(100, ex.percent)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 6. GST Output vs Input ITC & B2B/B2C Breakdown */}
+          <Card className="p-5 bg-card border-border shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-600" />
+                <span>GST Liability &amp; B2B / B2C Tax Mix</span>
+              </h3>
+              <span className="text-[10px] font-mono text-muted-foreground">
+                {analytics.taxCompliance.hsnSummaryCount} HSN Codes Active
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-secondary/35 border border-border">
+                <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                  B2B (GSTIN Verified)
+                </div>
+                <div className="font-mono font-bold text-foreground mt-0.5">
+                  {formatINR(analytics.taxCompliance.b2bRevenue)}
+                </div>
+                <div className="text-[10px] text-muted-foreground">
+                  {analytics.taxCompliance.b2bCount} tax invoices
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-secondary/35 border border-border">
+                <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                  B2C / Walk-in Retail
+                </div>
+                <div className="font-mono font-bold text-foreground mt-0.5">
+                  {formatINR(analytics.taxCompliance.b2cRevenue)}
+                </div>
+                <div className="text-[10px] text-muted-foreground">
+                  {analytics.taxCompliance.b2cCount} retail invoices
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-xs text-center">
+              <div className="p-2 rounded-lg bg-secondary/25 border border-border">
+                <div className="text-[10px] font-bold text-muted-foreground">CGST Out</div>
+                <div className="font-mono font-bold text-foreground mt-0.5">{formatINR(analytics.taxCompliance.cgstOutput)}</div>
+              </div>
+              <div className="p-2 rounded-lg bg-secondary/25 border border-border">
+                <div className="text-[10px] font-bold text-muted-foreground">SGST Out</div>
+                <div className="font-mono font-bold text-foreground mt-0.5">{formatINR(analytics.taxCompliance.sgstOutput)}</div>
+              </div>
+              <div className="p-2 rounded-lg bg-secondary/25 border border-border">
+                <div className="text-[10px] font-bold text-muted-foreground">IGST Out</div>
+                <div className="font-mono font-bold text-foreground mt-0.5">{formatINR(analytics.taxCompliance.igstOutput)}</div>
+              </div>
             </div>
           </Card>
         </div>

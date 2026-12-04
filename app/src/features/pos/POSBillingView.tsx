@@ -41,6 +41,7 @@ import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 import { buildPrintableHtmlDocument, resolveEffectiveUpi } from '../../utils/print-calculations';
 import { Item } from '../../types/item';
 import { Party } from '../../types/party';
@@ -1609,11 +1610,37 @@ export const POSBillingView: React.FC = () => {
                   </div>
                 </div>
                 {liveUpiQrDataUrl ? (
-                  <img
-                    src={liveUpiQrDataUrl}
-                    alt="POS UPI QR"
-                    className="w-20 h-20 rounded-lg border border-border bg-white p-0.5 shrink-0"
-                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      useQrLightboxStore.getState().openQrLightbox({
+                        title: `POS UPI Payment QR — ₹${totals.grandTotal.toFixed(2)}`,
+                        subtitle: activeCompany?.name || 'Counter Checkout',
+                        value: resolvedUpi.upiId
+                          ? generateUpiUrl({
+                              upiId: resolvedUpi.upiId,
+                              payeeName: activeCompany?.name || 'Store',
+                              amount: totals.grandTotal,
+                            })
+                          : undefined,
+                        src: liveUpiQrDataUrl,
+                        captionText: resolvedUpi.upiId || '',
+                        shareMessage: `Please pay ₹${totals.grandTotal.toFixed(2)} via UPI to ${resolvedUpi.upiId}`,
+                        fileName: `pos-upi-${totals.grandTotal.toFixed(0)}`,
+                      })
+                    }
+                    title="Click to enlarge QR for customer screen scan"
+                    className="group relative rounded-lg border border-border bg-white p-0.5 shrink-0 hover:ring-2 hover:ring-primary/60 cursor-pointer"
+                  >
+                    <img
+                      src={liveUpiQrDataUrl}
+                      alt="POS UPI QR"
+                      className="w-20 h-20 rounded-md object-contain"
+                    />
+                    <span className="absolute bottom-1 right-1 bg-slate-900/80 text-white text-[8px] font-bold px-1 rounded opacity-85 group-hover:opacity-100">
+                      Zoom
+                    </span>
+                  </button>
                 ) : (
                   <div className="w-20 h-20 rounded-lg border border-dashed border-border flex items-center justify-center text-[10px] text-muted-foreground text-center p-1">
                     Set UPI ID

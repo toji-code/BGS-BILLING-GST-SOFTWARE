@@ -6,35 +6,25 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  Cloud,
   Copy,
   CreditCard,
+  Download,
   Edit3,
   Eye,
   EyeOff,
   FileText,
   Globe,
   Image as ImageIcon,
-  KeyRound,
-  Lock,
-  LogOut,
-  Mail,
   MapPin,
   PenTool,
   Phone,
   Plus,
   QrCode,
-  RefreshCw,
   Save,
   Share2,
-  Shield,
   ShieldCheck,
-  Smartphone,
   Trash2,
   Upload,
-  UserCheck,
-  Users,
-  Wifi,
   X,
 } from 'lucide-react';
 import { useCompanyStore } from '../../store/company.store';
@@ -42,9 +32,12 @@ import { useUIStore } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
 import { usePrintStore } from '../../store/print.store';
 import { useBankingStore } from '../../store/banking.store';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
+import { InteractiveQrCode } from '../../components/shared/InteractiveQrCode';
 import { CloudCredentialsModal } from '../sync-backup/CloudCredentialsModal';
 import { AddEditStaffUserModal } from '../sync-backup/AddEditStaffUserModal';
 import { CompanyAnalyticsEngine } from './CompanyAnalyticsEngine';
+import { AccountSecurityTab } from './AccountSecurityTab';
 import { CompanySocialHub } from './CompanySocialHub';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
@@ -53,9 +46,23 @@ import { CompanyProfile } from '../../types/company';
 import { User } from '../../types/user';
 import { SyncMode, SyncStatusSnapshot } from '../../types/sync';
 import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
-import { normalizeRole, ROLE_METADATA_MAP } from '../../utils/role-permissions';
+import { normalizeRole } from '../../utils/role-permissions';
 
 type CompanyTab = 'profile' | 'health' | 'security' | 'social';
+type LogoShape = 'square' | 'circle' | 'banner';
+
+interface CustomMetadataField {
+  id: string;
+  label: string;
+  value: string;
+  visible: boolean;
+}
+
+const DEFAULT_CUSTOM_FIELDS: CustomMetadataField[] = [
+  { id: 'msme', label: 'MSME / Udyam No', value: '', visible: true },
+  { id: 'license', label: 'FSSAI / Trade License', value: '', visible: true },
+  { id: 'iso', label: 'IEC / ISO Reg No', value: '', visible: false },
+];
 
 const BUSINESS_TYPES: Record<number, string> = {
   1: 'Retail',
@@ -84,15 +91,9 @@ const INDIAN_STATES = [
   '18-Assam',
 ];
 
-const SYNC_MODE_OPTIONS: Array<{ id: SyncMode; label: string; desc: string }> = [
-  { id: 'OFFLINE', label: 'Standalone', desc: 'Local SQLite only' },
-  { id: 'LAN_ONLY', label: 'LAN Sync', desc: 'Wi-Fi / Ethernet Peer Sync' },
-  { id: 'DRIVE_DELTA', label: 'Drive Delta', desc: 'Cloud Event Relay' },
-  { id: 'HYBRID', label: 'Hybrid Mesh', desc: 'LAN + Cloud Combined' },
-];
-
 export const MyCompanyView: React.FC = () => {
-  const { setCurrentRoute } = useUIStore();
+  useUIStore();
+  const openQrLightbox = useQrLightboxStore((s) => s.openQrLightbox);
   const {
     companies,
     activeCompany,
@@ -102,12 +103,10 @@ export const MyCompanyView: React.FC = () => {
   } = useCompanyStore();
   const {
     currentUser,
-    logout,
     setCurrentUser,
     loadUsers: reloadAuthUsers,
     switchUser,
     setUserPin,
-    lockScreen,
   } = useAuthStore();
   const { config: printConfig, loadConfig: loadPrintConfig, setBusinessUpi } = usePrintStore();
   const { accounts: bankAccounts, loadAccounts: loadBankAccounts } = useBankingStore();
@@ -146,14 +145,20 @@ export const MyCompanyView: React.FC = () => {
   });
 
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoShape, setLogoShape] = useState<LogoShape>('square');
+  const [logoLightboxOpen, setLogoLightboxOpen] = useState(false);
   const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
+  const [showUpiOnInvoices, setShowUpiOnInvoices] = useState<boolean>(true);
+  const [customFields, setCustomFields] = useState<CustomMetadataField[]>(DEFAULT_CUSTOM_FIELDS);
+  const [editingCustomFields, setEditingCustomFields] = useState(false);
+  const [switchCompanyModalOpen, setSwitchCompanyModalOpen] = useState(false);
   const [showFullAccountNo, setShowFullAccountNo] = useState(false);
   const [copiedGstin, setCopiedGstin] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
-  // Tab 3: Google, Sync, RBAC, 2FA, PIN
+  // Tab 3: Google, Sync, RBAC
   const [googleStatus, setGoogleStatus] = useState<any>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot | null>(null);
@@ -166,18 +171,6 @@ export const MyCompanyView: React.FC = () => {
   const [switchSecretInput, setSwitchSecretInput] = useState('');
   const [switchBusy, setSwitchBusy] = useState(false);
 
-  const [totpQrDataUrl, setTotpQrDataUrl] = useState<string | null>(null);
-  const [totpManualSecret, setTotpManualSecret] = useState<string | null>(null);
-  const [totpVerifyCode, setTotpVerifyCode] = useState('');
-  const [recoveryEmail, setRecoveryEmail] = useState(currentUser?.email || '');
-  const [otpSent, setOtpSent] = useState(false);
-  const [enteredOtp, setEnteredOtp] = useState('');
-  const [disableSecretInput, setDisableSecretInput] = useState('');
-  const [masterPinInput, setMasterPinInput] = useState('');
-  const [secMessage, setSecMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null
-  );
-  const [secBusy, setSecBusy] = useState(false);
   const [isCredModalOpen, setIsCredModalOpen] = useState(false);
 
   const notify = useCallback((msg: string, isError = false) => {
@@ -250,14 +243,33 @@ export const MyCompanyView: React.FC = () => {
   const loadAccountAndSyncState = useCallback(async () => {
     if (!window.api) return;
     try {
-      const [gRes, sRes, uRes] = await Promise.all([
+      const [gRes, sRes, uRes, cfgMap] = await Promise.all([
         window.api.getGoogleCloudStatus?.(),
         window.api.getSyncStatus?.(),
         window.api.listUsers?.(true),
+        window.api.getAllSettings?.(),
       ]);
       if (gRes) setGoogleStatus(gRes);
       if (sRes?.success && sRes.status) setSyncStatus(sRes.status);
       if (uRes?.success && uRes.users) setUsers(uRes.users);
+      if (cfgMap) {
+        const shape = String(cfgMap['company_logo_shape'] || 'square');
+        if (shape === 'square' || shape === 'circle' || shape === 'banner') {
+          setLogoShape(shape);
+        }
+        setShowUpiOnInvoices(cfgMap['print_show_upi_qr'] !== '0');
+        const rawCf = cfgMap['company_custom_fields_json'];
+        if (rawCf) {
+          try {
+            const parsed = JSON.parse(rawCf);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setCustomFields(parsed.slice(0, 3));
+            }
+          } catch {
+            // keep default custom fields
+          }
+        }
+      }
     } catch (err) {
       console.error('[MyCompanyView] account/sync load error:', err);
     }
@@ -269,12 +281,6 @@ export const MyCompanyView: React.FC = () => {
     void loadCompanyProfile();
     void loadAccountAndSyncState();
   }, [loadPrintConfig, loadBankAccounts, loadCompanyProfile, loadAccountAndSyncState]);
-
-  useEffect(() => {
-    if (currentUser?.email) {
-      setRecoveryEmail(currentUser.email);
-    }
-  }, [currentUser?.email]);
 
   const effectiveUpiId = (
     formData.firm_upi_bank_account_number ||
@@ -448,164 +454,119 @@ export const MyCompanyView: React.FC = () => {
     }
   };
 
-  const handleDeleteStaffUser = async (user: User) => {
-    if (user.role === 'OWNER') return;
-    if (!window.confirm(`Remove staff account "${user.username}"? Historical audit logs remain preserved.`)) {
-      return;
-    }
-    const res = await window.api?.deleteUser?.(user.user_id);
-    if (res?.success) {
-      notify(`Staff user "${user.username}" removed.`);
-      await loadAccountAndSyncState();
-      await reloadAuthUsers();
-    } else {
-      notify(res?.error || 'Failed to delete user', true);
-    }
-  };
-
-  // Preserved 2FA Handlers
-  const handleStartTotp = async () => {
-    if (!currentUser) return;
-    setSecBusy(true);
-    setSecMessage(null);
+  const handleSaveLogoShape = async (shape: LogoShape) => {
+    setLogoShape(shape);
     try {
-      const res = await window.api.startTotpSetup(currentUser.user_id);
-      if (res.success && res.qrDataUrl) {
-        setTotpQrDataUrl(res.qrDataUrl);
-        setTotpManualSecret(res.manualSecret || null);
-        setTotpVerifyCode('');
-      } else {
-        setSecMessage({ type: 'error', text: res.error || 'Could not initialize TOTP setup.' });
-      }
-    } catch (err: any) {
-      setSecMessage({ type: 'error', text: err.message });
-    } finally {
-      setSecBusy(false);
+      await window.api?.setSetting?.('company_logo_shape', shape);
+      notify(`Logo display shape updated to ${shape === 'banner' ? 'Full Banner' : shape === 'circle' ? 'Circle' : 'Rounded Square'}.`);
+    } catch {
+      // local fallback already applied
     }
   };
 
-  const handleVerifyEnableTotp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser) return;
-    setSecBusy(true);
-    setSecMessage(null);
+  const handleRemoveLogo = async () => {
+    setLogoPreview(null);
+    setFormData((prev) => ({
+      ...prev,
+      extended: { ...(prev.extended || {}), logo_data_url: '' },
+    }));
+    localStorage.removeItem(`company_logo_${activeCompany?.id || 'default'}`);
     try {
-      const res = await window.api.verifyAndEnableTotp(currentUser.user_id, totpVerifyCode);
-      if (res.success && res.user) {
-        setCurrentUser(res.user);
-        setTotpQrDataUrl(null);
-        setTotpManualSecret(null);
-        setTotpVerifyCode('');
-        setSecMessage({
-          type: 'success',
-          text: 'Authenticator App (TOTP) 2FA is now active on your account!',
-        });
-        await loadAccountAndSyncState();
-      } else {
-        setSecMessage({ type: 'error', text: res.error || 'Invalid 6-digit authenticator code.' });
-      }
-    } catch (err: any) {
-      setSecMessage({ type: 'error', text: err.message });
-    } finally {
-      setSecBusy(false);
+      await window.api?.updateCompanyProfile?.({
+        ...formData,
+        extended: { ...(formData.extended || {}), logo_data_url: '' },
+      });
+      await fetchCompanies();
+      notify('Company logo removed.');
+    } catch {
+      notify('Could not persist logo removal.', true);
     }
   };
 
-  const handleSendEmailVerifyOtp = async () => {
-    if (!currentUser || !recoveryEmail.trim()) {
-      setSecMessage({ type: 'error', text: 'Enter a valid email address first.' });
-      return;
-    }
-    setSecBusy(true);
-    setSecMessage(null);
+  const handleDownloadLogoPng = () => {
+    if (!logoPreview) return;
+    const a = document.createElement('a');
+    a.href = logoPreview;
+    a.download = `${(formData.firm_name || 'company').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-logo.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleSaveCustomFields = async () => {
     try {
-      const res = await window.api.sendEmailVerifyOtp(currentUser.user_id, recoveryEmail);
-      if (res.success) {
-        setOtpSent(true);
-        setSecMessage({
-          type: 'success',
-          text: `Live 6-digit OTP emailed to ${recoveryEmail.trim()}. Expires in 5 minutes.`,
-        });
-      } else {
-        setSecMessage({ type: 'error', text: res.error || 'Failed to send verification email.' });
-      }
-    } catch (err: any) {
-      setSecMessage({ type: 'error', text: err.message });
-    } finally {
-      setSecBusy(false);
+      await window.api?.setSetting?.('company_custom_fields_json', JSON.stringify(customFields));
+      setEditingCustomFields(false);
+      notify('Custom business metadata fields saved!');
+    } catch {
+      notify('Failed to save custom metadata fields.', true);
     }
   };
 
-  const handleConfirmEmail2FA = async (enableAs2FA: boolean) => {
-    if (!currentUser) return;
-    setSecBusy(true);
-    setSecMessage(null);
+  const handleToggleShowUpiOnInvoice = async (checked: boolean) => {
+    setShowUpiOnInvoices(checked);
     try {
-      const res = await window.api.confirmEmailVerifyOtp(
-        currentUser.user_id,
-        recoveryEmail,
-        enteredOtp,
-        enableAs2FA
-      );
-      if (res.success && res.user) {
-        setCurrentUser(res.user);
-        setOtpSent(false);
-        setEnteredOtp('');
-        setSecMessage({
-          type: 'success',
-          text: enableAs2FA
-            ? 'Email verified and Email OTP 2FA enabled for sign-in!'
-            : 'Verified email recovery channel updated.',
-        });
-        await loadAccountAndSyncState();
-      } else {
-        setSecMessage({ type: 'error', text: res.error || 'Invalid or expired OTP code.' });
-      }
-    } catch (err: any) {
-      setSecMessage({ type: 'error', text: err.message });
-    } finally {
-      setSecBusy(false);
+      await window.api?.setSetting?.('print_show_upi_qr', checked ? '1' : '0');
+      notify(checked ? 'UPI QR enabled on Invoices & Thermal receipts!' : 'UPI QR hidden on printed invoices.');
+    } catch {
+      // ignore
     }
   };
 
-  const handleDisable2FA = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser || !disableSecretInput.trim()) return;
-    setSecBusy(true);
-    setSecMessage(null);
-    try {
-      const res = await window.api.disableTwoFactor(currentUser.user_id, disableSecretInput);
-      if (res.success && res.user) {
-        setCurrentUser(res.user);
-        setDisableSecretInput('');
-        setSecMessage({ type: 'success', text: 'Two-Factor Authentication disabled for this account.' });
-        await loadAccountAndSyncState();
-      } else {
-        setSecMessage({ type: 'error', text: res.error || 'Verification failed.' });
-      }
-    } catch (err: any) {
-      setSecMessage({ type: 'error', text: err.message });
-    } finally {
-      setSecBusy(false);
-    }
-  };
+  const handleExportBusinessCardPng = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 960;
+    canvas.height = 540;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  const handleSaveMasterPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser) return;
-    const clean = masterPinInput.replace(/\D/g, '').slice(0, 6);
-    if (clean.length < 4) {
-      setSecMessage({ type: 'error', text: 'Quick Lock PIN must be 4 to 6 digits.' });
-      return;
+    const grad = ctx.createLinearGradient(0, 0, 960, 540);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 960, 540);
+
+    ctx.fillStyle = '#3b82f6';
+    ctx.fillRect(0, 0, 960, 10);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 38px sans-serif';
+    ctx.fillText(formData.firm_name || activeCompany?.name || 'My Business', 56, 100);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 20px sans-serif';
+    ctx.fillText(
+      `${BUSINESS_TYPES[formData.firm_business_type ?? 1] || 'Business'} ${formData.firm_business_category ? `• ${formData.firm_business_category}` : ''}`,
+      56,
+      140
+    );
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 20px monospace';
+    if (formData.firm_gstin_number) {
+      ctx.fillText(`GSTIN: ${formData.firm_gstin_number}`, 56, 196);
     }
-    const ok = await setUserPin(currentUser.user_id, clean);
-    if (ok) {
-      setMasterPinInput('');
-      setSecMessage({ type: 'success', text: 'Quick Lock PIN updated cleanly in SQLite!' });
-      await loadAccountAndSyncState();
-    } else {
-      setSecMessage({ type: 'error', text: 'Could not update Quick Lock PIN.' });
-    }
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '500 22px sans-serif';
+    if (formData.firm_phone) ctx.fillText(`Phone: ${formData.firm_phone}`, 56, 268);
+    if (formData.firm_email) ctx.fillText(`Email: ${formData.firm_email}`, 56, 308);
+    if (formData.extended?.website) ctx.fillText(`Web: ${formData.extended.website}`, 56, 348);
+    if (effectiveUpiId) ctx.fillText(`UPI Pay: ${effectiveUpiId}`, 56, 388);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '18px sans-serif';
+    const addr = (formData.firm_address || formData.firm_state || '').replace(/\n/g, ', ').slice(0, 75);
+    if (addr) ctx.fillText(addr, 56, 465);
+
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(formData.firm_name || 'business').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-card.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    notify('Digital Business Card PNG downloaded!');
   };
 
   const maskedAccount = (acc?: string) => {
@@ -622,74 +583,175 @@ export const MyCompanyView: React.FC = () => {
     .map((w) => w[0]?.toUpperCase() || '')
     .join('');
 
+  const vCardPayload = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `ORG:${companyDisplayName}`,
+    `FN:${companyDisplayName}`,
+    formData.firm_phone ? `TEL;TYPE=WORK,VOICE:${formData.firm_phone}` : '',
+    formData.firm_email ? `EMAIL:${formData.firm_email}` : '',
+    formData.extended?.website ? `URL:${formData.extended.website}` : '',
+    formData.firm_address ? `ADR:;;${formData.firm_address.replace(/\n/g, ' ')};${formData.extended?.city || ''};${formData.firm_state || ''};${formData.firm_pincode || ''};India` : '',
+    'END:VCARD',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const logoShapeClass =
+    logoShape === 'circle'
+      ? 'w-16 h-16 rounded-full'
+      : logoShape === 'banner'
+        ? 'w-28 h-16 rounded-xl'
+        : 'w-16 h-16 rounded-2xl';
+
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-20 text-foreground select-none">
-      {/* Page Header & 4-Tab Rail */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-border pb-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-primary" />
-            <span>My Company &amp; Business Hub</span>
-            <Badge variant="outline" className="text-[10px] font-mono bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
-              {activeCompany?.fiscalYearLabel || 'FY 2026-27'}
-            </Badge>
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Executive company profile, live SQLite analytics &amp; internal workings, Google/Sync/RBAC center, and omnichannel social publishing for {companyDisplayName}
-          </p>
+    <div className="flex flex-col gap-5 max-w-7xl mx-auto pb-20 text-foreground select-none">
+      {/* Executive Header Card */}
+      <Card className="p-4 sm:p-5 bg-card border-border shadow-xs space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={() => setLogoLightboxOpen(true)}
+              title="Click to preview, resize, replace or download Company Logo"
+              className={`${logoShapeClass} border border-border bg-secondary/40 flex items-center justify-center overflow-hidden shrink-0 hover:ring-2 hover:ring-primary/50 transition-all cursor-pointer`}
+            >
+              {logoPreview ? (
+                <img
+                  src={logoPreview}
+                  alt={companyDisplayName}
+                  className="w-full h-full object-contain p-1.5"
+                />
+              ) : (
+                <span className="text-xl font-black text-primary">
+                  {companyInitials || 'BG'}
+                </span>
+              )}
+            </button>
+
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
+                  {companyDisplayName}
+                </h1>
+                {formData.firm_gstin_number ? (
+                  <button
+                    type="button"
+                    onClick={handleCopyGstin}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold hover:bg-emerald-500/15"
+                    title="Copy GSTIN"
+                  >
+                    <span>GSTIN: {formData.firm_gstin_number}</span>
+                    {copiedGstin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                ) : (
+                  <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-700 border-amber-500/30">
+                    Unregistered / Composition
+                  </Badge>
+                )}
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-mono bg-blue-500/10 text-blue-600 border-blue-500/30"
+                >
+                  {activeCompany?.fiscalYearLabel || 'FY 2026-27'}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground truncate">
+                My Company &amp; Business Hub • Executive Profile, Multi-Dimensional BI Analytics, Unified Google/2FA Security &amp; Live Channels
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setActiveTab('profile');
+                setIsEditMode(true);
+              }}
+              className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold gap-1.5 h-8"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit Business Profile</span>
+            </Button>
+            {isOwner && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setSwitchCompanyModalOpen(true)}
+                className="text-xs font-semibold gap-1.5 h-8"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5 text-primary" />
+                <span>Switch Company</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleExportBusinessCardPng}
+              className="text-xs font-semibold gap-1.5 h-8"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Export Business Card</span>
+            </Button>
+          </div>
         </div>
 
-        <div className="inline-flex flex-wrap items-center bg-secondary/70 p-1 rounded-xl border border-border text-xs font-medium gap-1">
+        {/* Single-Row Non-Wrapping 4-Tab Bar */}
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto bg-secondary/70 p-1 rounded-xl border border-border text-xs font-medium whitespace-nowrap">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
               activeTab === 'profile'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Building2 className="w-3.5 h-3.5" />
-            <span>Profile &amp; Overview</span>
+            <Building2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Profile Overview</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('health')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
               activeTab === 'health'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Analytics &amp; App Workings</span>
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>Business Analytics</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('security')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
               activeTab === 'security'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Accounts, Sync &amp; RBAC</span>
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Accounts &amp; Security</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('social')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
               activeTab === 'social'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Social &amp; Publisher</span>
+            <Share2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Social &amp; Channels</span>
           </button>
         </div>
-      </div>
+      </Card>
 
       {toast && (
         <div
@@ -709,347 +771,382 @@ export const MyCompanyView: React.FC = () => {
       )}
 
       {/* =========================================================================
-          TAB 1: EXECUTIVE COMPANY PROFILE SHOWCASE (READ-FIRST) + CLEAN EDIT MODE
+          TAB 1: SYMMETRIC PROFILE OVERVIEW + INTERACTIVE LOGO & QR LIGHTBOXES
       ========================================================================= */}
       {activeTab === 'profile' && !isEditMode && (
         <div className="space-y-6">
-          {/* Executive Hero Card */}
-          <Card className="p-6 bg-card border-border shadow-xs">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-              <div className="flex items-start sm:items-center gap-4 min-w-0">
-                <div className="w-20 h-20 rounded-2xl border border-border bg-secondary/40 flex items-center justify-center overflow-hidden shrink-0">
-                  {logoPreview ? (
-                    <img
-                      src={logoPreview}
-                      alt={companyDisplayName}
-                      className="w-full h-full object-contain p-1.5"
-                    />
-                  ) : (
-                    <span className="text-2xl font-black text-primary">
-                      {companyInitials || 'BG'}
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-black text-foreground truncate">
-                      {companyDisplayName}
-                    </h2>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] font-bold bg-blue-500/10 text-blue-600 border-blue-500/30"
-                    >
-                      {BUSINESS_TYPES[formData.firm_business_type ?? 1] || 'Retail'}
-                      {formData.firm_business_category ? ` • ${formData.firm_business_category}` : ''}
-                    </Badge>
-                  </div>
-
-                  {formData.extended?.legal_name && (
-                    <div className="text-xs text-muted-foreground">
-                      Legal Entity: <span className="font-semibold text-foreground">{formData.extended.legal_name}</span>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] pt-0.5">
-                    {formData.firm_gstin_number ? (
-                      <button
-                        type="button"
-                        onClick={handleCopyGstin}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 font-mono font-bold hover:bg-emerald-500/15"
-                        title="Click to copy GSTIN"
-                      >
-                        <span>GSTIN: {formData.firm_gstin_number}</span>
-                        {copiedGstin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      </button>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-semibold">
-                        Unregistered / Composition
-                      </span>
-                    )}
-
-                    {formData.extended?.pan_number && (
-                      <span className="px-2.5 py-1 rounded-md bg-secondary border border-border font-mono font-semibold text-foreground">
-                        PAN: {formData.extended.pan_number}
-                      </span>
-                    )}
-
-                    <span className="px-2.5 py-1 rounded-md bg-secondary border border-border font-semibold text-foreground">
-                      State: {formData.firm_state}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  onClick={() => setIsEditMode(true)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold gap-1.5"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Company Details</span>
-                </Button>
-
-                {isOwner && (
-                  <Button
+          {/* Symmetric 2-Column 4-Card Layout */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            {/* CARD 1: Core Business Identity & Statutory */}
+            <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-blue-600" />
+                    <span>Core Business Identity &amp; Statutory</span>
+                  </h3>
+                  <button
                     type="button"
-                    variant="outline"
-                    onClick={() => setCreateModalOpen(true)}
-                    className="text-xs font-semibold gap-1.5"
+                    onClick={() => setIsEditMode(true)}
+                    className="text-xs font-semibold text-primary hover:underline"
                   >
-                    <Plus className="w-3.5 h-3.5 text-primary" />
-                    <span>New Company</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-          </Card>
+                    Edit
+                  </button>
+                </div>
 
-          {/* Row 1: Contact & Address + Default Bank & Live UPI QR */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-blue-600" />
-                <span>Contact &amp; Registered Office</span>
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
-                    <Phone className="w-3 h-3" /> Primary Phone
-                  </div>
-                  <div className="font-mono font-semibold text-foreground">
-                    {formData.firm_phone || 'Not set'}
-                  </div>
-                  {formData.extended?.secondary_phone && (
-                    <div className="text-[11px] font-mono text-muted-foreground">
-                      Alt: {formData.extended.secondary_phone}
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setLogoLightboxOpen(true)}
+                    className={`${logoShapeClass} border border-border bg-secondary/40 flex items-center justify-center overflow-hidden shrink-0 hover:ring-2 hover:ring-primary/50 cursor-pointer`}
+                    title="Click to inspect / customize Company Logo"
+                  >
+                    {logoPreview ? (
+                      <img src={logoPreview} alt="Logo" className="w-full h-full object-contain p-1.5" />
+                    ) : (
+                      <ImageIcon className="w-7 h-7 text-muted-foreground/50" />
+                    )}
+                  </button>
+                  <div className="min-w-0 space-y-1 text-xs">
+                    <div className="font-bold text-sm text-foreground truncate">{companyDisplayName}</div>
+                    <div className="text-muted-foreground">
+                      Legal Entity:{' '}
+                      <span className="font-semibold text-foreground">
+                        {formData.extended?.legal_name || companyDisplayName}
+                      </span>
                     </div>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
-                    <Mail className="w-3 h-3" /> Official Email
-                  </div>
-                  <div className="font-semibold text-foreground break-all">
-                    {formData.firm_email || 'Not set'}
+                    <button
+                      type="button"
+                      onClick={() => setLogoLightboxOpen(true)}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Customize Logo Shape / Replace →
+                    </button>
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
-                    <Globe className="w-3 h-3" /> Website
+                <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                  <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">GSTIN</div>
+                    <div className="font-mono font-bold text-foreground mt-0.5 truncate">
+                      {formData.firm_gstin_number || 'Unregistered'}
+                    </div>
                   </div>
-                  <div className="font-semibold text-foreground break-all">
-                    {formData.extended?.website || 'Not configured'}
+                  <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">PAN Number</div>
+                    <div className="font-mono font-bold text-foreground mt-0.5">
+                      {formData.extended?.pan_number || 'Not set'}
+                    </div>
                   </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-muted-foreground">
-                    City &amp; PIN Code
+                  <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">State &amp; Code</div>
+                    <div className="font-semibold text-foreground mt-0.5 truncate">
+                      {formData.firm_state}
+                    </div>
                   </div>
-                  <div className="font-semibold text-foreground">
-                    {[formData.extended?.city, formData.firm_pincode].filter(Boolean).join(' — ') ||
-                      'Not set'}
+                  <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Category</div>
+                    <div className="font-semibold text-foreground mt-0.5 truncate">
+                      {BUSINESS_TYPES[formData.firm_business_type ?? 1] || 'Retail'} •{' '}
+                      {formData.firm_business_category || 'General'}
+                    </div>
                   </div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-secondary/30 border border-border text-xs">
-                <div className="text-[10px] font-bold uppercase text-muted-foreground mb-1">
-                  Registered Address
-                </div>
-                <div className="text-foreground whitespace-pre-line">
-                  {formData.firm_address || 'Add your registered business address in Edit mode.'}
                 </div>
               </div>
             </Card>
 
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-emerald-600" />
-                  <span>Default Bank &amp; Business UPI QR</span>
-                </h3>
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {bankAccounts.filter((b) => b.account_type === 1).length} Bank Ledger(s)
-                </Badge>
-              </div>
+            {/* CARD 2: Contact, Office, Web & Digital vCard QR */}
+            <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-blue-600" />
+                    <span>Contact, Office &amp; Business Card QR</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditMode(true)}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Edit
+                  </button>
+                </div>
 
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="space-y-2.5 text-xs flex-1 min-w-0">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Bank Name</div>
-                    <div className="font-semibold text-foreground">
-                      {formData.firm_bank_name || 'Not set'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Account Number</div>
-                    <div className="flex items-center gap-2 font-mono font-semibold text-foreground">
-                      <span>{maskedAccount(formData.firm_bank_account_number)}</span>
-                      {formData.firm_bank_account_number && (
-                        <button
-                          type="button"
-                          onClick={() => setShowFullAccountNo((v) => !v)}
-                          className="text-muted-foreground hover:text-foreground"
-                          title={showFullAccountNo ? 'Mask' : 'Reveal'}
-                        >
-                          {showFullAccountNo ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
+                <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs flex-1 min-w-0">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                        <Phone className="w-3 h-3" /> Phone
+                      </div>
+                      <div className="font-mono font-semibold text-foreground mt-0.5">
+                        {formData.firm_phone || 'Not set'}
+                      </div>
+                      {formData.extended?.secondary_phone && (
+                        <div className="text-[10px] font-mono text-muted-foreground">
+                          Alt: {formData.extended.secondary_phone}
+                        </div>
                       )}
                     </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-muted-foreground">IFSC</div>
-                      <div className="font-mono font-semibold text-foreground">
-                        {formData.firm_bank_ifsc_code || '—'}
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Official Email</div>
+                      <div className="font-semibold text-foreground break-all mt-0.5">
+                        {formData.firm_email || 'Not set'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] font-bold uppercase text-muted-foreground">UPI ID</div>
-                      <div className="font-mono font-semibold text-blue-600 truncate">
-                        {effectiveUpiId || 'Not set'}
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1">
+                        <Globe className="w-3 h-3" /> Website
+                      </div>
+                      <div className="font-semibold text-foreground break-all mt-0.5">
+                        {formData.extended?.website || 'Not configured'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">City &amp; PIN</div>
+                      <div className="font-semibold text-foreground mt-0.5">
+                        {[formData.extended?.city, formData.firm_pincode].filter(Boolean).join(' — ') || 'Not set'}
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2 p-2.5 rounded-lg bg-secondary/35 border border-border">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Registered Address</div>
+                      <div className="text-foreground whitespace-pre-line mt-0.5">
+                        {formData.firm_address || 'Add your registered business address in Edit mode.'}
                       </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Live Scannable UPI QR Box */}
-                <div className="p-3 rounded-xl bg-secondary/40 border border-border flex flex-col items-center justify-center shrink-0 min-w-[140px]">
-                  {upiQrDataUrl ? (
-                    <>
-                      <img
-                        src={upiQrDataUrl}
-                        alt="Business UPI QR"
-                        className="w-28 h-28 rounded-lg bg-white p-1 border border-border"
-                      />
-                      <span className="text-[10px] font-semibold text-emerald-600 mt-1.5">
-                        Scan to Pay via UPI
-                      </span>
-                    </>
-                  ) : (
-                    <div className="py-5 px-3 text-center space-y-1">
-                      <QrCode className="w-8 h-8 mx-auto text-muted-foreground/60" />
-                      <div className="text-[10px] text-muted-foreground">Add UPI ID to generate QR</div>
-                    </div>
-                  )}
+                  <div className="p-2.5 rounded-xl bg-secondary/30 border border-border flex flex-col items-center shrink-0 mx-auto sm:mx-0">
+                    <InteractiveQrCode
+                      value={vCardPayload}
+                      title={`${companyDisplayName} — Digital vCard`}
+                      subtitle="Scan with any phone camera to save business phone, email & address"
+                      captionText={formData.firm_phone || formData.firm_email || companyDisplayName}
+                      shareMessage={`${companyDisplayName}\nPhone: ${formData.firm_phone || '-'}\nEmail: ${formData.firm_email || '-'}\nAddress: ${formData.firm_address || '-'}`}
+                      fileName={`${companyDisplayName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-vcard-qr.png`}
+                      size={112}
+                    />
+                    <span className="text-[10px] font-semibold text-primary mt-1">Scan Digital Card</span>
+                  </div>
                 </div>
               </div>
             </Card>
-          </div>
 
-          {/* Row 2: Authorized Signatory & Prefixes + Quick Company Switcher */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-purple-600" />
-                <span>Voucher Prefixes &amp; Authorized Signatory</span>
-              </h3>
+            {/* CARD 3: Bank & UPI Settlement Desk */}
+            <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-emerald-600" />
+                    <span>Bank &amp; UPI Settlement Desk</span>
+                  </h3>
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {bankAccounts.filter((b) => b.account_type === 1).length} Bank Ledger(s)
+                  </Badge>
+                </div>
 
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="space-y-3 text-xs flex-1">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
-                        Invoice Prefix
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-2.5 text-xs flex-1 min-w-0">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Bank Name</div>
+                      <div className="font-semibold text-foreground">{formData.firm_bank_name || 'Not set'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Account Number</div>
+                      <div className="flex items-center gap-2 font-mono font-semibold text-foreground">
+                        <span>{maskedAccount(formData.firm_bank_account_number)}</span>
+                        {formData.firm_bank_account_number && (
+                          <button
+                            type="button"
+                            onClick={() => setShowFullAccountNo((v) => !v)}
+                            className="text-muted-foreground hover:text-foreground"
+                            title={showFullAccountNo ? 'Mask' : 'Reveal'}
+                          >
+                            {showFullAccountNo ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
                       </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-muted-foreground">IFSC Code</div>
+                        <div className="font-mono font-semibold text-foreground">
+                          {formData.firm_bank_ifsc_code || '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-muted-foreground">Business UPI ID</div>
+                        <div className="font-mono font-semibold text-blue-600 truncate">
+                          {effectiveUpiId || 'Not set'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 pt-1 cursor-pointer text-[11px] font-medium text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={showUpiOnInvoices}
+                        onChange={(e) => void handleToggleShowUpiOnInvoice(e.target.checked)}
+                        className="rounded accent-emerald-600"
+                      />
+                      <span>Show Scannable UPI QR on Printed &amp; PDF Invoices</span>
+                    </label>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-secondary/35 border border-border flex flex-col items-center justify-center shrink-0 min-w-[140px] mx-auto sm:mx-0">
+                    {upiQrDataUrl ? (
+                      <>
+                        <InteractiveQrCode
+                          src={upiQrDataUrl}
+                          title={`${companyDisplayName} — Business UPI QR`}
+                          subtitle="Scan with GPay, PhonePe, Paytm, or BHIM (click to enlarge)"
+                          captionText={`UPI ID: ${effectiveUpiId}`}
+                          shareMessage={`Pay ${companyDisplayName} directly via UPI: ${effectiveUpiId}`}
+                          fileName={`${companyDisplayName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-upi-qr.png`}
+                          size={112}
+                        />
+                        <span className="text-[10px] font-semibold text-emerald-600 mt-1">
+                          Click QR to Enlarge
+                        </span>
+                      </>
+                    ) : (
+                      <div className="py-5 px-3 text-center space-y-1">
+                        <QrCode className="w-8 h-8 mx-auto text-muted-foreground/60" />
+                        <div className="text-[10px] text-muted-foreground">Add UPI ID to generate QR</div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            {/* CARD 4: Invoice Branding, Signatory & Custom Metadata Fields */}
+            <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-purple-600" />
+                    <span>Invoice Branding, Signatory &amp; Custom Fields</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingCustomFields((v) => !v)}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    {editingCustomFields ? 'Close Editor' : 'Customize Fields'}
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="grid grid-cols-2 gap-3 text-xs flex-1 w-full">
+                    <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Invoice Prefix</div>
                       <div className="font-mono font-bold text-foreground mt-0.5">
                         {formData.firm_invoice_prefix || 'INV'}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-secondary/40 border border-border">
-                      <div className="text-[10px] font-bold uppercase text-muted-foreground">
-                        Tax Invoice Prefix
-                      </div>
+                    <div className="p-2.5 rounded-lg bg-secondary/35 border border-border">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Tax Prefix</div>
                       <div className="font-mono font-bold text-foreground mt-0.5">
                         {formData.firm_tax_invoice_prefix || 'TAX'}
                       </div>
                     </div>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Logo, UPI QR &amp; Authorized Signature automatically sync into your 15 Invoice &amp; Thermal Print templates.
-                  </p>
+
+                  <div className="p-2.5 rounded-xl bg-secondary/30 border border-border flex flex-col items-center justify-center min-w-[155px] min-h-[90px] mx-auto sm:mx-0">
+                    {signaturePreview ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQrLightbox({
+                            title: `${companyDisplayName} — Authorized Signature`,
+                            subtitle: 'Auto-stamped on PDF and printed tax invoices',
+                            src: signaturePreview,
+                            fileName: 'authorized-signature.png',
+                          })
+                        }
+                        className="cursor-pointer hover:opacity-85"
+                        title="Click to enlarge signature"
+                      >
+                        <img
+                          src={signaturePreview}
+                          alt="Authorized Signature"
+                          className="max-h-14 max-w-[135px] object-contain"
+                        />
+                      </button>
+                    ) : (
+                      <label className="text-center text-muted-foreground cursor-pointer hover:text-primary">
+                        <PenTool className="w-5 h-5 mx-auto mb-1 opacity-60" />
+                        <span className="text-[10px] font-semibold">Upload Signature</span>
+                        <input type="file" accept="image/*" onChange={handleSignatureUpload} className="hidden" />
+                      </label>
+                    )}
+                  </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-secondary/30 border border-border flex flex-col items-center justify-center min-w-[160px] min-h-[100px]">
-                  {signaturePreview ? (
-                    <img
-                      src={signaturePreview}
-                      alt="Authorized Signature"
-                      className="max-h-16 max-w-[140px] object-contain"
-                    />
-                  ) : (
-                    <div className="text-center text-muted-foreground">
-                      <PenTool className="w-6 h-6 mx-auto mb-1 opacity-60" />
-                      <div className="text-[10px]">No signature uploaded</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </Card>
-
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <ArrowRightLeft className="w-4 h-4 text-blue-600" />
-                  <span>Registered Companies ({companies.length})</span>
-                </h3>
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => setCreateModalOpen(true)}
-                    className="text-xs font-semibold text-primary hover:underline"
-                  >
-                    + Create Company
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                {companies.map((c) => {
-                  const isActive = c.id === activeCompany?.id;
-                  return (
-                    <div
-                      key={c.id}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between text-xs ${
-                        isActive
-                          ? 'bg-blue-500/10 border-blue-500/40'
-                          : 'bg-secondary/30 border-border'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-foreground truncate flex items-center gap-1.5">
-                          <span>{c.name}</span>
-                          {c.fiscalYearLabel && (
-                            <span className="text-[10px] font-mono text-muted-foreground">
-                              ({c.fiscalYearLabel})
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground truncate">
-                          {c.state} {c.gstin ? `• ${c.gstin}` : ''}
-                        </div>
+                {/* Up to 3 Customizable Business Metadata Fields */}
+                {editingCustomFields ? (
+                  <div className="space-y-2 pt-2 border-t border-border/60 text-xs">
+                    {customFields.map((cf, idx) => (
+                      <div key={cf.id} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={cf.visible}
+                          onChange={(e) => {
+                            const next = [...customFields];
+                            next[idx] = { ...cf, visible: e.target.checked };
+                            setCustomFields(next);
+                          }}
+                          className="rounded accent-primary"
+                        />
+                        <input
+                          type="text"
+                          value={cf.label}
+                          onChange={(e) => {
+                            const next = [...customFields];
+                            next[idx] = { ...cf, label: e.target.value };
+                            setCustomFields(next);
+                          }}
+                          placeholder="Field label"
+                          className="w-36 bg-secondary/40 border border-border rounded p-1.5 text-xs font-semibold"
+                        />
+                        <input
+                          type="text"
+                          value={cf.value}
+                          onChange={(e) => {
+                            const next = [...customFields];
+                            next[idx] = { ...cf, value: e.target.value };
+                            setCustomFields(next);
+                          }}
+                          placeholder="Value (e.g. UDYAM-KA-...)"
+                          className="flex-1 bg-secondary/40 border border-border rounded p-1.5 text-xs"
+                        />
                       </div>
-                      {isActive ? (
-                        <Badge className="bg-blue-600 text-white text-[10px]">Active</Badge>
-                      ) : isOwner ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void switchCompany(c.id)}
-                          className="h-7 text-[11px]"
-                        >
-                          Switch
-                        </Button>
-                      ) : null}
+                    ))}
+                    <div className="flex justify-end gap-2 pt-1">
+                      <Button size="sm" variant="outline" onClick={() => setEditingCustomFields(false)} className="h-7 text-[11px]">
+                        Cancel
+                      </Button>
+                      <Button size="sm" onClick={() => void handleSaveCustomFields()} className="h-7 text-[11px] bg-primary text-white">
+                        Save Metadata
+                      </Button>
                     </div>
-                  );
-                })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/60 text-xs">
+                    {customFields
+                      .filter((f) => f.visible)
+                      .map((cf) => (
+                        <div key={cf.id} className="p-2 rounded-lg bg-secondary/25 border border-border">
+                          <div className="text-[10px] font-bold uppercase text-muted-foreground truncate">
+                            {cf.label}
+                          </div>
+                          <div className="font-mono font-semibold text-foreground truncate mt-0.5">
+                            {cf.value || 'Not added'}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
             </Card>
           </div>
@@ -1426,533 +1523,36 @@ export const MyCompanyView: React.FC = () => {
       )}
 
       {/* =========================================================================
-          TAB 3: ACCOUNTS, CLOUD SYNC & STAFF RBAC
+          TAB 3: CENTRAL GOOGLE, NON-COLLIDING 2FA & UNIFORM RBAC ACCOUNTS
       ========================================================================= */}
       {activeTab === 'security' && (
-        <div className="space-y-6">
-          {secMessage && (
-            <div
-              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
-                secMessage.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {secMessage.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-              )}
-              <span>{secMessage.text}</span>
-            </div>
-          )}
-
-          {/* Row 1: Google Cloud Account + Multi-PC Sync Quick Switcher */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <Cloud className="w-4 h-4 text-blue-600" />
-                  <span>Connected Google Account &amp; Drive Backup</span>
-                </h3>
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => setIsCredModalOpen(true)}
-                    className="text-[11px] font-semibold text-primary hover:underline"
-                  >
-                    Configure OAuth / SMTP
-                  </button>
-                )}
-              </div>
-
-              {googleStatus?.isConnected ? (
-                <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/30 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {googleStatus.user?.picture || googleStatus.picture ? (
-                      <img
-                        src={googleStatus.user?.picture || googleStatus.picture}
-                        alt={googleStatus.user?.name || googleStatus.name || 'Google'}
-                        className="w-10 h-10 rounded-full border border-border shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center shrink-0">
-                        {(googleStatus.user?.email || googleStatus.email || 'G')[0].toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0 text-xs">
-                      <div className="font-bold text-foreground truncate">
-                        {googleStatus.user?.name || googleStatus.name || 'Google Cloud User'}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        {googleStatus.user?.email || googleStatus.email}
-                      </div>
-                    </div>
-                  </div>
-                  <Badge className="bg-emerald-600 text-white text-[10px]">Connected</Badge>
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-xl bg-secondary/40 border border-border text-xs text-muted-foreground">
-                  Sign in with Google to enable encrypted Drive backups &amp; cloud Multi-PC delta sync.
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                {googleStatus?.isConnected ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={googleBusy}
-                      onClick={handleGoogleBackupNow}
-                      className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold"
-                    >
-                      Backup to Drive Now
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={googleBusy}
-                      onClick={() => handleGoogleConnectOrSwitch(true)}
-                      className="text-xs"
-                    >
-                      Switch Google Account
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      disabled={googleBusy}
-                      onClick={handleGoogleSignOut}
-                      className="text-xs"
-                    >
-                      Sign Out Google
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={googleBusy}
-                    onClick={() => handleGoogleConnectOrSwitch(false)}
-                    className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold"
-                  >
-                    Sign In with Google
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setCurrentRoute('sync-backup')}
-                  className="text-xs text-primary ml-auto"
-                >
-                  Open Sync &amp; Backups &rarr;
-                </Button>
-              </div>
-            </Card>
-
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <Wifi className="w-4 h-4 text-emerald-600" />
-                  <span>Multi-PC Live Sync Mode</span>
-                </h3>
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  {syncStatus?.config?.deviceName || 'This PC'}
-                </Badge>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {SYNC_MODE_OPTIONS.map((opt) => {
-                  const active = (syncStatus?.config?.syncMode || 'OFFLINE') === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={syncBusy || !isOwner}
-                      onClick={() => handleChangeSyncMode(opt.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-all ${
-                        active
-                          ? 'bg-blue-600/10 border-blue-600 text-foreground'
-                          : 'bg-secondary/30 border-border text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <div className="text-xs font-bold flex items-center justify-between">
-                        <span>{opt.label}</span>
-                        {active && <Check className="w-3.5 h-3.5 text-blue-600" />}
-                      </div>
-                      <div className="text-[10px] mt-0.5">{opt.desc}</div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
-                <span>
-                  Pending outbox:{' '}
-                  <strong className="text-foreground">
-                    {(syncStatus?.pendingLanCount || 0) + (syncStatus?.pendingDriveCount || 0)}
-                  </strong>{' '}
-                  • Connected LAN clients:{' '}
-                  <strong className="text-foreground">{syncStatus?.lanConnectedClientsCount || 0}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentRoute('sync-backup')}
-                  className="text-primary font-semibold hover:underline"
-                >
-                  LAN PIN Pairing &rarr;
-                </button>
-              </div>
-            </Card>
-          </div>
-
-          {/* Row 2: Active Security (2FA + Lock PIN) & Full Staff RBAC Manager */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-blue-600" />
-                  <span>2FA &amp; Quick Lock Security</span>
-                </h3>
-                <div className="flex items-center gap-2">
-                  <Badge
-                    variant="outline"
-                    className={`text-[10px] font-bold ${
-                      currentUser?.two_factor_enabled
-                        ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
-                        : 'bg-amber-500/10 text-amber-600 border-amber-500/30'
-                    }`}
-                  >
-                    {currentUser?.two_factor_enabled
-                      ? `2FA: ${currentUser.two_factor_method || 'TOTP'}`
-                      : '2FA Disabled'}
-                  </Badge>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => logout()}
-                    className="h-7 text-[11px] gap-1 text-rose-600 border-rose-500/30 hover:bg-rose-500/10"
-                  >
-                    <LogOut className="w-3 h-3" />
-                    <span>Sign Out</span>
-                  </Button>
-                </div>
-              </div>
-
-              {/* Active Session + Lock PIN */}
-              <div className="p-3 rounded-xl bg-secondary/40 border border-border text-xs flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-foreground">
-                    Signed in as {currentUser?.username || 'Owner'}{' '}
-                    <span className="text-[10px] text-primary font-bold">({currentUser?.role})</span>
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {currentUser?.email || 'No verified recovery email linked'}
-                    {currentUser?.email_verified && (
-                      <span className="ml-1.5 text-emerald-600 font-semibold">(Verified)</span>
-                    )}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => lockScreen()}
-                  className="h-7 text-[11px] gap-1"
-                >
-                  <Lock className="w-3 h-3" />
-                  <span>Lock Screen</span>
-                </Button>
-              </div>
-
-              <form onSubmit={handleSaveMasterPin} className="flex items-center gap-2 text-xs">
-                <KeyRound className="w-4 h-4 text-amber-600 shrink-0" />
-                <input
-                  type="password"
-                  maxLength={6}
-                  placeholder="Set 4-6 digit Quick Lock PIN"
-                  value={masterPinInput}
-                  onChange={(e) => setMasterPinInput(e.target.value.replace(/\D/g, ''))}
-                  className="flex-1 bg-secondary/40 border border-border rounded-lg p-2 font-mono text-xs"
-                />
-                <Button type="submit" size="sm" variant="outline" className="text-xs h-8">
-                  Update PIN
-                </Button>
-              </form>
-
-              {/* Authenticator TOTP */}
-              <div className="space-y-3 pt-2 border-t border-border/60 text-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-semibold text-foreground">
-                    <Smartphone className="w-4 h-4 text-primary" />
-                    <span>Authenticator App (Google / Microsoft / Authy)</span>
-                  </div>
-                  {!totpQrDataUrl && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={secBusy}
-                      onClick={handleStartTotp}
-                      className="text-xs h-7"
-                    >
-                      {currentUser?.two_factor_enabled && currentUser.two_factor_method === 'TOTP'
-                        ? 'Reconfigure QR'
-                        : 'Setup TOTP QR'}
-                    </Button>
-                  )}
-                </div>
-
-                {totpQrDataUrl && (
-                  <form
-                    onSubmit={handleVerifyEnableTotp}
-                    className="p-3.5 rounded-xl bg-secondary/30 border border-border space-y-3"
-                  >
-                    <div className="flex flex-col sm:flex-row gap-4 items-center">
-                      <img
-                        src={totpQrDataUrl}
-                        alt="TOTP QR Code"
-                        className="w-32 h-32 rounded-xl border border-border bg-white p-1.5 shrink-0"
-                      />
-                      <div className="space-y-1.5 text-[11px] text-muted-foreground">
-                        <p className="font-semibold text-foreground">Scan QR or enter secret manually:</p>
-                        <div className="p-2 rounded bg-background border border-border font-mono text-[10px] text-foreground break-all select-all">
-                          {totpManualSecret}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        placeholder="6-digit code"
-                        value={totpVerifyCode}
-                        onChange={(e) => setTotpVerifyCode(e.target.value.replace(/\D/g, ''))}
-                        className="w-36 bg-background border border-border rounded-lg p-2 font-mono text-center tracking-widest text-sm"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={secBusy || totpVerifyCode.length !== 6}
-                        className="bg-emerald-600 text-white"
-                      >
-                        Activate TOTP
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setTotpQrDataUrl(null);
-                          setTotpManualSecret(null);
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </div>
-
-              {/* Email OTP Recovery */}
-              <div className="space-y-2.5 text-xs pt-2 border-t border-border/60">
-                <div className="flex items-center gap-2 font-semibold text-foreground">
-                  <Mail className="w-4 h-4 text-primary" />
-                  <span>Live Email OTP &amp; Recovery</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="email"
-                    placeholder="owner@gmail.com"
-                    value={recoveryEmail}
-                    onChange={(e) => setRecoveryEmail(e.target.value)}
-                    className="flex-1 bg-secondary/40 border border-border rounded-lg p-2 text-foreground focus:outline-none"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={secBusy}
-                    onClick={handleSendEmailVerifyOtp}
-                    className="text-xs shrink-0"
-                  >
-                    Send OTP
-                  </Button>
-                </div>
-
-                {otpSent && (
-                  <div className="p-3 bg-secondary/30 border border-border rounded-lg space-y-2">
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder="000000"
-                        value={enteredOtp}
-                        onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                        className="w-32 bg-background border border-border rounded p-1.5 font-mono text-center tracking-widest text-sm"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={secBusy || enteredOtp.length !== 6}
-                        onClick={() => handleConfirmEmail2FA(true)}
-                        className="bg-emerald-600 text-white text-xs"
-                      >
-                        Enable Email 2FA
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={secBusy || enteredOtp.length !== 6}
-                        onClick={() => handleConfirmEmail2FA(false)}
-                        className="text-xs"
-                      >
-                        Verify Only
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {currentUser?.two_factor_enabled && (
-                  <form onSubmit={handleDisable2FA} className="pt-2 flex items-center gap-2">
-                    <input
-                      type="password"
-                      placeholder="Current password or 6-digit TOTP"
-                      value={disableSecretInput}
-                      onChange={(e) => setDisableSecretInput(e.target.value)}
-                      className="flex-1 bg-secondary/40 border border-border rounded-lg p-2 text-xs"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="danger"
-                      disabled={secBusy || !disableSecretInput.trim()}
-                    >
-                      Disable 2FA
-                    </Button>
-                  </form>
-                )}
-              </div>
-            </Card>
-
-            {/* Full RBAC Staff & Instant Operator Switcher */}
-            <Card className="p-5 bg-card border-border shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <div>
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <Users className="w-4 h-4 text-purple-600" />
-                    <span>Authorized Staff &amp; 4-Tier RBAC ({users.length})</span>
-                  </h3>
-                  <p className="text-[11px] text-muted-foreground">
-                    Switch active counter operator in 1 click or edit credentials &amp; role limits.
-                  </p>
-                </div>
-                {isOwner && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      setEditingStaffUser(null);
-                      setStaffModalOpen(true);
-                    }}
-                    className="text-xs h-7 gap-1 bg-blue-600 hover:bg-blue-700 text-white font-bold"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Staff</span>
-                  </Button>
-                )}
-              </div>
-
-              <div className="divide-y divide-border/60 max-h-[430px] overflow-y-auto pr-1">
-                {users.map((u) => {
-                  const isCurrent = u.user_id === currentUser?.user_id;
-                  const meta = ROLE_METADATA_MAP[normalizeRole(u.role)];
-                  return (
-                    <div
-                      key={u.user_id}
-                      className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-foreground flex items-center gap-1.5">
-                          <span className="truncate">{u.username}</span>
-                          {isCurrent && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white font-bold">
-                              ACTIVE
-                            </span>
-                          )}
-                          {u.two_factor_enabled && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 font-semibold">
-                              2FA
-                            </span>
-                          )}
-                          {!u.is_active && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 font-semibold">
-                              Inactive
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5 truncate">
-                          {meta?.label || u.role} •{' '}
-                          {u.counter_terminal_name ? `${u.counter_terminal_name} • ` : ''}
-                          {u.has_password ? 'Password' : 'Fast Tap'} &bull;{' '}
-                          {u.has_pin ? 'PIN Protected' : 'No PIN'}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!isCurrent && u.is_active && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={switchBusy}
-                            onClick={() => void handleSwitchOperator(u)}
-                            className="h-7 text-[11px] gap-1"
-                          >
-                            <UserCheck className="w-3 h-3 text-emerald-600" />
-                            <span>Switch</span>
-                          </Button>
-                        )}
-                        {isOwner && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEditingStaffUser(u);
-                              setStaffModalOpen(true);
-                            }}
-                            className="h-7 text-[11px] px-2"
-                            title="Edit / Reset Password"
-                          >
-                            <Edit3 className="w-3 h-3" />
-                          </Button>
-                        )}
-                        {isOwner && u.role !== 'OWNER' && !isCurrent && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleDeleteStaffUser(u)}
-                            className="h-7 px-2 text-rose-600 hover:text-rose-700"
-                            title="Delete Staff User"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          </div>
-        </div>
+        <AccountSecurityTab
+          currentUser={currentUser}
+          users={users}
+          isOwner={isOwner}
+          googleStatus={googleStatus}
+          googleBusy={googleBusy}
+          syncStatus={syncStatus}
+          syncBusy={syncBusy}
+          onGoogleConnectOrSwitch={handleGoogleConnectOrSwitch}
+          onGoogleBackupNow={handleGoogleBackupNow}
+          onGoogleSignOut={handleGoogleSignOut}
+          onChangeSyncMode={handleChangeSyncMode}
+          onRefreshState={loadAccountAndSyncState}
+          onSwitchOperator={handleSwitchOperator}
+          onOpenAddStaff={() => {
+            setEditingStaffUser(null);
+            setStaffModalOpen(true);
+          }}
+          onEditStaffUser={(u) => {
+            setEditingStaffUser(u);
+            setStaffModalOpen(true);
+          }}
+          onOpenCredModal={() => setIsCredModalOpen(true)}
+          onUpdateCurrentUser={setCurrentUser}
+          onUpdateUserPin={setUserPin}
+          onNotify={notify}
+        />
       )}
 
       {/* =========================================================================
@@ -2031,6 +1631,197 @@ export const MyCompanyView: React.FC = () => {
               >
                 Confirm Switch
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Company Logo Lightbox Modal */}
+      {logoLightboxOpen && (
+        <div
+          onClick={() => setLogoLightboxOpen(false)}
+          className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl text-foreground"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h3 className="text-base font-extrabold">{companyDisplayName} — Company Logo</h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Synced across Invoices, Online Store, Posters &amp; Digital Cards
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogoLightboxOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex justify-center">
+              <div
+                className={`${
+                  logoShape === 'circle'
+                    ? 'w-48 h-48 rounded-full'
+                    : logoShape === 'banner'
+                      ? 'w-72 h-40 rounded-2xl'
+                      : 'w-48 h-48 rounded-2xl'
+                } border border-border bg-white p-4 flex items-center justify-center overflow-hidden shadow-xs`}
+              >
+                {logoPreview ? (
+                  <img src={logoPreview} alt="Company Logo" className="w-full h-full object-contain" />
+                ) : (
+                  <div className="text-center text-muted-foreground">
+                    <ImageIcon className="w-12 h-12 mx-auto mb-1 opacity-50" />
+                    <span className="text-xs font-semibold">No Logo Uploaded</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Logo Display Shape
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ['square', 'Rounded Square'],
+                    ['circle', 'Circle'],
+                    ['banner', 'Full Banner'],
+                  ] as const
+                ).map(([shape, lbl]) => (
+                  <button
+                    key={shape}
+                    type="button"
+                    onClick={() => void handleSaveLogoShape(shape)}
+                    className={`py-2 px-2.5 rounded-lg border font-semibold transition-all ${
+                      logoShape === shape
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-secondary/40 text-foreground border-border hover:bg-secondary'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <label className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-bold cursor-pointer hover:opacity-90">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{logoPreview ? 'Replace Logo' : 'Upload Logo'}</span>
+                <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!logoPreview}
+                onClick={handleDownloadLogoPng}
+                className="h-9 text-xs gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PNG</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!logoPreview}
+                onClick={() => void handleRemoveLogo()}
+                className="h-9 text-xs gap-1.5 text-rose-600 border-rose-500/30"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Switch Company Quick Modal */}
+      {switchCompanyModalOpen && (
+        <div
+          onClick={() => setSwitchCompanyModalOpen(false)}
+          className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card border border-border rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-foreground"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="text-sm font-bold flex items-center gap-2">
+                <ArrowRightLeft className="w-4 h-4 text-primary" />
+                <span>Registered Companies ({companies.length})</span>
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSwitchCompanyModalOpen(false);
+                    setCreateModalOpen(true);
+                  }}
+                  className="text-xs font-bold text-primary hover:underline"
+                >
+                  + New Company
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSwitchCompanyModalOpen(false)}
+                  className="text-muted-foreground"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {companies.map((c) => {
+                const isActive = c.id === activeCompany?.id;
+                return (
+                  <div
+                    key={c.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
+                      isActive ? 'bg-blue-500/10 border-blue-500/40' : 'bg-secondary/30 border-border'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-foreground truncate">
+                        {c.name}{' '}
+                        {c.fiscalYearLabel && (
+                          <span className="text-[10px] font-mono text-muted-foreground">
+                            ({c.fiscalYearLabel})
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground truncate">
+                        {c.state} {c.gstin ? `• ${c.gstin}` : ''}
+                      </div>
+                    </div>
+                    {isActive ? (
+                      <Badge className="bg-blue-600 text-white text-[10px]">Active</Badge>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSwitchCompanyModalOpen(false);
+                          void switchCompany(c.id);
+                        }}
+                        className="h-7 text-[11px]"
+                      >
+                        Switch
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

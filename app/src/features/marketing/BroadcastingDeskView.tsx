@@ -29,6 +29,7 @@ import QRCode from 'qrcode';
 import { Button } from '../../components/ui/button';
 import { usePartyStore } from '../../store/party.store';
 import { useMarketingSharedStore } from '../../store/marketing.store';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 import {
   InvoiceDispatchRow,
   MarketingCampaignRecord,
@@ -1060,11 +1061,25 @@ export const BroadcastingDeskView: React.FC = () => {
                 {attachedMedia && (
                   <div className="flex items-center gap-3 p-2.5 rounded-lg bg-muted/40 border border-border">
                     {attachedPreviewUrl && (
-                      <img
-                        src={attachedPreviewUrl}
-                        alt="Attached preview"
-                        className="w-14 h-14 object-cover rounded border border-border"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          useQrLightboxStore.getState().openQrLightbox({
+                            title: attachedMedia.filename || 'Attached Media / UPI QR',
+                            subtitle: 'Click-to-enlarge broadcast attachment preview',
+                            src: attachedPreviewUrl,
+                            fileName: attachedMedia.filename || 'broadcast-media.png',
+                          })
+                        }
+                        className="shrink-0 group relative cursor-pointer"
+                        title="Click to enlarge"
+                      >
+                        <img
+                          src={attachedPreviewUrl}
+                          alt="Attached preview"
+                          className="w-14 h-14 object-cover rounded border border-border group-hover:ring-2 group-hover:ring-primary/50"
+                        />
+                      </button>
                     )}
                     <div className="min-w-0 text-xs">
                       <div className="font-bold text-foreground truncate">

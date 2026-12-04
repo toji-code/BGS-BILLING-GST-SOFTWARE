@@ -66,6 +66,7 @@ export const LoginScreen: React.FC = () => {
   // Password recovery state
   const [resetEmail, setResetEmail] = useState('');
   const [resetOtp, setResetOtp] = useState('');
+  const [resetCredType, setResetCredType] = useState<'PASSWORD' | 'PIN_4' | 'PIN_6'>('PASSWORD');
   const [resetNewPwd, setResetNewPwd] = useState('');
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [resetLoading, setResetLoading] = useState(false);
@@ -143,7 +144,7 @@ export const LoginScreen: React.FC = () => {
     try {
       const res = await window.api.sendPasswordResetOtp(resetEmail);
       if (res.success) {
-        setResetMessage(`A 6-digit recovery code was sent to ${resetEmail.trim()}. Expires in 5 minutes.`);
+        setResetMessage(`A 6-digit recovery code was sent to ${resetEmail.trim()}. Expires in 10 minutes.`);
         setMode('reset');
       } else {
         setLocalError(res.error || 'Failed to dispatch password reset OTP.');
@@ -164,11 +165,12 @@ export const LoginScreen: React.FC = () => {
         email: resetEmail,
         otp: resetOtp,
         newPassword: resetNewPwd,
+        credentialType: resetCredType,
       });
       if (res.success) {
-        setResetMessage('Password updated successfully! Sign in with your new password.');
+        setResetMessage('Login credential updated successfully! Sign in with your new credential.');
         setMode('login');
-        setIdentifier(resetEmail.trim());
+        if (resetEmail.trim()) setIdentifier(resetEmail.trim());
         setPassword('');
         setResetOtp('');
         setResetNewPwd('');
@@ -248,12 +250,16 @@ export const LoginScreen: React.FC = () => {
                 )}
                 <div>
                   <p className="font-semibold text-foreground">
-                    {pending2FA.method === 'TOTP'
+                    {pending2FA.method === 'BOTH'
+                      ? '2FA Verification Required (Authenticator or Email OTP)'
+                      : pending2FA.method === 'TOTP'
                       ? 'Authenticator App Code Required'
                       : 'Email Verification Code Sent'}
                   </p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {pending2FA.method === 'TOTP'
+                    {pending2FA.method === 'BOTH'
+                      ? `Enter EITHER your 6-digit Authenticator App code OR the Email OTP sent to ${pending2FA.maskedEmail || 'your inbox'}.`
+                      : pending2FA.method === 'TOTP'
                       ? 'Open Google Authenticator / Microsoft Authenticator / Authy and enter your 6-digit rolling code.'
                       : `Enter the live 6-digit OTP emailed to ${pending2FA.maskedEmail || 'your inbox'}.`}
                   </p>
@@ -297,7 +303,7 @@ export const LoginScreen: React.FC = () => {
                   <span>Back to Login</span>
                 </button>
 
-                {pending2FA.method === 'EMAIL' && (
+                {(pending2FA.method === 'EMAIL' || pending2FA.method === 'BOTH') && (
                   <button
                     type="button"
                     disabled={isLoading}
@@ -432,10 +438,10 @@ export const LoginScreen: React.FC = () => {
             /* STATE 3A: FORGOT PASSWORD REQUEST OTP */
             <form onSubmit={handleSendResetOtp} className="space-y-4 text-xs">
               <p className="text-muted-foreground leading-relaxed">
-                Enter your registered account email to receive a live 6-digit recovery code via Gmail / SMTP.
+                Enter your registered account email or configured Security Recovery Email to receive a 6-digit OTP (or proceed directly if using your offline Master Recovery Key).
               </p>
               <div>
-                <label className="block font-semibold mb-1">Registered Email *</label>
+                <label className="block font-semibold mb-1">Registered / Recovery Email *</label>
                 <input
                   type="email"
                   required
@@ -446,9 +452,19 @@ export const LoginScreen: React.FC = () => {
                 />
               </div>
 
-              <Button type="submit" disabled={resetLoading} className="w-full h-10 font-bold">
-                {resetLoading ? 'Sending OTP...' : 'Send 6-Digit Recovery OTP'}
-              </Button>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={resetLoading} className="flex-1 h-10 font-bold">
+                  {resetLoading ? 'Sending OTP...' : 'Send 6-Digit Recovery OTP'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setMode('reset')}
+                  className="h-10 text-xs font-semibold"
+                >
+                  Use Recovery Key
+                </Button>
+              </div>
 
               <button
                 type="button"
@@ -466,31 +482,75 @@ export const LoginScreen: React.FC = () => {
             /* STATE 3B: VERIFY OTP & SET NEW PASSWORD */
             <form onSubmit={handleConfirmReset} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold mb-1">6-Digit Email OTP *</label>
+                <label className="block font-semibold mb-1">6-Digit Email OTP or Master Recovery Key *</label>
                 <input
                   type="text"
                   required
-                  maxLength={6}
                   value={resetOtp}
-                  onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
-                  placeholder="000000"
-                  className="w-full py-2 px-3 rounded-xl bg-background border border-border text-center font-mono text-lg font-bold tracking-widest"
+                  onChange={(e) => setResetOtp(e.target.value)}
+                  placeholder="000000 or BGS-XXXX-XXXX-XXXX"
+                  className="w-full py-2 px-3 rounded-xl bg-background border border-border text-center font-mono text-sm font-bold tracking-wider"
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">New Password (min 8 chars) *</label>
+                <label className="block font-semibold mb-1">New Credential Format</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['PASSWORD', 'Password'],
+                      ['PIN_4', '4-Digit PIN'],
+                      ['PIN_6', '6-Digit PIN'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        setResetCredType(val);
+                        setResetNewPwd('');
+                      }}
+                      className={`py-1.5 rounded-lg border text-[11px] font-bold ${
+                        resetCredType === val
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-secondary/40 text-muted-foreground border-border'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">
+                  {resetCredType === 'PIN_4'
+                    ? 'New 4-Digit PIN *'
+                    : resetCredType === 'PIN_6'
+                    ? 'New 6-Digit PIN *'
+                    : 'New Custom Password (min 4 chars) *'}
+                </label>
                 <input
-                  type="password"
+                  type={resetCredType === 'PASSWORD' ? 'password' : 'text'}
+                  inputMode={resetCredType === 'PASSWORD' ? 'text' : 'numeric'}
+                  maxLength={resetCredType === 'PIN_4' ? 4 : resetCredType === 'PIN_6' ? 6 : undefined}
                   required
-                  minLength={8}
                   value={resetNewPwd}
-                  onChange={(e) => setResetNewPwd(e.target.value)}
-                  placeholder="Enter strong new password"
+                  onChange={(e) =>
+                    setResetNewPwd(
+                      resetCredType === 'PASSWORD' ? e.target.value : e.target.value.replace(/\D/g, '')
+                    )
+                  }
+                  placeholder={
+                    resetCredType === 'PIN_4'
+                      ? '••••'
+                      : resetCredType === 'PIN_6'
+                      ? '••••••'
+                      : 'Enter new password'
+                  }
                   className="w-full py-2 px-3 rounded-xl bg-background border border-border"
                 />
               </div>
-              <Button type="submit" disabled={resetLoading || resetOtp.length !== 6} className="w-full h-10 font-bold">
-                {resetLoading ? 'Updating...' : 'Verify OTP & Reset Password'}
+              <Button type="submit" disabled={resetLoading || !resetOtp.trim() || !resetNewPwd.trim()} className="w-full h-10 font-bold">
+                {resetLoading ? 'Updating...' : 'Verify & Reset Login Credential'}
               </Button>
               <button
                 type="button"

@@ -24,6 +24,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { InteractiveQrCode } from '../../components/shared/InteractiveQrCode';
 import { useAppSettingsStore } from '../../store/settings.store';
 import {
   WhatsAppAutomationSettings,
@@ -285,15 +286,15 @@ export const WhatsAppConnectView: React.FC = () => {
               <div className="rounded-xl border border-border bg-muted/30 p-5 flex flex-col items-center justify-center min-h-[270px] text-center">
                 {waState.status === 'QR_READY' && waState.qrDataUrl ? (
                   <div className="space-y-3">
-                    <div className="p-3 bg-white rounded-2xl shadow-md inline-block border border-slate-200">
-                      <img
-                        src={waState.qrDataUrl}
-                        alt="WhatsApp Pairing QR"
-                        className="w-56 h-56"
-                      />
-                    </div>
+                    <InteractiveQrCode
+                      src={waState.qrDataUrl}
+                      title="WhatsApp Multi-Device Pairing QR"
+                      subtitle="Open WhatsApp on phone → Linked Devices → Link a Device"
+                      size={224}
+                      fileName="whatsapp-pairing-qr"
+                    />
                     <p className="text-xs font-bold text-foreground">
-                      Open WhatsApp on your phone → Linked Devices → Link a Device
+                      Open WhatsApp on your phone → Linked Devices → Link a Device (Click QR to Enlarge)
                     </p>
                   </div>
                 ) : waState.status === 'CONNECTING' || waState.status === 'AUTHENTICATED' ? (
@@ -564,9 +565,15 @@ export const WhatsAppConnectView: React.FC = () => {
 
                           {acc.status === 'QR_READY' && acc.qrDataUrl && acc.id !== waState.activeAccountId && (
                             <div className="flex items-center gap-3 p-2 bg-white rounded border border-border">
-                              <img src={acc.qrDataUrl} alt={`QR for ${acc.label}`} className="w-28 h-28" />
+                              <InteractiveQrCode
+                                src={acc.qrDataUrl}
+                                title={`WhatsApp QR — ${acc.label}`}
+                                subtitle="Scan with secondary WhatsApp device"
+                                size={112}
+                                fileName={`whatsapp-${acc.id}-qr`}
+                              />
                               <span className="text-[11px] text-slate-700 font-semibold">
-                                Scan with your secondary WhatsApp device to add it to failover pool.
+                                Scan with your secondary WhatsApp device (click QR to enlarge).
                               </span>
                             </div>
                           )}

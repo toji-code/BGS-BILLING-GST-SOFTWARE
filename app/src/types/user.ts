@@ -1,7 +1,23 @@
 export type CanonicalUserRole = 'OWNER' | 'MANAGER' | 'ACCOUNTANT' | 'COUNTER_BILLER';
 export type UserRole = CanonicalUserRole | 'ADMIN' | 'BILLER';
-export type TwoFactorMethod = 'TOTP' | 'EMAIL';
+export type TwoFactorMethod = 'TOTP' | 'EMAIL' | 'BOTH';
 export type CredentialType = 'PIN_4' | 'PIN_6' | 'PASSWORD' | 'NONE';
+
+export interface CentralSecuritySummary {
+  recoveryEmail: string;
+  googleOAuthConnected: boolean;
+  googleEmail: string | null;
+  googleName: string | null;
+  googleGmailEnabled: boolean;
+  googleDriveEnabled: boolean;
+  googleOtpEnabled: boolean;
+  smtpConfigured: boolean;
+  smtpUser: string | null;
+  totpEnabled: boolean;
+  email2faEnabled: boolean;
+  hasMasterRecoveryKey: boolean;
+  lastRecoveryKeyCreatedAt: string | null;
+}
 
 export interface CustomUserPermissions {
   allow_delete_void_bills?: boolean;
@@ -30,6 +46,8 @@ export interface User {
   two_factor_method?: TwoFactorMethod;
   email_verified?: boolean;
   last_login_at?: string;
+  totp_enabled?: boolean;
+  email_2fa_enabled?: boolean;
   is_active: number;
   created_at: string;
   updated_at: string;

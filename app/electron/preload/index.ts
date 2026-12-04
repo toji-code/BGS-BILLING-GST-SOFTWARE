@@ -329,7 +329,7 @@ contextBridge.exposeInMainWorld('api', {
   verify2FALogin: (input: { challengeToken: string; code: string }) => ipcRenderer.invoke('auth:verify2FA', input),
   resend2FAEmailOtp: (challengeToken: string) => ipcRenderer.invoke('auth:resend2FAEmailOtp', challengeToken),
   sendPasswordResetOtp: (email: string) => ipcRenderer.invoke('auth:sendPasswordResetOtp', email),
-  resetPasswordWithOtp: (input: { email: string; otp: string; newPassword: string }) =>
+  resetPasswordWithOtp: (input: { email: string; otp: string; newPassword: string; credentialType?: string }) =>
     ipcRenderer.invoke('auth:resetPasswordWithOtp', input),
   logoutSession: () => ipcRenderer.invoke('auth:logout'),
   startTotpSetup: (userId: number) => ipcRenderer.invoke('twoFactor:startTotpSetup', userId),
@@ -339,8 +339,16 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('twoFactor:sendEmailVerifyOtp', userId, email),
   confirmEmailVerifyOtp: (userId: number, email: string, otp: string, enableAs2FA?: boolean) =>
     ipcRenderer.invoke('twoFactor:confirmEmailVerifyOtp', userId, email, otp, enableAs2FA),
-  disableTwoFactor: (userId: number, passwordOrCode: string) =>
-    ipcRenderer.invoke('twoFactor:disable', userId, passwordOrCode),
+  disableTwoFactor: (userId: number, passwordOrCode: string, channel?: 'ALL' | 'TOTP' | 'EMAIL') =>
+    ipcRenderer.invoke('twoFactor:disable', userId, passwordOrCode, channel),
+  getCentralSecuritySummary: (userId?: number) => ipcRenderer.invoke('security:getCentralSummary', userId),
+  saveGoogleServiceToggles: (input: {
+    googleGmailEnabled?: boolean;
+    googleDriveEnabled?: boolean;
+    googleOtpEnabled?: boolean;
+  }) => ipcRenderer.invoke('security:saveGoogleToggles', input),
+  saveSecurityRecoveryEmail: (email: string) => ipcRenderer.invoke('security:saveRecoveryEmail', email),
+  generateMasterRecoveryKey: () => ipcRenderer.invoke('security:generateMasterRecoveryKey'),
 
   // Universal Global Search APIs
   searchQuery: (query: string) => ipcRenderer.invoke('search:query', query),
@@ -487,8 +495,9 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('sync:remote-applied', handler);
   },
 
-  // Phase 30: Company Hub Analytics & Social Connections
-  getCompanyHubAnalytics: (period?: string) => ipcRenderer.invoke('companyHub:getAnalytics', period),
+  // Phase 30 / 39: Company Hub Analytics & Social Connections
+  getCompanyHubAnalytics: (period?: string, customStart?: string, customEnd?: string) =>
+    ipcRenderer.invoke('companyHub:getAnalytics', period, customStart, customEnd),
   listSocialChannels: () => ipcRenderer.invoke('companyHub:listSocialChannels'),
   saveSocialChannel: (input: any) => ipcRenderer.invoke('companyHub:saveSocialChannel', input),
   openSocialAuthWindow: (platform: string) => ipcRenderer.invoke('companyHub:openSocialAuthWindow', platform),

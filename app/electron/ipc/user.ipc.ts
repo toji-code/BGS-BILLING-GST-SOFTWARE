@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { UserRepository } from '../db/repositories/user.repo';
-import { CreateUserInput } from '../../src/types/user';
+import { CreateUserInput, CredentialType } from '../../src/types/user';
 import { ActivityLoggerService } from '../services/activity-logger.service';
 import { canRoleCreateStaff } from '../../src/utils/role-permissions';
 
@@ -179,7 +179,7 @@ export function registerUserIPC(): void {
 
   ipcMain.handle(
     'auth:resetPasswordWithOtp',
-    async (_, input: { email: string; otp: string; newPassword: string }) => {
+    async (_, input: { email: string; otp: string; newPassword: string; credentialType?: CredentialType }) => {
       try {
         return repo.resetPasswordWithOtp(input);
       } catch (err: any) {
@@ -233,9 +233,50 @@ export function registerUserIPC(): void {
     }
   );
 
-  ipcMain.handle('twoFactor:disable', async (_, userId: number, passwordOrCode: string) => {
+  ipcMain.handle(
+    'twoFactor:disable',
+    async (_, userId: number, passwordOrCode: string, channel?: 'ALL' | 'TOTP' | 'EMAIL') => {
+      try {
+        return repo.disableTwoFactor(userId, passwordOrCode, channel || 'ALL');
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('security:getCentralSummary', async (_, userId?: number) => {
     try {
-      return repo.disableTwoFactor(userId, passwordOrCode);
+      return { success: true, summary: repo.getCentralSecuritySummary(userId) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle(
+    'security:saveGoogleToggles',
+    async (
+      _,
+      input: { googleGmailEnabled?: boolean; googleDriveEnabled?: boolean; googleOtpEnabled?: boolean }
+    ) => {
+      try {
+        return { success: true, summary: repo.saveGoogleServiceToggles(input) };
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+  );
+
+  ipcMain.handle('security:saveRecoveryEmail', async (_, email: string) => {
+    try {
+      return { success: true, summary: repo.saveRecoveryEmail(email) };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('security:generateMasterRecoveryKey', async () => {
+    try {
+      return { success: true, ...repo.generateMasterRecoveryKey() };
     } catch (err: any) {
       return { success: false, error: err.message };
     }

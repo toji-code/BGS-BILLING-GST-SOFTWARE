@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { generateUpiUrl, generateQrDataUrl } from '../../utils/upi-qr';
-import { QrCode, Check, Copy } from 'lucide-react';
+import { QrCode, Check, Copy, Maximize2 } from 'lucide-react';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 
 interface UpiQrCodeProps {
   upiId: string;
@@ -58,12 +59,33 @@ export const UpiQrCode: React.FC<UpiQrCodeProps> = ({
   return (
     <div className="flex flex-col items-center bg-white p-3 rounded-xl border border-zinc-200 shadow-sm text-zinc-900">
       {dataUrl ? (
-        <img
-          src={dataUrl}
-          alt={`UPI QR for ${payeeName}`}
-          className="rounded-lg object-contain"
-          style={{ width: size, height: size }}
-        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            useQrLightboxStore.getState().openQrLightbox({
+              title: amount && amount > 0 ? `UPI Payment QR — ₹${amount.toLocaleString('en-IN')}` : `UPI Payment QR — ${payeeName}`,
+              subtitle: `Scan with any UPI app to pay ${payeeName}`,
+              value: upiUrl,
+              src: dataUrl,
+              captionText: upiId,
+              shareMessage: `Pay ${payeeName}${amount && amount > 0 ? ` ₹${amount.toLocaleString('en-IN')}` : ''} via UPI: ${upiId}\n${upiUrl}`,
+              fileName: `upi-qr-${payeeName}`,
+            });
+          }}
+          title="Click to enlarge, share & download High-DPI QR"
+          className="group relative rounded-lg hover:ring-2 hover:ring-primary/60 transition-all cursor-pointer"
+        >
+          <img
+            src={dataUrl}
+            alt={`UPI QR for ${payeeName}`}
+            className="rounded-lg object-contain"
+            style={{ width: size, height: size }}
+          />
+          <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded bg-slate-900/80 px-1.5 py-0.5 text-[9px] font-bold text-white opacity-85 group-hover:opacity-100">
+            <Maximize2 className="w-2.5 h-2.5" />
+          </span>
+        </button>
       ) : (
         <div
           className="animate-pulse bg-zinc-100 rounded-lg flex items-center justify-center"

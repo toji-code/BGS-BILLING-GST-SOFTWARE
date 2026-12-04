@@ -10,9 +10,9 @@ import { CompanyHubService } from '../services/company-hub.service';
 export function registerCompanyHubIPC(): void {
   ipcMain.handle(
     'companyHub:getAnalytics',
-    async (_, period: CompanyHubAnalyticsPeriod = 'this_fy') => {
+    async (_, period: CompanyHubAnalyticsPeriod = 'this_fy', customStart?: string, customEnd?: string) => {
       try {
-        const analytics = CompanyHubService.getAnalytics(period);
+        const analytics = CompanyHubService.getAnalytics(period, undefined, customStart, customEnd);
         return { success: true, analytics };
       } catch (err: any) {
         console.error('[IPC] companyHub:getAnalytics error:', err);

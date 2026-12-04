@@ -143,9 +143,11 @@ import {
   ActivityActionType,
   ActivityLogFilter,
   ActivityLogRecord,
+  CentralSecuritySummary,
   CreateUserInput,
   CredentialType,
   CustomUserPermissions,
+  TwoFactorMethod,
   User,
 } from './user';
 import { DiscoveredLanHost, SyncDeviceConfig, SyncStatusSnapshot } from './sync';
@@ -485,7 +487,7 @@ export interface ElectronAPI {
   }) => Promise<{
     success: boolean;
     requires2FA?: boolean;
-    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    twoFactorMethod?: TwoFactorMethod;
     challengeToken?: string;
     maskedEmail?: string;
     user?: User;
@@ -498,7 +500,7 @@ export interface ElectronAPI {
   }) => Promise<{
     success: boolean;
     requires2FA?: boolean;
-    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    twoFactorMethod?: TwoFactorMethod;
     challengeToken?: string;
     maskedEmail?: string;
     user?: User;
@@ -512,7 +514,7 @@ export interface ElectronAPI {
   loginWithGoogle: (rememberDevice?: boolean) => Promise<{
     success: boolean;
     requires2FA?: boolean;
-    twoFactorMethod?: 'TOTP' | 'EMAIL';
+    twoFactorMethod?: TwoFactorMethod;
     challengeToken?: string;
     maskedEmail?: string;
     user?: User;
@@ -529,6 +531,7 @@ export interface ElectronAPI {
     email: string;
     otp: string;
     newPassword: string;
+    credentialType?: CredentialType;
   }) => Promise<{ success: boolean; error?: string }>;
   logoutSession: () => Promise<{ success: boolean; error?: string }>;
   startTotpSetup: (userId: number) => Promise<{
@@ -546,7 +549,28 @@ export interface ElectronAPI {
     otp: string,
     enableAs2FA?: boolean
   ) => Promise<{ success: boolean; user?: User; error?: string }>;
-  disableTwoFactor: (userId: number, passwordOrCode: string) => Promise<{ success: boolean; user?: User; error?: string }>;
+  disableTwoFactor: (
+    userId: number,
+    passwordOrCode: string,
+    channel?: 'ALL' | 'TOTP' | 'EMAIL'
+  ) => Promise<{ success: boolean; user?: User; error?: string }>;
+  getCentralSecuritySummary: (
+    userId?: number
+  ) => Promise<{ success: boolean; summary?: CentralSecuritySummary; error?: string }>;
+  saveGoogleServiceToggles: (input: {
+    googleGmailEnabled?: boolean;
+    googleDriveEnabled?: boolean;
+    googleOtpEnabled?: boolean;
+  }) => Promise<{ success: boolean; summary?: CentralSecuritySummary; error?: string }>;
+  saveSecurityRecoveryEmail: (
+    email: string
+  ) => Promise<{ success: boolean; summary?: CentralSecuritySummary; error?: string }>;
+  generateMasterRecoveryKey: () => Promise<{
+    success: boolean;
+    recoveryKey?: string;
+    createdAt?: string;
+    error?: string;
+  }>;
 
   // Universal Global Search APIs
   searchQuery: (query: string) => Promise<{ success: boolean; results: SearchResultItem[]; error?: string }>;
@@ -839,9 +863,11 @@ export interface ElectronAPI {
   onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => () => void;
   onSyncRemoteApplied: (callback: (detail: any) => void) => () => void;
 
-  // Phase 30: Company Hub Analytics & Social Connections
+  // Phase 30 / 39: Company Hub Analytics & Social Connections
   getCompanyHubAnalytics: (
-    period?: CompanyHubAnalyticsPeriod
+    period?: CompanyHubAnalyticsPeriod,
+    customStart?: string,
+    customEnd?: string
   ) => Promise<{ success: boolean; analytics?: CompanyHubAnalytics; error?: string }>;
   listSocialChannels: () => Promise<{
     success: boolean;

@@ -114,7 +114,7 @@ export function verifyTotpCode(
 
 export class TwoFactorService {
   private static emailOtpStore: Map<string, EmailOtpRecord> = new Map();
-  private static readonly OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
+  private static readonly OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
   private static readonly OTP_MAX_ATTEMPTS = 3;
 
   private static otpKey(purpose: OtpPurpose, email: string): string {
@@ -182,7 +182,8 @@ export class TwoFactorService {
   public static async sendLiveEmailOtp(
     purpose: OtpPurpose,
     email: string,
-    recipientName = 'User'
+    recipientName = 'User',
+    options?: { allowGmailApi?: boolean }
   ): Promise<{ expiresAt: number; transport: 'GMAIL_API' | 'SMTP' }> {
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -197,14 +198,14 @@ export class TwoFactorService {
       purpose === 'LOGIN_2FA'
         ? 'Two-Factor Login Verification'
         : purpose === 'PASSWORD_RESET'
-        ? 'Password Reset Verification'
+        ? 'Password / PIN Reset Verification'
         : 'Email Channel Verification';
 
     const subject = `[BGS Billing] ${purposeLabel} Code: ${code}`;
     const textBody =
       `Hello ${recipientName},\n\n` +
       `Your 6-digit ${purposeLabel} code is: ${code}\n\n` +
-      `This code expires in 5 minutes and allows up to 3 attempts.\n` +
+      `This code expires in 10 minutes and allows up to 3 attempts.\n` +
       `If you did not request this code, please secure your BGS Billing account immediately.\n`;
 
     const htmlBody = `
@@ -214,15 +215,16 @@ export class TwoFactorService {
         <div style="background: #f1f5f9; border-radius: 10px; padding: 16px; text-align: center; font-family: monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a; margin-bottom: 16px;">
           ${code}
         </div>
-        <p style="margin: 0; font-size: 12px; color: #64748b;">This code expires in <strong>5 minutes</strong> and allows a maximum of 3 verification attempts.</p>
+        <p style="margin: 0; font-size: 12px; color: #64748b;">This code expires in <strong>10 minutes</strong> and allows a maximum of 3 verification attempts.</p>
       </div>
     `;
 
     let transport: 'GMAIL_API' | 'SMTP' | null = null;
     const errors: string[] = [];
 
-    // 1. Try Gmail API OAuth transport first if connected
-    const googleTokens = SecureVaultService.getGoogleTokens();
+    // 1. Try Gmail API OAuth transport first if connected and permitted for OTP dispatch
+    const allowGmail = options?.allowGmailApi !== false;
+    const googleTokens = allowGmail ? SecureVaultService.getGoogleTokens() : null;
     if (googleTokens?.access_token) {
       try {
         await GoogleOAuthService.sendGmailMessage(cleanEmail, subject, textBody, htmlBody);
@@ -288,7 +290,7 @@ export class TwoFactorService {
     }
     if (res.expired) {
       this.emailOtpStore.delete(key);
-      return { valid: false, error: 'OTP expired (5-minute limit). Please request a new code.' };
+      return { valid: false, error: 'OTP expired (10-minute limit). Please request a new code.' };
     }
     if (res.exhausted) {
       this.emailOtpStore.delete(key);

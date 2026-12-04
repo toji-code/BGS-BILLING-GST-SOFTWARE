@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import {
+  CentralSecuritySummary,
   CreateUserInput,
   CredentialType,
   CustomUserPermissions,
@@ -11,6 +12,7 @@ import {
 import { SecureVaultService } from '../../services/secure-vault.service';
 import { TwoFactorService } from '../../services/two-factor.service';
 import { GoogleOAuthService } from '../../services/google-oauth.service';
+import { GoogleCloudService } from '../../services/google-cloud.service';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
 import { canRoleEditUser, normalizeRole } from '../../../src/utils/role-permissions';
@@ -172,6 +174,32 @@ export class UserRepository {
     };
   }
 
+  private getSetting(conn: SQLiteConnection, key: string, defaultValue = ''): string {
+    try {
+      const row = conn
+        .prepare('SELECT setting_value FROM kb_settings WHERE setting_key = ?')
+        .get(key) as { setting_value?: string } | undefined;
+      return row?.setting_value ?? defaultValue;
+    } catch {
+      return defaultValue;
+    }
+  }
+
+  private setSetting(conn: SQLiteConnection, key: string, value: string): void {
+    conn
+      .prepare(
+        `INSERT INTO kb_settings (setting_key, setting_value)
+         VALUES (?, ?)
+         ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value`
+      )
+      .run(key, value);
+  }
+
+  private isGoogleOtpAllowed(conn: SQLiteConnection): boolean {
+    const val = this.getSetting(conn, 'google_otp_enabled', '1');
+    return val !== '0' && val.toLowerCase() !== 'false';
+  }
+
   private mapUserRow(r: any): User {
     const role = normalizeRole(r.role || 'OWNER');
     const hasPassword = Boolean(r.password_hash && String(r.password_hash).length > 0);
@@ -191,6 +219,19 @@ export class UserRepository {
           ? 'NONE'
           : 'PASSWORD';
 
+    const rawMethod = String(r.two_factor_method || 'TOTP').toUpperCase();
+    const twoFactorMethod: TwoFactorMethod =
+      rawMethod === 'BOTH' ? 'BOTH' : rawMethod === 'EMAIL' ? 'EMAIL' : 'TOTP';
+    const twoFactorEnabled = Boolean(r.two_factor_enabled);
+    const totpEnabled =
+      twoFactorEnabled &&
+      Boolean(r.totp_secret_enc) &&
+      (twoFactorMethod === 'TOTP' || twoFactorMethod === 'BOTH');
+    const email2faEnabled =
+      twoFactorEnabled &&
+      Boolean(r.email_verified) &&
+      (twoFactorMethod === 'EMAIL' || twoFactorMethod === 'BOTH');
+
     return {
       user_id: r.user_id,
       username: r.username,
@@ -208,8 +249,10 @@ export class UserRepository {
       has_saved_credential: Boolean(r.credential_plain_enc || hasPassword || hasPin),
       counter_terminal_name: r.counter_terminal_name || '',
       created_by_user_id: r.created_by_user_id ?? null,
-      two_factor_enabled: Boolean(r.two_factor_enabled),
-      two_factor_method: (r.two_factor_method as TwoFactorMethod) || 'TOTP',
+      two_factor_enabled: twoFactorEnabled,
+      two_factor_method: twoFactorMethod,
+      totp_enabled: totpEnabled,
+      email_2fa_enabled: email2faEnabled,
       email_verified: Boolean(r.email_verified),
       last_login_at: r.last_login_at || undefined,
       is_active: r.is_active ?? 1,
@@ -978,24 +1021,46 @@ export class UserRepository {
     const conn = this.getConn();
 
     if (row.two_factor_enabled) {
-      const method: TwoFactorMethod = row.two_factor_method === 'EMAIL' ? 'EMAIL' : 'TOTP';
+      const rawMethod = String(row.two_factor_method || 'TOTP').toUpperCase();
+      const hasTotp = Boolean(row.totp_secret_enc);
+      const hasVerifiedEmail = Boolean(row.email && row.email_verified);
+      let method: TwoFactorMethod =
+        rawMethod === 'BOTH' && hasTotp && hasVerifiedEmail
+          ? 'BOTH'
+          : rawMethod === 'EMAIL' || (!hasTotp && hasVerifiedEmail)
+            ? 'EMAIL'
+            : 'TOTP';
+
       const challengeToken = crypto.randomBytes(24).toString('hex');
       UserRepository.pending2FAChallenges.set(challengeToken, {
         userId: row.user_id,
         method,
         rememberDevice,
-        expiresAt: Date.now() + 5 * 60 * 1000,
+        expiresAt: Date.now() + 10 * 60 * 1000,
       });
 
-      if (method === 'EMAIL') {
+      if (method === 'EMAIL' || method === 'BOTH') {
         if (!row.email) {
-          return {
-            success: false,
-            requires2FA: true,
-            error: 'Email 2FA is enabled, but no email address is linked to this account.',
-          };
+          if (method === 'EMAIL') {
+            return {
+              success: false,
+              requires2FA: true,
+              error: 'Email 2FA is enabled, but no email address is linked to this account.',
+            };
+          }
+          method = 'TOTP';
+        } else {
+          try {
+            await TwoFactorService.sendLiveEmailOtp('LOGIN_2FA', row.email, row.username, {
+              allowGmailApi: this.isGoogleOtpAllowed(conn),
+            });
+          } catch (mailErr: any) {
+            if (method === 'EMAIL') {
+              throw mailErr;
+            }
+            // In BOTH mode, allow user to still authenticate with TOTP if email transport is temporarily offline
+          }
         }
-        await TwoFactorService.sendLiveEmailOtp('LOGIN_2FA', row.email, row.username);
       }
 
       return {
@@ -1052,7 +1117,23 @@ export class UserRepository {
       return { success: false, error: 'User account not found.' };
     }
 
-    if (challenge.method === 'TOTP') {
+    if (challenge.method === 'BOTH') {
+      let verified = false;
+      if (row.totp_secret_enc) {
+        const secret = SecureVaultService.decryptSecret(row.totp_secret_enc);
+        verified = TwoFactorService.verifyTotp(secret, input.code);
+      }
+      if (!verified && row.email) {
+        const emailCheck = TwoFactorService.verifyLiveEmailOtp('LOGIN_2FA', row.email, input.code);
+        verified = emailCheck.valid;
+      }
+      if (!verified) {
+        return {
+          success: false,
+          error: 'Invalid 6-digit code. Enter either your Authenticator TOTP code or the Email OTP sent to your inbox.',
+        };
+      }
+    } else if (challenge.method === 'TOTP') {
       if (!row.totp_secret_enc) {
         return { success: false, error: 'TOTP secret missing on user account.' };
       }
@@ -1103,14 +1184,16 @@ export class UserRepository {
     if (!challenge || Date.now() > challenge.expiresAt) {
       return { success: false, error: '2FA session expired. Please sign in again.' };
     }
-    if (challenge.method !== 'EMAIL') {
-      return { success: false, error: 'Resend is only supported for Email 2FA challenges.' };
+    if (challenge.method !== 'EMAIL' && challenge.method !== 'BOTH') {
+      return { success: false, error: 'Resend is only supported when Email 2FA is active.' };
     }
     const row = conn.prepare('SELECT email, username FROM urp_users WHERE user_id = ?').get(challenge.userId) as any;
     if (!row?.email) {
       return { success: false, error: 'No verified email found for user.' };
     }
-    await TwoFactorService.sendLiveEmailOtp('LOGIN_2FA', row.email, row.username);
+    await TwoFactorService.sendLiveEmailOtp('LOGIN_2FA', row.email, row.username, {
+      allowGmailApi: this.isGoogleOtpAllowed(conn),
+    });
     return { success: true };
   }
 
@@ -1163,54 +1246,152 @@ export class UserRepository {
   public async sendPasswordResetOtp(email: string): Promise<{ success: boolean; error?: string }> {
     const conn = this.getConn();
     const cleanEmail = email.trim().toLowerCase();
-    const row = conn
+    let row = conn
       .prepare('SELECT user_id, username, email FROM urp_users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1')
       .get(cleanEmail) as any;
 
     if (!row) {
-      return { success: false, error: `No active user registered with email "${cleanEmail}".` };
+      const recoveryEmail = this.getSetting(conn, 'security_recovery_email').trim().toLowerCase();
+      if (recoveryEmail && recoveryEmail === cleanEmail) {
+        row = conn
+          .prepare(
+            `SELECT user_id, username, email FROM urp_users
+             WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN')
+             ORDER BY user_id ASC LIMIT 1`
+          )
+          .get() as any;
+      }
     }
 
-    await TwoFactorService.sendLiveEmailOtp('PASSWORD_RESET', cleanEmail, row.username);
+    if (!row) {
+      return {
+        success: false,
+        error: `No active user or configured Recovery Email matches "${cleanEmail}".`,
+      };
+    }
+
+    await TwoFactorService.sendLiveEmailOtp('PASSWORD_RESET', cleanEmail, row.username, {
+      allowGmailApi: this.isGoogleOtpAllowed(conn),
+    });
     return { success: true };
   }
 
-  public resetPasswordWithOtp(input: { email: string; otp: string; newPassword: string }): {
+  public resetPasswordWithOtp(input: {
+    email: string;
+    otp: string;
+    newPassword: string;
+    credentialType?: CredentialType;
+  }): {
     success: boolean;
     error?: string;
   } {
     const conn = this.getConn();
-    const cleanEmail = input.email.trim().toLowerCase();
-    if (!input.newPassword || input.newPassword.length < 8) {
-      return { success: false, error: 'New password must be at least 8 characters long.' };
+    this.ensureCredentialColumns(conn);
+    const cleanEmail = (input.email || '').trim().toLowerCase();
+
+    let row = cleanEmail
+      ? (conn
+          .prepare('SELECT * FROM urp_users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1')
+          .get(cleanEmail) as any)
+      : null;
+
+    if (!row && cleanEmail) {
+      const recoveryEmail = this.getSetting(conn, 'security_recovery_email').trim().toLowerCase();
+      if (recoveryEmail && recoveryEmail === cleanEmail) {
+        row = conn
+          .prepare(
+            `SELECT * FROM urp_users
+             WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN')
+             ORDER BY user_id ASC LIMIT 1`
+          )
+          .get() as any;
+      }
     }
 
-    const row = conn
-      .prepare('SELECT user_id FROM urp_users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1')
-      .get(cleanEmail) as any;
+    // Allow offline Master Recovery Key reset for primary Owner even without email input
+    const trimmedToken = (input.otp || '').trim();
+    const keyHash = this.getSetting(conn, 'master_recovery_key_hash');
+    const keySalt = this.getSetting(conn, 'master_recovery_key_salt');
+    const isRecoveryKeyMatch =
+      Boolean(keyHash && keySalt) &&
+      SecureVaultService.verifySecret(trimmedToken.toUpperCase(), keyHash, keySalt);
+
+    if (!row && isRecoveryKeyMatch) {
+      row = conn
+        .prepare(
+          `SELECT * FROM urp_users
+           WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN')
+           ORDER BY user_id ASC LIMIT 1`
+        )
+        .get() as any;
+    }
+
     if (!row) {
-      return { success: false, error: 'Account not found.' };
+      return { success: false, error: 'Account not found for that Email / Recovery Email.' };
     }
 
-    const otpRes = TwoFactorService.verifyLiveEmailOtp('PASSWORD_RESET', cleanEmail, input.otp);
-    if (!otpRes.valid) {
-      return { success: false, error: otpRes.error || 'Invalid or expired OTP.' };
+    if (!isRecoveryKeyMatch) {
+      if (!cleanEmail) {
+        return { success: false, error: 'Enter your Registered Email, Recovery Email, or Master Recovery Key.' };
+      }
+      const otpRes = TwoFactorService.verifyLiveEmailOtp('PASSWORD_RESET', cleanEmail, trimmedToken);
+      if (!otpRes.valid) {
+        return { success: false, error: otpRes.error || 'Invalid or expired OTP / Master Recovery Key.' };
+      }
     }
 
-    const { hash, salt } = SecureVaultService.hashSecret(input.newPassword);
+    const requestedType: CredentialType =
+      input.credentialType === 'PIN_4' || input.credentialType === 'PIN_6'
+        ? input.credentialType
+        : 'PASSWORD';
+
+    let payload;
+    try {
+      payload = this.validateAndPrepareCredential(
+        normalizeRole(row.role || 'OWNER'),
+        requestedType,
+        input.newPassword,
+        false
+      );
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+
     conn
       .prepare(
         `UPDATE urp_users
-         SET password_hash = ?, password_salt = ?, email_verified = 1, failed_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP
+         SET password_hash = ?, password_salt = ?, pin_hash = ?, pin_salt = ?,
+             credential_type = ?, credential_plain_enc = ?, require_password = 1,
+             email_verified = 1, failed_attempts = 0, locked_until = NULL,
+             updated_at = CURRENT_TIMESTAMP
          WHERE user_id = ?`
       )
-      .run(hash, salt, row.user_id);
+      .run(
+        payload.passwordHash,
+        payload.passwordSalt,
+        payload.pinHash,
+        payload.pinSalt,
+        payload.effectiveType,
+        payload.plainEnc,
+        row.user_id
+      );
+
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: `Reset login ${payload.effectiveType} for "${row.username}" via ${isRecoveryKeyMatch ? 'Master Recovery Key' : 'Email OTP'}`,
+        entityType: 'user',
+        entityId: row.user_id,
+      },
+      conn
+    );
 
     return { success: true };
   }
 
   // =========================================================================
-  // 2FA Configuration Management (TOTP & Email OTP)
+  // 2FA Configuration Management (Non-Colliding TOTP & Email OTP)
   // =========================================================================
 
   public async startTotpSetup(userId: number): Promise<{
@@ -1242,23 +1423,34 @@ export class UserRepository {
       return { success: false, error: 'Invalid 6-digit verification code from your authenticator app.' };
     }
 
+    const row = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
+    const emailWasActive =
+      Boolean(row?.two_factor_enabled) &&
+      Boolean(row?.email_verified) &&
+      (row?.two_factor_method === 'EMAIL' || row?.two_factor_method === 'BOTH');
+    const nextMethod: TwoFactorMethod = emailWasActive ? 'BOTH' : 'TOTP';
+
     const encryptedSecret = SecureVaultService.encryptSecret(pending.secret);
     conn
       .prepare(
         `UPDATE urp_users
-         SET totp_secret_enc = ?, two_factor_enabled = 1, two_factor_method = 'TOTP', updated_at = CURRENT_TIMESTAMP
+         SET totp_secret_enc = ?, two_factor_enabled = 1, two_factor_method = ?, updated_at = CURRENT_TIMESTAMP
          WHERE user_id = ?`
       )
-      .run(encryptedSecret, userId);
+      .run(encryptedSecret, nextMethod, userId);
 
+    this.setSetting(conn, 'totp_2fa_enabled', '1');
     UserRepository.pendingTotpSecrets.delete(userId);
     return { success: true, user: this.getUser(userId)! };
   }
 
   public async sendEmailVerificationOtp(userId: number, email: string): Promise<{ success: boolean; error?: string }> {
+    const conn = this.getConn();
     const user = this.getUser(userId);
     if (!user) return { success: false, error: 'User not found.' };
-    await TwoFactorService.sendLiveEmailOtp('VERIFY_EMAIL', email.trim().toLowerCase(), user.username);
+    await TwoFactorService.sendLiveEmailOtp('VERIFY_EMAIL', email.trim().toLowerCase(), user.username, {
+      allowGmailApi: this.isGoogleOtpAllowed(conn),
+    });
     return { success: true };
   }
 
@@ -1275,13 +1467,21 @@ export class UserRepository {
     }
 
     if (enableAs2FA) {
+      const row = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
+      const totpWasActive =
+        Boolean(row?.two_factor_enabled) &&
+        Boolean(row?.totp_secret_enc) &&
+        (row?.two_factor_method === 'TOTP' || row?.two_factor_method === 'BOTH');
+      const nextMethod: TwoFactorMethod = totpWasActive ? 'BOTH' : 'EMAIL';
+
       conn
         .prepare(
           `UPDATE urp_users
-           SET email = ?, email_verified = 1, two_factor_enabled = 1, two_factor_method = 'EMAIL', updated_at = CURRENT_TIMESTAMP
+           SET email = ?, email_verified = 1, two_factor_enabled = 1, two_factor_method = ?, updated_at = CURRENT_TIMESTAMP
            WHERE user_id = ?`
         )
-        .run(cleanEmail, userId);
+        .run(cleanEmail, nextMethod, userId);
+      this.setSetting(conn, 'email_2fa_enabled', '1');
     } else {
       conn
         .prepare(
@@ -1293,7 +1493,11 @@ export class UserRepository {
     return { success: true, user: this.getUser(userId)! };
   }
 
-  public disableTwoFactor(userId: number, passwordOrCode: string): { success: boolean; user?: User; error?: string } {
+  public disableTwoFactor(
+    userId: number,
+    passwordOrCode: string,
+    channel: 'ALL' | 'TOTP' | 'EMAIL' = 'ALL'
+  ): { success: boolean; user?: User; error?: string } {
     const conn = this.getConn();
     const row = conn.prepare('SELECT * FROM urp_users WHERE user_id = ?').get(userId) as any;
     if (!row) return { success: false, error: 'User not found.' };
@@ -1308,18 +1512,130 @@ export class UserRepository {
     }
 
     if (!authorized) {
-      return { success: false, error: 'Enter your current account password (or 6-digit TOTP code) to disable 2FA.' };
+      return { success: false, error: 'Enter your current account Password/PIN (or 6-digit TOTP code) to disable 2FA.' };
     }
 
-    conn
-      .prepare(
-        `UPDATE urp_users
-         SET two_factor_enabled = 0, totp_secret_enc = NULL, updated_at = CURRENT_TIMESTAMP
-         WHERE user_id = ?`
-      )
-      .run(userId);
+    const currentMethod = String(row.two_factor_method || 'TOTP').toUpperCase();
+    if (channel === 'TOTP') {
+      const keepEmail = currentMethod === 'BOTH' && Boolean(row.email_verified);
+      conn
+        .prepare(
+          `UPDATE urp_users
+           SET two_factor_enabled = ?, two_factor_method = ?, totp_secret_enc = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE user_id = ?`
+        )
+        .run(keepEmail ? 1 : 0, keepEmail ? 'EMAIL' : 'TOTP', userId);
+      this.setSetting(conn, 'totp_2fa_enabled', '0');
+    } else if (channel === 'EMAIL') {
+      const keepTotp = currentMethod === 'BOTH' && Boolean(row.totp_secret_enc);
+      conn
+        .prepare(
+          `UPDATE urp_users
+           SET two_factor_enabled = ?, two_factor_method = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE user_id = ?`
+        )
+        .run(keepTotp ? 1 : 0, keepTotp ? 'TOTP' : 'EMAIL', userId);
+      this.setSetting(conn, 'email_2fa_enabled', '0');
+    } else {
+      conn
+        .prepare(
+          `UPDATE urp_users
+           SET two_factor_enabled = 0, totp_secret_enc = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE user_id = ?`
+        )
+        .run(userId);
+      this.setSetting(conn, 'totp_2fa_enabled', '0');
+      this.setSetting(conn, 'email_2fa_enabled', '0');
+    }
 
     return { success: true, user: this.getUser(userId)! };
+  }
+
+  public getCentralSecuritySummary(userId?: number): CentralSecuritySummary {
+    const conn = this.getConn();
+    const gStatus = GoogleCloudService.getUserStatus();
+    const smtp = SecureVaultService.getSmtpConfig();
+
+    const owner = userId
+      ? this.getUser(userId)
+      : (() => {
+          const r = conn
+            .prepare("SELECT * FROM urp_users WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN') ORDER BY user_id ASC LIMIT 1")
+            .get();
+          return r ? this.mapUserRow(r) : null;
+        })();
+
+    const recoveryEmail = this.getSetting(conn, 'security_recovery_email') || owner?.email || '';
+    const googleGmailEnabled = this.getSetting(conn, 'google_gmail_enabled', '1') !== '0';
+    const googleDriveEnabled = this.getSetting(conn, 'google_drive_enabled', '1') !== '0';
+    const googleOtpEnabled = this.getSetting(conn, 'google_otp_enabled', '1') !== '0';
+    const hasMasterRecoveryKey = Boolean(this.getSetting(conn, 'master_recovery_key_hash'));
+    const lastRecoveryKeyCreatedAt = this.getSetting(conn, 'master_recovery_key_created_at') || null;
+
+    return {
+      recoveryEmail,
+      googleOAuthConnected: Boolean(gStatus.isConnected),
+      googleEmail: gStatus.user?.email || null,
+      googleName: gStatus.user?.name || null,
+      googleGmailEnabled,
+      googleDriveEnabled,
+      googleOtpEnabled,
+      smtpConfigured: Boolean(smtp?.host && smtp?.user),
+      smtpUser: smtp?.user || null,
+      totpEnabled: Boolean(owner?.totp_enabled),
+      email2faEnabled: Boolean(owner?.email_2fa_enabled),
+      hasMasterRecoveryKey,
+      lastRecoveryKeyCreatedAt,
+    };
+  }
+
+  public saveGoogleServiceToggles(input: {
+    googleGmailEnabled?: boolean;
+    googleDriveEnabled?: boolean;
+    googleOtpEnabled?: boolean;
+  }): CentralSecuritySummary {
+    const conn = this.getConn();
+    if (typeof input.googleGmailEnabled === 'boolean') {
+      this.setSetting(conn, 'google_gmail_enabled', input.googleGmailEnabled ? '1' : '0');
+    }
+    if (typeof input.googleDriveEnabled === 'boolean') {
+      this.setSetting(conn, 'google_drive_enabled', input.googleDriveEnabled ? '1' : '0');
+    }
+    if (typeof input.googleOtpEnabled === 'boolean') {
+      this.setSetting(conn, 'google_otp_enabled', input.googleOtpEnabled ? '1' : '0');
+    }
+    return this.getCentralSecuritySummary();
+  }
+
+  public saveRecoveryEmail(email: string): CentralSecuritySummary {
+    const conn = this.getConn();
+    const clean = email.trim().toLowerCase();
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      throw new Error('Please enter a valid Recovery Email address.');
+    }
+    this.setSetting(conn, 'security_recovery_email', clean);
+    return this.getCentralSecuritySummary();
+  }
+
+  public generateMasterRecoveryKey(): { recoveryKey: string; createdAt: string } {
+    const conn = this.getConn();
+    const seg = () => crypto.randomBytes(2).toString('hex').toUpperCase();
+    const recoveryKey = `BGS-${seg()}-${seg()}-${seg()}`;
+    const { hash, salt } = SecureVaultService.hashSecret(recoveryKey);
+    const createdAt = new Date().toISOString();
+    this.setSetting(conn, 'master_recovery_key_hash', hash);
+    this.setSetting(conn, 'master_recovery_key_salt', salt);
+    this.setSetting(conn, 'master_recovery_key_created_at', createdAt);
+    ActivityLoggerService.log(
+      {
+        actionType: 'AUTH',
+        moduleName: 'Sync & Accounts',
+        description: 'Generated new Master Offline Recovery Key (hashed with scrypt)',
+        entityType: 'security',
+      },
+      conn
+    );
+    return { recoveryKey, createdAt };
   }
 
   public logoutSession(): void {

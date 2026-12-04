@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { useUIStore } from '../../store/ui.store';
 import {
@@ -100,7 +101,6 @@ export const OnlineStoreView: React.FC = () => {
   const [justPublished, setJustPublished] = useState(false);
   const [editingBrand, setEditingBrand] = useState(false);
   const [editingOrdering, setEditingOrdering] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [showCustomDomain, setShowCustomDomain] = useState(false);
   const [showRelayConfig, setShowRelayConfig] = useState(false);
@@ -1279,9 +1279,18 @@ export const OnlineStoreView: React.FC = () => {
               {shareUrls.qrDataUrl && (
                 <button
                   type="button"
-                  onClick={() => setQrModalOpen(true)}
+                  onClick={() =>
+                    useQrLightboxStore.getState().openQrLightbox({
+                      title: `${config.store_name} — Storefront QR`,
+                      subtitle: 'Customers can scan directly with any mobile camera to shop 24x7',
+                      src: shareUrls.qrDataUrl,
+                      captionText: publicShareLink,
+                      shareMessage: `Shop online at ${config.store_name}: ${publicShareLink}`,
+                      fileName: `${config.store_name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-store-qr.png`,
+                    })
+                  }
                   className="shrink-0 text-center space-y-1.5 group cursor-pointer"
-                  title="Click to enlarge QR Code Modal"
+                  title="Click to enlarge QR Code Lightbox"
                 >
                   <div className="relative">
                     <img
@@ -2672,71 +2681,6 @@ export const OnlineStoreView: React.FC = () => {
                 disabled={busyAction === 'manualOrder'}
               >
                 Save Store Order
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          ENLARGED STOREFRONT QR MODAL (320x320 + Share + Download Standee PNG)
-      ===================================================================== */}
-      {qrModalOpen && config && shareUrls.qrDataUrl && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setQrModalOpen(false)}
-        >
-          <div
-            className="bg-card border border-border rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="text-left">
-                <h3 className="text-base font-extrabold text-foreground">
-                  {config.store_name} — Storefront QR
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
-                  Customers can scan directly with any mobile camera to shop 24x7
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQrModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 inline-block shadow-sm mx-auto">
-              <img
-                src={shareUrls.qrDataUrl}
-                alt="Large Online Store QR"
-                className="w-[320px] h-[320px] object-contain"
-              />
-            </div>
-
-            <div className="px-3 py-2 rounded-lg bg-muted/60 border border-border text-[11px] font-mono text-primary truncate">
-              {publicShareLink}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              <Button
-                size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                onClick={() => {
-                  setQrModalOpen(false);
-                  handleShareStoreWhatsApp();
-                }}
-              >
-                <Send className="w-3.5 h-3.5 mr-1.5" /> WhatsApp
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => void handleCopyPublicLink()}>
-                {copiedFlag ? <Check className="w-3.5 h-3.5 mr-1.5" /> : <Copy className="w-3.5 h-3.5 mr-1.5" />}
-                {copiedFlag ? 'Copied!' : 'Copy Link'}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => void handleDownloadQrStandee()}>
-                <Download className="w-3.5 h-3.5 mr-1.5" /> Standee PNG
               </Button>
             </div>
           </div>

@@ -42,11 +42,32 @@ function formatYmd(d: Date): string {
 
 export function resolvePeriodRange(
   period: CompanyHubAnalyticsPeriod = 'this_fy',
-  refDate = new Date()
+  refDate = new Date(),
+  customStart?: string,
+  customEnd?: string
 ): { label: string; startDate: string; endDate: string } {
   const y = refDate.getFullYear();
   const m = refDate.getMonth(); // 0-11
 
+  if (period === 'today') {
+    const dayStr = formatYmd(refDate);
+    return {
+      label: `Today (${dayStr})`,
+      startDate: dayStr,
+      endDate: dayStr,
+    };
+  }
+  if (period === 'this_week') {
+    const dow = refDate.getDay(); // 0 Sun..6 Sat
+    const mondayOffset = dow === 0 ? -6 : 1 - dow;
+    const start = new Date(y, m, refDate.getDate() + mondayOffset);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return {
+      label: `This Week (${formatYmd(start)} – ${formatYmd(end)})`,
+      startDate: formatYmd(start),
+      endDate: formatYmd(end),
+    };
+  }
   if (period === 'this_month') {
     const start = new Date(y, m, 1);
     const end = new Date(y, m + 1, 0);
@@ -84,11 +105,29 @@ export function resolvePeriodRange(
       endDate: `${fyStartYear + 1}-03-31`,
     };
   }
+  if (period === 'custom' && customStart && customEnd) {
+    const s = customStart <= customEnd ? customStart : customEnd;
+    const e = customStart <= customEnd ? customEnd : customStart;
+    return {
+      label: `${s} to ${e}`,
+      startDate: s,
+      endDate: e,
+    };
+  }
   return {
     label: 'All Time',
     startDate: '1970-01-01',
     endDate: '2099-12-31',
   };
+}
+
+function hasColumn(db: SQLiteConnection, tableName: string, columnName: string): boolean {
+  try {
+    const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+    return cols.some((c) => String(c.name).toLowerCase() === columnName.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 function tableExists(db: SQLiteConnection, tableName: string): boolean {
@@ -155,11 +194,13 @@ export class CompanyHubService {
 
   public static getAnalytics(
     period: CompanyHubAnalyticsPeriod = 'this_fy',
-    conn?: SQLiteConnection
+    conn?: SQLiteConnection,
+    customStart?: string,
+    customEnd?: string
   ): CompanyHubAnalytics {
     const startMs = Date.now();
     const db = conn || getDatabaseConnection();
-    const range = resolvePeriodRange(period);
+    const range = resolvePeriodRange(period, new Date(), customStart, customEnd);
     const { startDate, endDate } = range;
 
     // 1. Revenue, POS, Returns, Purchases, Expenses within period
@@ -542,6 +583,430 @@ export class CompanyHubService {
       lastBackupAt = null;
     }
 
+    // 9. Executive Ratios & Deep Business Intelligence Modules
+    const grossMarginPercent = netRevenue > 0 ? Math.round(((netRevenue - cogs) / netRevenue) * 1000) / 10 : 0;
+    const opexRatioPercent = netRevenue > 0 ? Math.round((expenses / netRevenue) * 1000) / 10 : 0;
+    const totalBillsCount = Number(txnSummary?.invoice_count || 0);
+    const averageOrderValue = totalBillsCount > 0 ? round2(grossRevenue / totalBillsCount) : 0;
+    const receivablesVal = round2(partyRow?.receivables);
+    const payablesVal = round2(partyRow?.payables);
+    const totalLiquidity = round2(cashInHand + bankBalance);
+    const inventoryVal = round2(itemHealth?.inv_val);
+    const netWorkingCapital = round2(totalLiquidity + receivablesVal + inventoryVal - payablesVal);
+
+    const parsedStart = new Date(`${startDate === '1970-01-01' ? formatYmd(new Date(new Date().getFullYear(), 0, 1)) : startDate}T00:00:00`);
+    const parsedEnd = new Date(`${endDate === '2099-12-31' ? formatYmd(new Date()) : endDate}T00:00:00`);
+    const periodDays = Math.max(1, Math.min(366, Math.round((parsedEnd.getTime() - parsedStart.getTime()) / 86400000) + 1));
+
+    const dsoDays = receivablesVal > 0 && netRevenue > 0 ? Math.round((receivablesVal / netRevenue) * periodDays) : 0;
+    const dpoDays = payablesVal > 0 && purchases > 0 ? Math.round((payablesVal / purchases) * periodDays) : 0;
+
+    // 9A. Sales Dynamics (Peak Billing Hours, Peak Weekdays, Discount Leakage)
+    const hasTxnDiscount = hasColumn(db, 'kb_transactions', 'txn_discount_amount');
+    const hasLineDiscount = hasColumn(db, 'kb_lineitems', 'lineitem_discount_amount');
+    const hasCreatedAt = hasColumn(db, 'kb_transactions', 'created_at');
+
+    const salesTimeRows = db
+      .prepare(`
+        SELECT
+          txn_date,
+          ${hasCreatedAt ? 'created_at' : 'txn_date'} AS ts_col,
+          CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE (txn_cash_amount + txn_balance_amount) END AS amt
+          ${hasTxnDiscount ? ', COALESCE(txn_discount_amount, 0) AS disc' : ', 0 AS disc'}
+        FROM kb_transactions
+        WHERE txn_type IN (1, 101)
+          AND COALESCE(txn_status, 1) != 4
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .all(startDate, endDate) as Array<{ txn_date: string; ts_col: string; amt: number; disc: number }>;
+
+    const hourMap = new Map<number, { count: number; amount: number }>();
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayMap = new Map<number, { count: number; amount: number }>(
+      weekdayNames.map((_, idx) => [idx, { count: 0, amount: 0 }])
+    );
+    let discountLeakageAmount = 0;
+
+    for (const r of salesTimeRows) {
+      discountLeakageAmount += Number(r.disc || 0);
+      const amt = Number(r.amt || 0);
+      const tsStr = String(r.ts_col || r.txn_date || '');
+      const timeMatch = tsStr.match(/(\d{2}):\d{2}/);
+      if (timeMatch) {
+        const hr = Math.min(23, Math.max(0, Number(timeMatch[1])));
+        const prev = hourMap.get(hr) || { count: 0, amount: 0 };
+        prev.count += 1;
+        prev.amount += amt;
+        hourMap.set(hr, prev);
+      }
+      const dStr = String(r.txn_date || '').slice(0, 10);
+      const dObj = new Date(`${dStr}T12:00:00`);
+      if (!Number.isNaN(dObj.getTime())) {
+        const dow = dObj.getDay();
+        const prevD = dayMap.get(dow) || { count: 0, amount: 0 };
+        prevD.count += 1;
+        prevD.amount += amt;
+        dayMap.set(dow, prevD);
+      }
+    }
+
+    if (hasLineDiscount) {
+      const lDiscRow = db
+        .prepare(`
+          SELECT COALESCE(SUM(l.lineitem_discount_amount), 0) AS ld
+          FROM kb_lineitems l
+          JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+          WHERE t.txn_type IN (1, 101)
+            AND COALESCE(t.txn_status, 1) != 4
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        `)
+        .get(startDate, endDate) as any;
+      discountLeakageAmount = round2(Math.max(discountLeakageAmount, Number(lDiscRow?.ld || 0)));
+    } else {
+      discountLeakageAmount = round2(discountLeakageAmount);
+    }
+
+    const peakHours = Array.from(hourMap.entries())
+      .map(([hour, st]) => ({
+        hour,
+        hourLabel: `${hour === 0 ? 12 : hour > 12 ? hour - 12 : hour}${hour >= 12 ? ' PM' : ' AM'}`,
+        count: st.count,
+        amount: round2(st.amount),
+      }))
+      .sort((a, b) => b.count - a.count || b.amount - a.amount)
+      .slice(0, 6);
+
+    const peakDays = weekdayNames.map((dayLabel, idx) => {
+      const st = dayMap.get(idx) || { count: 0, amount: 0 };
+      return { dayLabel, count: st.count, amount: round2(st.amount) };
+    });
+
+    const discountRatePercent =
+      grossRevenue + discountLeakageAmount > 0
+        ? Math.round((discountLeakageAmount / (grossRevenue + discountLeakageAmount)) * 1000) / 10
+        : 0;
+    const returnRatePercent = grossRevenue > 0 ? Math.round((saleReturns / grossRevenue) * 1000) / 10 : 0;
+
+    // 9B. Inventory ABC Classification & 60+ Day Dead Stock Alert
+    const abcRows = db
+      .prepare(`
+        SELECT
+          COALESCE(l.item_id, 0) AS item_id,
+          COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(l.item_name), ''), 'Item') AS item_name,
+          COALESCE(SUM(l.quantity), 0) AS qty_sold,
+          COALESCE(SUM(l.total_amount), 0) AS revenue,
+          COALESCE(SUM(l.total_amount - (l.quantity * COALESCE(i.item_purchase_unit_price, 0))), 0) AS est_profit
+        FROM kb_lineitems l
+        JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+        LEFT JOIN kb_items i ON i.item_id = l.item_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        GROUP BY COALESCE(l.item_id, 0), COALESCE(NULLIF(TRIM(i.item_name), ''), NULLIF(TRIM(l.item_name), ''), 'Item')
+        ORDER BY revenue DESC
+      `)
+      .all(startDate, endDate) as any[];
+
+    const totalAbcRev = abcRows.reduce((s, r) => s + Math.max(0, Number(r.revenue || 0)), 0);
+    let cumShare = 0;
+    const abcCounts = { aCount: 0, bCount: 0, cCount: 0, aRevenue: 0, bRevenue: 0, cRevenue: 0 };
+    const fastMovingItems: CompanyHubAnalytics['inventoryIntelligence']['fastMovingItems'] = [];
+
+    for (const r of abcRows) {
+      const rev = round2(Math.max(0, Number(r.revenue || 0)));
+      const share = totalAbcRev > 0 ? rev / totalAbcRev : 0;
+      let abcClass: 'A' | 'B' | 'C' = 'C';
+      if (cumShare < 0.7) abcClass = 'A';
+      else if (cumShare < 0.9) abcClass = 'B';
+      cumShare += share;
+
+      if (abcClass === 'A') {
+        abcCounts.aCount += 1;
+        abcCounts.aRevenue = round2(abcCounts.aRevenue + rev);
+      } else if (abcClass === 'B') {
+        abcCounts.bCount += 1;
+        abcCounts.bRevenue = round2(abcCounts.bRevenue + rev);
+      } else {
+        abcCounts.cCount += 1;
+        abcCounts.cRevenue = round2(abcCounts.cRevenue + rev);
+      }
+
+      if (fastMovingItems.length < 8) {
+        fastMovingItems.push({
+          itemId: Number(r.item_id || 0),
+          itemName: String(r.item_name || 'Item'),
+          qtySold: round2(r.qty_sold),
+          revenue: rev,
+          estimatedProfit: round2(r.est_profit),
+          abcClass,
+        });
+      }
+    }
+
+    const deadRows = db
+      .prepare(`
+        SELECT
+          i.item_id,
+          i.item_name,
+          i.item_stock_quantity AS qty,
+          (MAX(0, i.item_stock_quantity) * COALESCE(i.item_purchase_unit_price, 0)) AS stock_val,
+          (
+            SELECT MAX(SUBSTR(t.txn_date, 1, 10))
+            FROM kb_lineitems l
+            JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+            WHERE l.item_id = i.item_id AND t.txn_type IN (1, 101) AND COALESCE(t.txn_status, 1) != 4
+          ) AS last_sold
+        FROM kb_items i
+        WHERE COALESCE(i.item_is_active, 1) = 1
+          AND i.item_type = 1
+          AND COALESCE(i.item_stock_quantity, 0) > 0
+      `)
+      .all() as any[];
+
+    const cutoff60 = formatYmd(new Date(Date.now() - 60 * 86400000));
+    const deadFiltered = deadRows
+      .filter((r) => !r.last_sold || String(r.last_sold) < cutoff60)
+      .sort((a, b) => Number(b.stock_val || 0) - Number(a.stock_val || 0));
+    const deadStockCount = deadFiltered.length;
+    const deadStockValue = round2(deadFiltered.reduce((s, r) => s + Number(r.stock_val || 0), 0));
+    const deadStockItems = deadFiltered.slice(0, 8).map((r) => ({
+      itemId: Number(r.item_id),
+      itemName: String(r.item_name || 'Item'),
+      qty: round2(r.qty),
+      stockValue: round2(r.stock_val),
+      lastSoldDate: r.last_sold ? String(r.last_sold) : null,
+    }));
+
+    // 9C. Customer RFM & Churn Intelligence
+    const rfmRows = db
+      .prepare(`
+        SELECT
+          n.name_id AS party_id,
+          COALESCE(NULLIF(TRIM(n.full_name), ''), 'Customer') AS party_name,
+          COALESCE(n.phone_number, '') AS phone,
+          COALESCE(n.amount, 0) AS outstanding_balance,
+          COUNT(t.txn_id) AS order_count,
+          COALESCE(SUM(CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END), 0) AS total_sales,
+          MAX(SUBSTR(t.txn_date, 1, 10)) AS last_order
+        FROM kb_transactions t
+        JOIN kb_names n ON n.name_id = t.txn_name_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND LOWER(COALESCE(n.full_name, '')) NOT LIKE '%walk-in%'
+        GROUP BY n.name_id
+        ORDER BY total_sales DESC
+      `)
+      .all() as any[];
+
+    const nowMs = Date.now();
+    let championsCount = 0;
+    let loyalCount = 0;
+    let atRiskCount = 0;
+    let newCustomersCount = 0;
+    const atRiskCustomers: CompanyHubAnalytics['customerRfm']['atRiskCustomers'] = [];
+
+    for (const r of rfmRows) {
+      const lastDate = String(r.last_order || '').slice(0, 10);
+      const lastMs = lastDate ? new Date(`${lastDate}T12:00:00`).getTime() : 0;
+      const daysSince = lastMs > 0 ? Math.max(0, Math.floor((nowMs - lastMs) / 86400000)) : 999;
+      const cnt = Number(r.order_count || 0);
+
+      if (daysSince >= 45) {
+        atRiskCount += 1;
+        if (atRiskCustomers.length < 8) {
+          atRiskCustomers.push({
+            partyId: Number(r.party_id),
+            partyName: String(r.party_name),
+            phone: String(r.phone || ''),
+            totalSales: round2(r.total_sales),
+            lastOrderDate: lastDate,
+            daysSinceLastOrder: daysSince,
+            outstandingBalance: round2(r.outstanding_balance),
+          });
+        }
+      } else if (cnt >= 3 && daysSince <= 30) {
+        championsCount += 1;
+      } else if (cnt === 1 && daysSince <= 30) {
+        newCustomersCount += 1;
+      } else {
+        loyalCount += 1;
+      }
+    }
+
+    const top5Sum = topCustomers.reduce((s, c) => s + Number(c.totalSales || 0), 0);
+    const top5ConcentrationPercent =
+      grossRevenue > 0 ? Math.min(100, Math.round((top5Sum / grossRevenue) * 1000) / 10) : 0;
+
+    // 9D. Receivables & Payables Ageing Buckets (0-30 / 31-60 / 61-90 / 90+)
+    const hasNameUpdatedAt = hasColumn(db, 'kb_names', 'updated_at');
+    const hasNameCreatedAt = hasColumn(db, 'kb_names', 'created_at');
+    const nameFallbackDateExpr = hasNameUpdatedAt
+      ? "COALESCE(n.updated_at, DATE('now'))"
+      : hasNameCreatedAt
+        ? "COALESCE(n.created_at, DATE('now'))"
+        : "DATE('now')";
+
+    const partyAgeRows = db
+      .prepare(`
+        SELECT
+          n.name_id,
+          COALESCE(NULLIF(TRIM(n.full_name), ''), 'Party') AS full_name,
+          COALESCE(n.phone_number, '') AS phone,
+          COALESCE(n.amount, 0) AS amount,
+          COALESCE(
+            (SELECT MAX(SUBSTR(t.txn_date, 1, 10))
+             FROM kb_transactions t
+             WHERE t.txn_name_id = n.name_id AND COALESCE(t.txn_status, 1) != 4),
+            SUBSTR(${nameFallbackDateExpr}, 1, 10)
+          ) AS ref_date
+        FROM kb_names n
+        WHERE COALESCE(n.name_is_active, 1) = 1 AND ABS(COALESCE(n.amount, 0)) > 0.01
+      `)
+      .all() as any[];
+
+    const bucketNames = ['0-30 Days', '31-60 Days', '61-90 Days', '90+ Days'] as const;
+    const arMap = new Map<string, { amount: number; partyCount: number }>(
+      bucketNames.map((b) => [b, { amount: 0, partyCount: 0 }])
+    );
+    const apMap = new Map<string, { amount: number; partyCount: number }>(
+      bucketNames.map((b) => [b, { amount: 0, partyCount: 0 }])
+    );
+    const topOverdueReceivables: CompanyHubAnalytics['ageingIntelligence']['topOverdueReceivables'] = [];
+
+    for (const r of partyAgeRows) {
+      const amt = Number(r.amount || 0);
+      const refStr = String(r.ref_date || '').slice(0, 10);
+      const refMs = refStr ? new Date(`${refStr}T12:00:00`).getTime() : nowMs;
+      const ageDays = Math.max(0, Math.floor((nowMs - refMs) / 86400000));
+      const bucket =
+        ageDays <= 30 ? '0-30 Days' : ageDays <= 60 ? '31-60 Days' : ageDays <= 90 ? '61-90 Days' : '90+ Days';
+
+      if (amt > 0) {
+        const prev = arMap.get(bucket)!;
+        prev.amount = round2(prev.amount + amt);
+        prev.partyCount += 1;
+        topOverdueReceivables.push({
+          partyId: Number(r.name_id),
+          partyName: String(r.full_name),
+          phone: String(r.phone || ''),
+          amount: round2(amt),
+          ageDays,
+          bucket,
+        });
+      } else {
+        const absAmt = Math.abs(amt);
+        const prev = apMap.get(bucket)!;
+        prev.amount = round2(prev.amount + absAmt);
+        prev.partyCount += 1;
+      }
+    }
+    topOverdueReceivables.sort((a, b) => b.amount - a.amount);
+
+    const receivablesBuckets = bucketNames.map((b) => ({
+      bucket: b,
+      amount: arMap.get(b)!.amount,
+      partyCount: arMap.get(b)!.partyCount,
+    }));
+    const payablesBuckets = bucketNames.map((b) => ({
+      bucket: b,
+      amount: apMap.get(b)!.amount,
+      partyCount: apMap.get(b)!.partyCount,
+    }));
+
+    // 9E. Cash Flow Waterfall & Expense Categories
+    const cfRow = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN txn_type IN (1, 101) THEN COALESCE(txn_cash_amount, 0) WHEN txn_type = 3 THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE txn_cash_amount END) ELSE 0 END), 0) AS inflow,
+          COALESCE(SUM(CASE WHEN txn_type = 2 THEN COALESCE(txn_cash_amount, 0) WHEN txn_type IN (4, 7) THEN (CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE txn_cash_amount END) ELSE 0 END), 0) AS outflow
+        FROM kb_transactions
+        WHERE COALESCE(txn_status, 1) != 4
+          AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .get(startDate, endDate) as any;
+
+    const operatingInflow = round2(cfRow?.inflow);
+    const operatingOutflow = round2(cfRow?.outflow);
+    const netOperatingCashFlow = round2(operatingInflow - operatingOutflow);
+    const dailyBurnRate = round2((purchases + expenses) / Math.max(1, periodDays));
+    const cashRunwayDays = dailyBurnRate > 0 ? Math.round(totalLiquidity / dailyBurnRate) : null;
+
+    let expenseCategories: Array<{ category: string; amount: number; percent: number }> = [];
+    const hasExpCatTable = tableExists(db, 'kb_expense_categories');
+    const hasExpCatCol = hasColumn(db, 'kb_transactions', 'expense_category_id');
+    const expCatRows = db
+      .prepare(
+        hasExpCatTable && hasExpCatCol
+          ? `
+            SELECT
+              COALESCE(NULLIF(TRIM(ec.category_name), ''), NULLIF(TRIM(t.txn_description), ''), 'Operating Expense') AS cat,
+              COALESCE(SUM(CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE t.txn_cash_amount END), 0) AS amt
+            FROM kb_transactions t
+            LEFT JOIN kb_expense_categories ec ON ec.category_id = t.expense_category_id
+            WHERE t.txn_type = 7 AND COALESCE(t.txn_status, 1) != 4
+              AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+            GROUP BY cat
+            ORDER BY amt DESC
+            LIMIT 6
+          `
+          : `
+            SELECT
+              COALESCE(NULLIF(TRIM(txn_description), ''), 'Operating Expense') AS cat,
+              COALESCE(SUM(CASE WHEN txn_total_amount > 0 THEN txn_total_amount ELSE txn_cash_amount END), 0) AS amt
+            FROM kb_transactions
+            WHERE txn_type = 7 AND COALESCE(txn_status, 1) != 4
+              AND DATE(SUBSTR(txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+            GROUP BY cat
+            ORDER BY amt DESC
+            LIMIT 6
+          `
+      )
+      .all(startDate, endDate) as Array<{ cat: string; amt: number }>;
+
+    const expCatTotal = expCatRows.reduce((s, r) => s + Number(r.amt || 0), 0);
+    expenseCategories = expCatRows.map((r) => ({
+      category: String(r.cat || 'Operating Expense'),
+      amount: round2(r.amt),
+      percent: expCatTotal > 0 ? Math.round((Number(r.amt || 0) / expCatTotal) * 1000) / 10 : 0,
+    }));
+
+    // 9F. GST & B2B/B2C Compliance Breakdown
+    const hasTxnCgst = hasColumn(db, 'kb_transactions', 'txn_cgst_amount');
+    const gstSplitRow = db
+      .prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN LENGTH(TRIM(COALESCE(n.name_gstin_number, ''))) >= 15 THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0) AS b2b_rev,
+          COUNT(CASE WHEN LENGTH(TRIM(COALESCE(n.name_gstin_number, ''))) >= 15 THEN 1 END) AS b2b_cnt,
+          COALESCE(SUM(CASE WHEN LENGTH(TRIM(COALESCE(n.name_gstin_number, ''))) < 15 THEN (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) ELSE 0 END), 0) AS b2c_rev,
+          COUNT(CASE WHEN LENGTH(TRIM(COALESCE(n.name_gstin_number, ''))) < 15 THEN 1 END) AS b2c_cnt
+          ${hasTxnCgst ? ', COALESCE(SUM(t.txn_cgst_amount), 0) AS cgst_out, COALESCE(SUM(t.txn_sgst_amount), 0) AS sgst_out, COALESCE(SUM(t.txn_igst_amount), 0) AS igst_out' : ''}
+        FROM kb_transactions t
+        LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+        WHERE t.txn_type IN (1, 101)
+          AND COALESCE(t.txn_status, 1) != 4
+          AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+      `)
+      .get(startDate, endDate) as any;
+
+    const hasLineHsn = hasColumn(db, 'kb_lineitems', 'lineitem_hsn_sac_code');
+    let hsnSummaryCount = 0;
+    if (hasLineHsn) {
+      const hsnRow = db
+        .prepare(`
+          SELECT COUNT(DISTINCT NULLIF(TRIM(l.lineitem_hsn_sac_code), '')) AS cnt
+          FROM kb_lineitems l
+          JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+          WHERE t.txn_type IN (1, 101) AND COALESCE(t.txn_status, 1) != 4
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+        `)
+        .get(startDate, endDate) as any;
+      hsnSummaryCount = Number(hsnRow?.cnt || 0);
+    }
+
+    const cgstOut = hasTxnCgst && Number(gstSplitRow?.cgst_out || 0) > 0 ? round2(gstSplitRow.cgst_out) : round2(outputGst / 2);
+    const sgstOut = hasTxnCgst && Number(gstSplitRow?.sgst_out || 0) > 0 ? round2(gstSplitRow.sgst_out) : round2(outputGst / 2);
+    const igstOut = hasTxnCgst ? round2(gstSplitRow?.igst_out || 0) : 0;
+
     const latencyMs = Math.max(1, Date.now() - startMs);
 
     return {
@@ -559,18 +1024,25 @@ export class CompanyHubService {
         expenses,
         netProfit,
         netMarginPercent,
-        receivables: round2(partyRow?.receivables),
-        payables: round2(partyRow?.payables),
+        grossMarginPercent,
+        opexRatioPercent,
+        netWorkingCapital,
+        averageOrderValue,
+        dsoDays,
+        dpoDays,
+        cashRunwayDays,
+        receivables: receivablesVal,
+        payables: payablesVal,
         cashInHand,
         bankBalance,
-        totalLiquidity: round2(cashInHand + bankBalance),
-        inventoryValuation: round2(itemHealth?.inv_val),
+        totalLiquidity,
+        inventoryValuation: inventoryVal,
         activeSkus: Number(itemHealth?.active_skus || 0),
         lowStockItems: Number(itemHealth?.low_stock_cnt || 0),
         outputGst,
         inputGst,
         netGstLiability,
-        invoiceCount: Number(txnSummary?.invoice_count || 0),
+        invoiceCount: totalBillsCount,
         posCount: Number(txnSummary?.pos_count || 0),
       },
       monthlyTrend,
@@ -578,6 +1050,53 @@ export class CompanyHubService {
       topCustomers,
       topProducts,
       warehouseHealth,
+      salesDynamics: {
+        peakHours,
+        peakDays,
+        discountLeakageAmount,
+        discountRatePercent,
+        returnRatePercent,
+      },
+      inventoryIntelligence: {
+        abcCounts,
+        deadStockCount,
+        deadStockValue,
+        deadStockItems,
+        fastMovingItems,
+      },
+      customerRfm: {
+        championsCount,
+        loyalCount,
+        atRiskCount,
+        newCustomersCount,
+        top5ConcentrationPercent,
+        atRiskCustomers,
+      },
+      ageingIntelligence: {
+        dsoDays,
+        dpoDays,
+        receivablesBuckets,
+        payablesBuckets,
+        topOverdueReceivables: topOverdueReceivables.slice(0, 8),
+      },
+      cashFlowIntelligence: {
+        operatingInflow,
+        operatingOutflow,
+        netOperatingCashFlow,
+        dailyBurnRate,
+        estimatedRunwayDays: cashRunwayDays,
+        expenseCategories,
+      },
+      taxCompliance: {
+        b2bRevenue: round2(gstSplitRow?.b2b_rev),
+        b2bCount: Number(gstSplitRow?.b2b_cnt || 0),
+        b2cRevenue: round2(gstSplitRow?.b2c_rev),
+        b2cCount: Number(gstSplitRow?.b2c_cnt || 0),
+        cgstOutput: cgstOut,
+        sgstOutput: sgstOut,
+        igstOutput: igstOut,
+        hsnSummaryCount,
+      },
       systemWorkings: {
         journalMode: 'WAL (ACID Disk + Memory Sync)',
         latencyMs,

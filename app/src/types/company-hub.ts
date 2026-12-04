@@ -1,9 +1,12 @@
 export type CompanyHubAnalyticsPeriod =
+  | 'today'
+  | 'this_week'
   | 'this_month'
   | 'last_month'
   | 'this_quarter'
   | 'this_fy'
-  | 'all_time';
+  | 'all_time'
+  | 'custom';
 
 export interface CompanyMonthlyTrendPoint {
   monthKey: string; // YYYY-MM
@@ -69,6 +72,13 @@ export interface CompanyHubAnalytics {
     expenses: number;
     netProfit: number;
     netMarginPercent: number;
+    grossMarginPercent: number;
+    opexRatioPercent: number;
+    netWorkingCapital: number;
+    averageOrderValue: number;
+    dsoDays: number;
+    dpoDays: number;
+    cashRunwayDays: number | null;
     receivables: number;
     payables: number;
     cashInHand: number;
@@ -88,6 +98,88 @@ export interface CompanyHubAnalytics {
   topCustomers: CompanyTopPartyItem[];
   topProducts: CompanyTopProductItem[];
   warehouseHealth: CompanyWarehouseStockItem[];
+  salesDynamics: {
+    peakHours: Array<{ hour: number; hourLabel: string; count: number; amount: number }>;
+    peakDays: Array<{ dayLabel: string; count: number; amount: number }>;
+    discountLeakageAmount: number;
+    discountRatePercent: number;
+    returnRatePercent: number;
+  };
+  inventoryIntelligence: {
+    abcCounts: {
+      aCount: number;
+      bCount: number;
+      cCount: number;
+      aRevenue: number;
+      bRevenue: number;
+      cRevenue: number;
+    };
+    deadStockCount: number;
+    deadStockValue: number;
+    deadStockItems: Array<{
+      itemId: number;
+      itemName: string;
+      qty: number;
+      stockValue: number;
+      lastSoldDate: string | null;
+    }>;
+    fastMovingItems: Array<{
+      itemId: number;
+      itemName: string;
+      qtySold: number;
+      revenue: number;
+      estimatedProfit: number;
+      abcClass: 'A' | 'B' | 'C';
+    }>;
+  };
+  customerRfm: {
+    championsCount: number;
+    loyalCount: number;
+    atRiskCount: number;
+    newCustomersCount: number;
+    top5ConcentrationPercent: number;
+    atRiskCustomers: Array<{
+      partyId: number;
+      partyName: string;
+      phone: string;
+      totalSales: number;
+      lastOrderDate: string;
+      daysSinceLastOrder: number;
+      outstandingBalance: number;
+    }>;
+  };
+  ageingIntelligence: {
+    dsoDays: number;
+    dpoDays: number;
+    receivablesBuckets: Array<{ bucket: string; amount: number; partyCount: number }>;
+    payablesBuckets: Array<{ bucket: string; amount: number; partyCount: number }>;
+    topOverdueReceivables: Array<{
+      partyId: number;
+      partyName: string;
+      phone: string;
+      amount: number;
+      ageDays: number;
+      bucket: string;
+    }>;
+  };
+  cashFlowIntelligence: {
+    operatingInflow: number;
+    operatingOutflow: number;
+    netOperatingCashFlow: number;
+    dailyBurnRate: number;
+    estimatedRunwayDays: number | null;
+    expenseCategories: Array<{ category: string; amount: number; percent: number }>;
+  };
+  taxCompliance: {
+    b2bRevenue: number;
+    b2bCount: number;
+    b2cRevenue: number;
+    b2cCount: number;
+    cgstOutput: number;
+    sgstOutput: number;
+    igstOutput: number;
+    hsnSummaryCount: number;
+  };
   systemWorkings: {
     journalMode: string;
     latencyMs: number;

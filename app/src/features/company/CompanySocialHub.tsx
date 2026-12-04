@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Globe,
   Image as ImageIcon,
   KeyRound,
   Link2,
+  LogOut,
   MapPin,
   MessageCircle,
   Package,
+  QrCode,
   RefreshCw,
   Send,
   Share2,
   Sparkles,
+  Star,
+  Store,
   Upload,
   Users,
   Video,
@@ -21,6 +27,9 @@ import {
 import { Card } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { InteractiveQrCode } from '../../components/shared/InteractiveQrCode';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
+import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import {
   SocialChannelRecord,
   SocialPlatformId,
@@ -148,12 +157,30 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
   onNotify,
 }) => {
   const { setCurrentRoute } = useUIStore();
+  const openQrLightbox = useQrLightboxStore((s) => s.openQrLightbox);
+  const openWhatsAppShare = useWhatsAppShareStore((s) => s.openWhatsAppShare);
   const [channels, setChannels] = useState<SocialChannelRecord[]>([]);
   const [posts, setPosts] = useState<SocialPostRecord[]>([]);
   const [savedDesigns, setSavedDesigns] = useState<MarketingSavedDesign[]>([]);
   const [catalogItems, setCatalogItems] = useState<Item[]>([]);
   const [customers, setCustomers] = useState<Party[]>([]);
   const [waStatus, setWaStatus] = useState<any>(null);
+  const [waAccountsCount, setWaAccountsCount] = useState<number>(0);
+  const [storeUrls, setStoreUrls] = useState<{
+    liveUrl: string;
+    qrDataUrl: string;
+    isPublished: boolean;
+    storeName: string;
+  }>({ liveUrl: '', qrDataUrl: '', isPublished: false, storeName: companyName });
+  const [socialLinks, setSocialLinks] = useState({
+    instagram: '',
+    facebook: '',
+    youtube: '',
+    googleReview: '',
+    website: '',
+  });
+  const [savingSocialLinks, setSavingSocialLinks] = useState(false);
+  const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Composer state
@@ -182,17 +209,45 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
   const loadHubData = useCallback(async () => {
     setLoading(true);
     try {
-      const [chRes, postRes, waRes, designsRes, itemsRes, partiesRes] = await Promise.all([
-        window.api?.listSocialChannels?.(),
-        window.api?.listSocialPosts?.(25),
-        window.api?.getWhatsAppStatus?.(),
-        window.api?.listMarketingSavedDesigns?.(),
-        window.api?.listItems?.(),
-        window.api?.listParties?.(),
-      ]);
+      const [chRes, postRes, waRes, waAccs, storeRes, cfgRes, settingsMap, designsRes, itemsRes, partiesRes] =
+        await Promise.all([
+          window.api?.listSocialChannels?.(),
+          window.api?.listSocialPosts?.(25),
+          window.api?.getWhatsAppStatus?.(),
+          window.api?.listWhatsAppAccounts?.(),
+          window.api?.getOnlineStoreShareUrls?.(),
+          window.api?.getOnlineStoreConfig?.(),
+          window.api?.getAllSettings?.(),
+          window.api?.listMarketingSavedDesigns?.(),
+          window.api?.listItems?.(),
+          window.api?.listParties?.(),
+        ]);
       if (chRes?.success) setChannels(chRes.channels || []);
       if (postRes?.success) setPosts(postRes.posts || []);
       if (waRes) setWaStatus(waRes);
+      if (Array.isArray(waAccs)) setWaAccountsCount(waAccs.length);
+      if (storeRes?.success || cfgRes?.success) {
+        const liveUrl =
+          storeRes?.hostedUrl ||
+          storeRes?.compactLinkUrl ||
+          storeRes?.defaultPagesBaseUrl ||
+          'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+        setStoreUrls({
+          liveUrl,
+          qrDataUrl: storeRes?.qrDataUrl || '',
+          isPublished: Boolean(cfgRes?.config?.is_live ?? true),
+          storeName: cfgRes?.config?.store_name || companyName,
+        });
+      }
+      if (settingsMap) {
+        setSocialLinks({
+          instagram: settingsMap['social_instagram_url'] || '',
+          facebook: settingsMap['social_facebook_url'] || '',
+          youtube: settingsMap['social_youtube_url'] || '',
+          googleReview: settingsMap['social_google_review_url'] || '',
+          website: settingsMap['social_website_url'] || '',
+        });
+      }
       if (Array.isArray(designsRes)) setSavedDesigns(designsRes);
       if (Array.isArray(itemsRes)) setCatalogItems(itemsRes.slice(0, 80));
       if (Array.isArray(partiesRes)) {
@@ -205,7 +260,7 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [companyName]);
 
   useEffect(() => {
     void loadHubData();
@@ -416,6 +471,37 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
     );
   };
 
+  const handleSaveSocialLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSocialLinks(true);
+    try {
+      await Promise.all([
+        window.api?.setSetting?.('social_instagram_url', socialLinks.instagram.trim()),
+        window.api?.setSetting?.('social_facebook_url', socialLinks.facebook.trim()),
+        window.api?.setSetting?.('social_youtube_url', socialLinks.youtube.trim()),
+        window.api?.setSetting?.('social_google_review_url', socialLinks.googleReview.trim()),
+        window.api?.setSetting?.('social_website_url', socialLinks.website.trim()),
+      ]);
+      onNotify?.('Business social & Google Review links saved cleanly!');
+    } finally {
+      setSavingSocialLinks(false);
+    }
+  };
+
+  const handleCopyText = (key: string, text: string) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    setCopiedLinkKey(key);
+    setTimeout(() => setCopiedLinkKey((prev) => (prev === key ? null : prev)), 1800);
+  };
+
+  const maskedWaPhone = (raw?: string | null) => {
+    const clean = (raw || '').replace(/\D/g, '');
+    if (!clean) return 'Not Linked';
+    if (clean.length <= 4) return `+${clean}`;
+    return `+${clean.slice(0, 2)} •••••${clean.slice(-4)}`;
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Banner */}
@@ -423,10 +509,10 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
         <div>
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Share2 className="w-4 h-4 text-blue-600" />
-            <span>Omnichannel Social Connections &amp; Direct Publisher</span>
+            <span>Social Channels, WhatsApp Business &amp; D2C Storefront Hub</span>
           </h2>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Link WhatsApp, YouTube, Instagram, X, Facebook &amp; Google Business Profile, then compose once and publish across channels.
+            Live WhatsApp failover engine, scannable Online Storefront QR, saved social/review URLs &amp; omnichannel publishing.
           </p>
         </div>
 
@@ -438,11 +524,356 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
           className="text-xs h-8 gap-1.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Sync Channels</span>
+          <span>Refresh Channels</span>
         </Button>
       </div>
 
-      {/* Section A: 6 Channel Connection Cards */}
+      {/* HERO ROW: WHATSAPP BUSINESS + LIVE ONLINE D2C STOREFRONT */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* WhatsApp Business Hero Card */}
+        <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 32 32" className="w-6 h-6 text-emerald-600 fill-current">
+                    <path d="M16.01 2.75A13.2 13.2 0 0 0 4.62 22.6L2.75 29.25l6.83-1.79A13.2 13.2 0 1 0 16.01 2.75zm0 24.16a10.9 10.9 0 0 1-5.56-1.52l-.4-.24-4.05 1.06 1.08-3.95-.26-.41a10.94 10.94 0 1 1 9.19 5.06zm6.01-8.2c-.33-.16-1.94-.96-2.24-1.07s-.52-.16-.74.17-.85 1.07-1.04 1.29-.38.25-.71.08a9 9 0 0 1-2.64-1.63 9.8 9.8 0 0 1-1.83-2.27c-.19-.33 0-.51.14-.67s.33-.38.49-.58.22-.33.33-.55a.6.6 0 0 0-.03-.58c-.08-.17-.74-1.78-1.01-2.44s-.54-.55-.74-.56h-.63a1.2 1.2 0 0 0-.88.41 3.7 3.7 0 0 0-1.15 2.74 6.4 6.4 0 0 0 1.34 3.41 14.7 14.7 0 0 0 5.62 4.97 18.8 18.8 0 0 0 1.88.69 4.5 4.5 0 0 0 2.08.13 3.4 3.4 0 0 0 2.23-1.57 2.8 2.8 0 0 0 .19-1.57c-.08-.14-.3-.22-.63-.38z" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-foreground">WhatsApp Business Engine</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Multi-device failover queue • {waAccountsCount || (waStatus?.status === 'CONNECTED' ? 1 : 0)} Linked Session(s)
+                  </div>
+                </div>
+              </div>
+              <Badge
+                variant="outline"
+                className={`text-[10px] font-bold ${
+                  waStatus?.status === 'CONNECTED'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                    : 'bg-rose-500/10 text-rose-600 border-rose-500/30'
+                }`}
+              >
+                {waStatus?.status === 'CONNECTED' ? 'CONNECTED' : 'DISCONNECTED'}
+              </Badge>
+            </div>
+
+            <div className="p-3 rounded-xl bg-secondary/35 border border-border flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <div className="font-bold text-foreground truncate">
+                  {waStatus?.status === 'CONNECTED'
+                    ? waStatus.pushName || `${companyName} WhatsApp`
+                    : 'Scan QR in WhatsApp Connect to enable 1-click PDFs & reminders'}
+                </div>
+                <div className="font-mono text-[11px] text-muted-foreground mt-0.5">
+                  Phone: {maskedWaPhone(waStatus?.phoneNumber)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCurrentRoute('marketing-whatsapp')}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-8 gap-1.5"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Open WhatsApp Connect</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                openWhatsAppShare({
+                  documentType: 'PARTY_REMINDER',
+                  title: 'Send Test WhatsApp Message',
+                  defaultPhone: waStatus?.phoneNumber || '',
+                  defaultMessage: `Hello! This is a test dispatch from *${companyName}* WhatsApp Business Hub.`,
+                })
+              }
+              className="text-xs h-8 gap-1.5"
+            >
+              <Send className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Send Test Message</span>
+            </Button>
+            {waStatus?.status === 'CONNECTED' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await window.api?.logoutWhatsApp?.();
+                  onNotify?.('WhatsApp disconnected cleanly.');
+                  await loadHubData();
+                }}
+                className="text-xs h-8 gap-1 text-rose-600 border-rose-500/30 ml-auto"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Disconnect</span>
+              </Button>
+            )}
+          </div>
+        </Card>
+
+        {/* Live Online D2C Storefront Card */}
+        <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2.5 flex-1 min-w-0">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Store className="w-4 h-4 text-blue-600" />
+                  <span className="text-sm font-bold text-foreground">Live Online D2C Storefront</span>
+                </div>
+                <Badge className="bg-blue-600 text-white text-[10px]">
+                  {storeUrls.isPublished ? 'STORE LIVE' : 'READY'}
+                </Badge>
+              </div>
+              <div className="text-xs font-semibold text-foreground truncate">
+                {storeUrls.storeName}
+              </div>
+              <div className="p-2 rounded-lg bg-secondary/40 border border-border text-[11px] font-mono text-primary truncate">
+                {storeUrls.liveUrl}
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleCopyText('store', storeUrls.liveUrl)}
+                  className="h-7 text-[11px] gap-1"
+                >
+                  {copiedLinkKey === 'store' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedLinkKey === 'store' ? 'Copied' : 'Copy Link'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => window.open(storeUrls.liveUrl, '_blank', 'noopener,noreferrer')}
+                  className="h-7 text-[11px] gap-1"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Open Store</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    openWhatsAppShare({
+                      documentType: 'PARTY_REMINDER',
+                      title: `Share Online Store — ${storeUrls.storeName}`,
+                      defaultMessage: `Shop online 24x7 with *${storeUrls.storeName}*!\n\nBrowse live stock & place instant orders:\n${storeUrls.liveUrl}`,
+                    })
+                  }
+                  className="h-7 text-[11px] gap-1 text-emerald-700 border-emerald-500/30"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Share WhatsApp</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCurrentRoute('marketing-online-store')}
+                  className="h-7 text-[11px] text-primary"
+                >
+                  Manage Store →
+                </Button>
+              </div>
+            </div>
+
+            {storeUrls.liveUrl && (
+              <div className="p-2 rounded-xl bg-secondary/30 border border-border flex flex-col items-center shrink-0">
+                <InteractiveQrCode
+                  value={storeUrls.liveUrl}
+                  src={storeUrls.qrDataUrl || undefined}
+                  title={`${storeUrls.storeName} — Online Storefront QR`}
+                  subtitle="Scan to browse catalog and place orders online"
+                  captionText={storeUrls.liveUrl}
+                  shareMessage={`Shop at ${storeUrls.storeName}: ${storeUrls.liveUrl}`}
+                  fileName="online-store-qr.png"
+                  size={108}
+                />
+                <span className="text-[9px] font-semibold text-primary mt-1">Click QR</span>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* BUSINESS SOCIAL PROFILES, REVIEW LINKS & QUICK ACTION BLASTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2 p-5 bg-card border-border shadow-xs space-y-4">
+          <div className="flex items-center justify-between border-b border-border pb-2.5">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Saved Business Social Profiles &amp; Google Review Link
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Generate scannable QR codes or share all profiles in 1 click on WhatsApp
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const lines = [
+                  `*${companyName} — Connect With Us Online!*`,
+                  socialLinks.website ? `Website: ${socialLinks.website}` : '',
+                  socialLinks.googleReview ? `Google Reviews: ${socialLinks.googleReview}` : '',
+                  socialLinks.instagram ? `Instagram: ${socialLinks.instagram}` : '',
+                  socialLinks.facebook ? `Facebook: ${socialLinks.facebook}` : '',
+                  socialLinks.youtube ? `YouTube: ${socialLinks.youtube}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                openWhatsAppShare({
+                  documentType: 'PARTY_REMINDER',
+                  title: `Share Business Profile Links`,
+                  defaultMessage: lines,
+                });
+              }}
+              className="h-7 text-[11px] gap-1 text-emerald-700 border-emerald-500/30"
+            >
+              <Share2 className="w-3 h-3" />
+              <span>Share All on WhatsApp</span>
+            </Button>
+          </div>
+
+          <form onSubmit={handleSaveSocialLinks} className="space-y-2.5 text-xs">
+            {(
+              [
+                ['instagram', 'Instagram Handle / URL', 'https://instagram.com/yourbusiness'],
+                ['facebook', 'Facebook Business Page', 'https://facebook.com/yourbusiness'],
+                ['youtube', 'YouTube Channel', 'https://youtube.com/@yourbusiness'],
+                ['googleReview', 'Google Maps / Review Link', 'https://g.page/r/.../review'],
+                ['website', 'Official Website / Catalog', 'https://yourbusiness.com'],
+              ] as const
+            ).map(([field, label, ph]) => {
+              const val = socialLinks[field];
+              return (
+                <div key={field} className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="w-44 font-semibold text-foreground shrink-0">{label}</span>
+                  <input
+                    type="text"
+                    placeholder={ph}
+                    value={val}
+                    onChange={(e) => setSocialLinks({ ...socialLinks, [field]: e.target.value })}
+                    className="flex-1 bg-secondary/40 border border-border rounded-lg px-2.5 py-1.5 text-xs focus:outline-none"
+                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!val.trim()}
+                      onClick={() => handleCopyText(field, val.trim())}
+                      className="h-7 px-2 text-[10px]"
+                      title="Copy URL"
+                    >
+                      {copiedLinkKey === field ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!val.trim()}
+                      onClick={() => window.open(val.trim(), '_blank', 'noopener,noreferrer')}
+                      className="h-7 px-2 text-[10px]"
+                      title="Open URL"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!val.trim()}
+                      onClick={() =>
+                        openQrLightbox({
+                          title: `${companyName} — ${label}`,
+                          subtitle: 'Print on counter standees, packaging, or receipts',
+                          value: val.trim(),
+                          captionText: val.trim(),
+                          shareMessage: `${companyName} — ${label}: ${val.trim()}`,
+                          fileName: `${field}-qr.png`,
+                        })
+                      }
+                      className="h-7 px-2 text-[10px] gap-1"
+                      title="Generate Scannable QR Lightbox"
+                    >
+                      <QrCode className="w-3 h-3 text-primary" />
+                      <span>QR</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex justify-end pt-1">
+              <Button type="submit" size="sm" disabled={savingSocialLinks} className="bg-blue-600 text-white text-xs font-bold h-8">
+                {savingSocialLinks ? 'Saving...' : 'Save Social & Review Links'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        {/* Quick Social Poster, Catalog Blast & Review Request Card */}
+        <Card className="p-5 bg-card border-border shadow-xs flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2.5 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span>Quick Growth Actions</span>
+            </h3>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Launch festive offer posters, send bulk party broadcasts, or collect 5-star Google Reviews via WhatsApp.
+            </p>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCurrentRoute('marketing-poster-studio')}
+              className="w-full justify-start gap-2 h-9"
+            >
+              <ImageIcon className="w-4 h-4 text-purple-600" />
+              <span>Create Festival Poster in Studio Pro →</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCurrentRoute('marketing-broadcast')}
+              className="w-full justify-start gap-2 h-9"
+            >
+              <Send className="w-4 h-4 text-blue-600" />
+              <span>Launch Bulk WhatsApp Offer Blast →</span>
+            </Button>
+            <Button
+              type="button"
+              onClick={() =>
+                openWhatsAppShare({
+                  documentType: 'PARTY_REMINDER',
+                  title: `Request 5-Star Google Review`,
+                  defaultMessage: `Thank you for shopping with *${companyName}*! We would love your 10-second feedback & Google Review here:\n${socialLinks.googleReview || socialLinks.website || storeUrls.liveUrl}\n\nThank you for supporting our business!`,
+                })
+              }
+              className="w-full justify-start gap-2 h-9 bg-amber-500 hover:bg-amber-600 text-white font-bold"
+            >
+              <Star className="w-4 h-4 fill-current" />
+              <span>Share Google Review Request</span>
+            </Button>
+          </div>
+        </Card>
+      </div>
+
+      {/* Section A: Omnichannel Direct API / Studio Connections */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {PLATFORMS.map((meta) => {
           const rec = channelById(meta.id);

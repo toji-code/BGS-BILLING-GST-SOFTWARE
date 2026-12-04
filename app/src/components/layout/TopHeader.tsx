@@ -26,6 +26,7 @@ import { useUIStore } from '../../store/ui.store';
 import { useAuthStore } from '../../store/auth.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useQrLightboxStore } from '../../store/qr-lightbox.store';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
@@ -465,9 +466,22 @@ export const TopHeader: React.FC = () => {
 
                 {waStatus.status === 'QR_READY' && waStatus.qrDataUrl && (
                   <div className="flex flex-col items-center p-2 bg-white rounded-lg border border-border">
-                    <img src={waStatus.qrDataUrl} alt="WhatsApp QR" className="w-40 h-40 object-contain" />
+                    <img
+                      src={waStatus.qrDataUrl}
+                      alt="WhatsApp QR"
+                      onClick={() =>
+                        useQrLightboxStore.getState().openQrLightbox({
+                          title: 'WhatsApp Device Pairing QR',
+                          subtitle: 'Scan via WhatsApp → Linked Devices',
+                          src: waStatus.qrDataUrl!,
+                          fileName: 'whatsapp-pairing-qr',
+                        })
+                      }
+                      title="Click to enlarge WhatsApp QR"
+                      className="w-40 h-40 object-contain cursor-pointer hover:ring-2 hover:ring-primary/50 rounded-md"
+                    />
                     <span className="text-[10px] font-semibold text-slate-600 mt-1">
-                      Open WhatsApp → Linked Devices → Scan
+                      Click QR to enlarge • Linked Devices → Scan
                     </span>
                   </div>
                 )}
