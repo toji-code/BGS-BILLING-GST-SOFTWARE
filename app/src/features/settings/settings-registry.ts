@@ -64,6 +64,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'app_godowns_enabled',
       'app_inactivity_lock_mins',
       'app_passcode_enabled',
+      'startup_default_user_id',
+      'owner_require_password_on_startup',
       'app_auto_backup',
       'app_audit_trail',
       'app_gstin_validation_enabled',
@@ -271,8 +273,14 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
   {
     id: 'users',
     label: 'USERS & SECURITY',
-    subtitle: 'Role overview, terminal PIN, inactivity lock & staff privacy',
-    keys: ['app_passcode_enabled', 'app_inactivity_lock_mins', 'users_mask_cost_margin_staff'],
+    subtitle: 'Startup user policy, owner launch lock, role rules & PIN/password security',
+    keys: [
+      'startup_default_user_id',
+      'owner_require_password_on_startup',
+      'app_passcode_enabled',
+      'app_inactivity_lock_mins',
+      'users_mask_cost_margin_staff',
+    ],
   },
   {
     id: 'shortcuts',
@@ -383,6 +391,8 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'currency_multi_enabled', category: 'multi-currency', section: 'Foreign Exchange & Rates', title: 'Multi-Currency Billing & Foreign Currency Rate Table', description: 'Enable export/import currencies (USD, EUR, GBP, AED, SGD), rates & forex gain/loss', keywords: 'currency usd eur gbp aed sgd forex exchange rate export import' },
 
   // Users & Security
+  { key: 'startup_default_user_id', category: 'users', section: 'Startup User & RBAC Policy', title: 'Default App Startup User', description: 'Choose which user loads first on launch (Remember Last, Owner, or a Staff/Counter User)', keywords: 'startup default user launch first boot login owner biller' },
+  { key: 'owner_require_password_on_startup', category: 'users', section: 'Startup User & RBAC Policy', title: 'Require Owner Password / PIN Every Time Owner Logs In', description: 'Prompt Owner Password or PIN at every app startup once Owner password is configured', keywords: 'owner password startup login lock pin launch' },
   { key: 'users_summary', category: 'users', section: 'RBAC & Session Lock', title: 'User Roles Summary & Manager Jump', description: 'Review Owner, Manager, Accountant & Biller accounts or open User Manager', keywords: 'users role owner manager accountant counter biller rbac pin' },
 
   // Shortcuts

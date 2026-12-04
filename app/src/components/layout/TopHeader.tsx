@@ -32,7 +32,11 @@ import { Badge } from '../ui/badge';
 import { User } from '../../types/user';
 import { SyncStatusSnapshot } from '../../types/sync';
 import { ShortcutsModal } from './ShortcutsModal';
-import { canRoleManageCompanies } from '../../utils/role-permissions';
+import {
+  canRoleManageCompanies,
+  evaluateUserSwitchPermission,
+  normalizeRole,
+} from '../../utils/role-permissions';
 
 export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, setFiscalYearModalOpen, backupCompany } =
@@ -49,6 +53,8 @@ export const TopHeader: React.FC = () => {
   };
   const { waStatus, refreshWaStatus } = useWhatsAppShareStore();
   const appSettings = useAppSettingsStore((s) => s.settings);
+  const actorRole = normalizeRole(currentUser?.role);
+  const isOwnerActor = actorRole === 'OWNER';
   const canManageCompanies = canRoleManageCompanies(currentUser?.role);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -62,8 +68,12 @@ export const TopHeader: React.FC = () => {
   const [promptPinUser, setPromptPinUser] = useState<User | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
+  const [switchDeniedMsg, setSwitchDeniedMsg] = useState<string | null>(null);
 
   const [isSettingPin, setIsSettingPin] = useState(false);
+  const [pinOwnerPassword, setPinOwnerPassword] = useState('');
+  const [pinOwnerVerified, setPinOwnerVerified] = useState(false);
+  const [pinSaveError, setPinSaveError] = useState<string | null>(null);
   const [newPinInput, setNewPinInput] = useState('');
   const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot | null>(null);
 
@@ -111,9 +121,16 @@ export const TopHeader: React.FC = () => {
   };
 
   const handleSwitchUser = async (targetUser: User) => {
-    const needsSecret =
-      targetUser.role !== 'COUNTER_BILLER' || targetUser.require_password || targetUser.has_pin;
-    if (needsSecret) {
+    setSwitchDeniedMsg(null);
+    const targetHasSecret = Boolean(targetUser.require_password || targetUser.has_pin || targetUser.has_password);
+    const perm = evaluateUserSwitchPermission(actorRole, targetUser.role, targetHasSecret);
+
+    if (!perm.allowed) {
+      setSwitchDeniedMsg(perm.reason || 'Role switch not permitted for your account.');
+      return;
+    }
+
+    if (perm.needsTargetSecret) {
       setPromptPinUser(targetUser);
       setPinInput('');
       setPinError(false);
@@ -121,6 +138,9 @@ export const TopHeader: React.FC = () => {
       const ok = await switchUser(targetUser);
       if (ok) {
         setIsUserDropdownOpen(false);
+        setSwitchDeniedMsg(null);
+      } else {
+        setSwitchDeniedMsg('Could not switch to selected user.');
       }
     }
   };
@@ -134,16 +154,35 @@ export const TopHeader: React.FC = () => {
       setIsUserDropdownOpen(false);
       setPinInput('');
       setPinError(false);
+      setSwitchDeniedMsg(null);
     } else {
       setPinError(true);
+    }
+  };
+
+  const handleVerifyOwnerForPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinSaveError(null);
+    const res = await window.api.verifyOwnerPassword(pinOwnerPassword);
+    if (res.success && res.valid) {
+      setPinOwnerVerified(true);
+    } else {
+      setPinSaveError(res.error || 'Incorrect Master Owner Password or PIN.');
     }
   };
 
   const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    await setUserPin(currentUser.user_id, newPinInput.trim() || null);
+    setPinSaveError(null);
+    const ok = await setUserPin(currentUser.user_id, newPinInput.trim() || null, pinOwnerPassword);
+    if (!ok) {
+      setPinSaveError(useAuthStore.getState().error || 'Invalid Owner Password or PIN format.');
+      return;
+    }
     setIsSettingPin(false);
+    setPinOwnerVerified(false);
+    setPinOwnerPassword('');
     setNewPinInput('');
     setIsUserDropdownOpen(false);
   };
@@ -647,54 +686,117 @@ export const TopHeader: React.FC = () => {
                   </div>
                 </form>
               ) : isSettingPin ? (
-                <form onSubmit={handleSavePin} className="p-2 space-y-2">
-                  <p className="text-xs font-semibold text-foreground">Set PIN for current session:</p>
-                  <input
-                    type="password"
-                    maxLength={8}
-                    autoFocus
-                    value={newPinInput}
-                    onChange={(e) => setNewPinInput(e.target.value)}
-                    placeholder="4-digit PIN (leave empty to remove)"
-                    className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
-                  />
-                  <div className="flex justify-end gap-1.5 pt-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setIsSettingPin(false)}
-                      className="text-xs h-7"
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" size="sm" className="text-xs h-7">
-                      Save PIN
-                    </Button>
-                  </div>
-                </form>
+                !pinOwnerVerified ? (
+                  <form onSubmit={handleVerifyOwnerForPin} className="p-2 space-y-2">
+                    <p className="text-xs font-semibold text-foreground">
+                      Step 1: Verify Master Owner Password First
+                    </p>
+                    <p className="text-[10px] text-muted-foreground leading-snug">
+                      Owner password is required before changing or removing any user PIN.
+                    </p>
+                    <input
+                      type="password"
+                      autoFocus
+                      value={pinOwnerPassword}
+                      onChange={(e) => setPinOwnerPassword(e.target.value)}
+                      placeholder="Enter Master Owner Password / PIN"
+                      className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
+                    />
+                    {pinSaveError && <p className="text-[10px] text-destructive">{pinSaveError}</p>}
+                    <div className="flex justify-end gap-1.5 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setIsSettingPin(false);
+                          setPinOwnerPassword('');
+                          setPinSaveError(null);
+                        }}
+                        className="text-xs h-7"
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" disabled={!pinOwnerPassword.trim()} className="text-xs h-7">
+                        Verify Owner
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSavePin} className="p-2 space-y-2">
+                    <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      Owner Verified — Set New PIN for {currentUser?.username}:
+                    </p>
+                    <input
+                      type="password"
+                      maxLength={8}
+                      autoFocus
+                      value={newPinInput}
+                      onChange={(e) => setNewPinInput(e.target.value)}
+                      placeholder="4-6 digit PIN (blank removes)"
+                      className="w-full h-8 px-2 text-xs font-mono bg-secondary/50 border border-border rounded-lg text-foreground focus:outline-none"
+                    />
+                    {pinSaveError && <p className="text-[10px] text-destructive">{pinSaveError}</p>}
+                    <div className="flex justify-end gap-1.5 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setIsSettingPin(false);
+                          setPinOwnerVerified(false);
+                          setPinOwnerPassword('');
+                          setPinSaveError(null);
+                        }}
+                        className="text-xs h-7"
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" className="text-xs h-7">
+                        Save PIN
+                      </Button>
+                    </div>
+                  </form>
+                )
               ) : (
                 <>
-                  <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
+                  {switchDeniedMsg && (
+                    <div className="mx-1 mb-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                      {switchDeniedMsg}
+                    </div>
+                  )}
+                  <div className="max-h-52 overflow-y-auto flex flex-col gap-0.5">
                     {users.map((u) => {
                       const isActive = u.user_id === currentUser?.user_id;
+                      const targetHasSecret = Boolean(u.require_password || u.has_pin || u.has_password);
+                      const perm = evaluateUserSwitchPermission(actorRole, u.role, targetHasSecret);
                       return (
                         <button
                           key={u.user_id}
+                          disabled={!perm.allowed && !isActive}
+                          title={!perm.allowed ? perm.reason : undefined}
                           onClick={() => handleSwitchUser(u)}
                           className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left ${
                             isActive
                               ? 'bg-primary/10 text-primary font-medium'
-                              : 'hover:bg-secondary text-foreground'
+                              : !perm.allowed
+                                ? 'opacity-50 cursor-not-allowed text-muted-foreground'
+                                : 'hover:bg-secondary text-foreground cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span className={`w-2 h-2 rounded-full shrink-0 ${getRoleDotClass(u.role)}`} />
-                            <div className="flex flex-col">
-                              <span className="font-semibold">{u.username}</span>
+                            <div className="flex flex-col min-w-0">
+                              <span className="font-semibold truncate">{u.username}</span>
                               <span className="text-[10px] text-muted-foreground font-mono">
-                                {u.role}
-                                {u.role === 'COUNTER_BILLER' && !u.require_password ? ' • 1-Click' : ' 🔒'}
+                                {normalizeRole(u.role)}
+                                {isActive
+                                  ? ' • Active'
+                                  : !perm.allowed
+                                    ? ' • Restricted'
+                                    : !perm.needsTargetSecret
+                                      ? ' • Direct'
+                                      : ' • 🔒 Pass/PIN'}
                               </span>
                             </div>
                           </div>
@@ -705,7 +807,7 @@ export const TopHeader: React.FC = () => {
                   </div>
 
                   <div className="border-t border-border mt-1 pt-1 flex flex-col gap-0.5">
-                    {(canAccessRoute('sync-manage-users') || canAccessRoute('sync-backup')) && (
+                    {isOwnerActor && canAccessRoute('sync-manage-users') && (
                       <button
                         onClick={() => {
                           setIsUserDropdownOpen(false);
@@ -717,7 +819,7 @@ export const TopHeader: React.FC = () => {
                         <span>Manage Accounts &amp; Users</span>
                       </button>
                     )}
-                    {canAccessRoute('my-company') && (
+                    {isOwnerActor && canAccessRoute('my-company') && (
                       <button
                         onClick={() => {
                           setIsUserDropdownOpen(false);
@@ -733,6 +835,9 @@ export const TopHeader: React.FC = () => {
                     <button
                       onClick={() => {
                         setIsSettingPin(true);
+                        setPinOwnerPassword('');
+                        setPinOwnerVerified(false);
+                        setPinSaveError(null);
                         setNewPinInput('');
                       }}
                       className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors"

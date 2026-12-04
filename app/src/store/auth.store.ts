@@ -19,6 +19,7 @@ interface AuthState {
   pending2FA: Pending2FAChallenge | null;
 
   currentUser: User | null;
+  startupSuggestedUser: User | null;
   users: User[];
   isLocked: boolean;
   isLoading: boolean;
@@ -51,7 +52,7 @@ interface AuthState {
   switchUser: (user: User, secretOrPin?: string) => Promise<boolean>;
   lockScreen: () => void;
   unlockScreen: (pin: string) => Promise<boolean>;
-  setUserPin: (userId: number, pin: string | null) => Promise<boolean>;
+  setUserPin: (userId: number, pin: string | null, ownerPassword?: string) => Promise<boolean>;
   setCurrentUser: (user: User) => void;
   canAccessRoute: (route: AppRoute) => boolean;
 }
@@ -65,6 +66,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   pending2FA: null,
 
   currentUser: null,
+  startupSuggestedUser: null,
   users: [],
   isLocked: false,
   isLoading: false,
@@ -84,6 +86,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           needsOnboarding: false,
           isAuthenticated: true,
           currentUser: remembered,
+          startupSuggestedUser: status.startupSuggestedUser || remembered,
           users,
           hasGoogleOAuthConfigured: status.hasGoogleOAuthConfigured,
           smtpConfigured: status.smtpConfigured,
@@ -101,6 +104,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         needsOnboarding: status.needsOnboarding,
         isAuthenticated: false,
         currentUser: null,
+        startupSuggestedUser: status.startupSuggestedUser || null,
         users,
         hasGoogleOAuthConfigured: status.hasGoogleOAuthConfigured,
         smtpConfigured: status.smtpConfigured,
@@ -379,12 +383,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return false;
   },
 
-  setUserPin: async (userId: number, pin: string | null) => {
-    const res = await window.api.setUserPin(userId, pin);
+  setUserPin: async (userId: number, pin: string | null, ownerPassword?: string) => {
+    const res = await window.api.setUserPin(userId, pin, ownerPassword);
     if (res.success) {
       await get().loadUsers();
+      set({ error: null });
       return true;
     }
+    set({ error: res.error || 'Could not update user PIN.' });
     return false;
   },
 

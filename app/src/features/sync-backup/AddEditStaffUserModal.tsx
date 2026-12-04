@@ -146,6 +146,12 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
     getDefaultCustomPermissions(defaultRole)
   );
 
+  // Master Owner Password Authorization Gate when editing/resetting existing user credentials
+  const [ownerAuthPassword, setOwnerAuthPassword] = useState('');
+  const [ownerCredUnlocked, setOwnerCredUnlocked] = useState(false);
+  const [verifyingOwner, setVerifyingOwner] = useState(false);
+  const [ownerVerifyError, setOwnerVerifyError] = useState<string | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,6 +161,9 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
     setError(null);
     setShowSecret(false);
     setCopiedSecret(false);
+    setOwnerAuthPassword('');
+    setOwnerCredUnlocked(!editingUser);
+    setOwnerVerifyError(null);
 
     if (editingUser) {
       setRole(editingUser.role);
@@ -272,6 +281,27 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
 
   const roleMeta = ROLE_METADATA_MAP[role];
 
+  const handleVerifyOwnerForCredEdit = async () => {
+    if (!ownerAuthPassword.trim()) {
+      setOwnerVerifyError('Enter Master Owner Password or PIN first.');
+      return;
+    }
+    setVerifyingOwner(true);
+    setOwnerVerifyError(null);
+    try {
+      const res = await window.api.verifyOwnerPassword(ownerAuthPassword);
+      if (res.success && res.valid) {
+        setOwnerCredUnlocked(true);
+        setOwnerVerifyError(null);
+      } else {
+        setOwnerCredUnlocked(false);
+        setOwnerVerifyError(res.error || 'Incorrect Master Owner Password or PIN.');
+      }
+    } finally {
+      setVerifyingOwner(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -291,18 +321,20 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
       effectiveMode === initialCredentialType &&
       effectiveMode !== 'NONE';
 
-    if (!isPreservingLegacy) {
-      if (effectiveMode === 'PIN_4' && !/^\d{4}$/.test(credentialValue)) {
-        setError('4-Digit PIN must be exactly 4 numeric digits (0-9).');
-        return;
-      }
-      if (effectiveMode === 'PIN_6' && !/^\d{6}$/.test(credentialValue)) {
-        setError('6-Digit PIN must be exactly 6 numeric digits (0-9).');
-        return;
-      }
-      if (effectiveMode === 'PASSWORD' && (credentialValue.trim().length === 0 || credentialValue.length < 4)) {
-        setError('Custom Password must be at least 4 characters (letters, numbers, symbols, spaces allowed).');
-        return;
+    if (!editingUser || ownerCredUnlocked) {
+      if (!isPreservingLegacy) {
+        if (effectiveMode === 'PIN_4' && !/^\d{4}$/.test(credentialValue)) {
+          setError('4-Digit PIN must be exactly 4 numeric digits (0-9).');
+          return;
+        }
+        if (effectiveMode === 'PIN_6' && !/^\d{6}$/.test(credentialValue)) {
+          setError('6-Digit PIN must be exactly 6 numeric digits (0-9).');
+          return;
+        }
+        if (effectiveMode === 'PASSWORD' && (credentialValue.trim().length === 0 || credentialValue.length < 4)) {
+          setError('Custom Password must be at least 4 characters (letters, numbers, symbols, spaces allowed).');
+          return;
+        }
       }
     }
 
@@ -312,15 +344,20 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
         username: username.trim(),
         email: email.trim() || undefined,
         role: isEditingOwner ? 'OWNER' : role,
-        credential_type: effectiveMode,
-        require_password: effectiveMode !== 'NONE',
         counter_terminal_name: counterTerminalName.trim(),
         custom_permissions: customPerms,
-        require_auth_on_switch: effectiveMode === 'NONE' ? false : requireAuthOnSwitch,
         is_active: isEditingOwner ? 1 : isActive ? 1 : 0,
       };
-      if (effectiveMode !== 'NONE' && credentialValue.length > 0) {
-        payload.credential_value = credentialValue;
+      if (!editingUser || ownerCredUnlocked) {
+        payload.credential_type = effectiveMode;
+        payload.require_password = effectiveMode !== 'NONE';
+        payload.require_auth_on_switch = effectiveMode === 'NONE' ? false : requireAuthOnSwitch;
+        if (effectiveMode !== 'NONE' && credentialValue.length > 0) {
+          payload.credential_value = credentialValue;
+        }
+        if (editingUser) {
+          payload.owner_auth_password = ownerAuthPassword;
+        }
       }
 
       const res = editingUser
@@ -511,6 +548,53 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
               {loadingCreds && <span className="text-[11px] text-muted-foreground">Loading saved credential...</span>}
             </div>
 
+            {editingUser && !ownerCredUnlocked ? (
+              <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">
+                      Master Owner Password Required to Edit or Reset Role PIN / Password
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      For security across all roles ({roleMeta.label}), verify the Master Owner Password first to reveal or modify this account&apos;s PIN or Password. You can still save non-credential details without unlocking.
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    value={ownerAuthPassword}
+                    onChange={(e) => {
+                      setOwnerAuthPassword(e.target.value);
+                      setOwnerVerifyError(null);
+                    }}
+                    placeholder="Enter Master Owner Password or PIN"
+                    className="flex-1 px-3 py-2 rounded-xl bg-background border border-border text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={verifyingOwner || !ownerAuthPassword.trim()}
+                    onClick={() => void handleVerifyOwnerForCredEdit()}
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0"
+                  >
+                    {verifyingOwner ? 'Verifying...' : 'Verify Owner & Unlock Credentials'}
+                  </Button>
+                </div>
+                {ownerVerifyError && (
+                  <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">{ownerVerifyError}</p>
+                )}
+              </div>
+            ) : (
+              <>
+                {editingUser && ownerCredUnlocked && (
+                  <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Owner password verified — credential editing &amp; PIN reset unlocked.</span>
+                  </div>
+                )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {credModeCards
                 .filter((c) => !c.counterOnly || role === 'COUNTER_BILLER')
@@ -647,6 +731,8 @@ export const AddEditStaffUserModal: React.FC<AddEditStaffUserModalProps> = ({
               <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px]">
                 1-Click Counter Login enabled — cashier signs in cleanly without typing a PIN/password.
               </div>
+            )}
+              </>
             )}
           </div>
 

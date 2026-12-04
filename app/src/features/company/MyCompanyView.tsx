@@ -46,7 +46,7 @@ import { CompanyProfile } from '../../types/company';
 import { User } from '../../types/user';
 import { SyncMode, SyncStatusSnapshot } from '../../types/sync';
 import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
-import { normalizeRole } from '../../utils/role-permissions';
+import { evaluateUserSwitchPermission, normalizeRole } from '../../utils/role-permissions';
 
 type CompanyTab = 'profile' | 'health' | 'security' | 'social';
 type LogoShape = 'square' | 'circle' | 'banner';
@@ -498,6 +498,17 @@ export const MyCompanyView: React.FC = () => {
   };
 
   const handleSwitchOperator = async (user: User, secretOrPin?: string) => {
+    const actorRole = normalizeRole(currentUser?.role);
+    const targetHasSecret = Boolean(user.require_password || user.has_pin || user.has_password);
+    const perm = evaluateUserSwitchPermission(actorRole, user.role, targetHasSecret);
+    if (!perm.allowed) {
+      notify(perm.reason || 'Role switch not permitted for your account.', true);
+      return;
+    }
+    if (perm.needsTargetSecret && !secretOrPin && !switchPinPromptUser) {
+      setSwitchPinPromptUser(user);
+      return;
+    }
     setSwitchBusy(true);
     try {
       const ok = await switchUser(user, secretOrPin);
@@ -505,7 +516,7 @@ export const MyCompanyView: React.FC = () => {
         setSwitchPinPromptUser(null);
         setSwitchSecretInput('');
         notify(`Active operator switched to ${user.username} (${user.role})`);
-      } else if (!switchPinPromptUser) {
+      } else if (perm.needsTargetSecret && !switchPinPromptUser) {
         setSwitchPinPromptUser(user);
       } else {
         notify('Invalid PIN or password for selected operator.', true);

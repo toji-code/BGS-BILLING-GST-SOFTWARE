@@ -50,6 +50,7 @@ export const AccountantAccessView: React.FC = () => {
 
   // Reset Password/PIN modal state
   const [resetTarget, setResetTarget] = useState<any | null>(null);
+  const [resetOwnerPassword, setResetOwnerPassword] = useState('');
   const [resetPassword, setResetPassword] = useState('');
   const [resetPin, setResetPin] = useState('');
   const [savingReset, setSavingReset] = useState(false);
@@ -126,19 +127,24 @@ export const AccountantAccessView: React.FC = () => {
   const handleSaveReset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
+    if (!resetOwnerPassword.trim()) {
+      pushFeedback('error', 'Master Owner Password / PIN is required first before resetting CA credentials.');
+      return;
+    }
     if (!resetPassword.trim() && !resetPin.trim()) {
       pushFeedback('error', 'Enter a new password or quick 4-digit PIN.');
       return;
     }
     setSavingReset(true);
     try {
-      const payload: any = {};
+      const payload: any = { owner_auth_password: resetOwnerPassword };
       if (resetPassword.trim()) payload.password = resetPassword.trim();
       if (resetPin.trim()) payload.pin = resetPin.trim();
       const res = await window.api.updateUser(Number(resetTarget.user_id), payload);
       if (res.success) {
         pushFeedback('success', `Updated credentials for CA user "${resetTarget.username}".`);
         setResetTarget(null);
+        setResetOwnerPassword('');
         setResetPassword('');
         setResetPin('');
         await loadData();
@@ -330,7 +336,17 @@ export const AccountantAccessView: React.FC = () => {
               <h3 className="text-sm font-bold text-foreground mb-1">
                 Reset Password / PIN for <span className="font-mono text-primary">{resetTarget.username}</span>
               </h3>
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Enter Master Owner Password / PIN first to authorize changing this Accountant&apos;s credentials.
+              </p>
               <form onSubmit={handleSaveReset} className="space-y-3 mt-3">
+                <Input
+                  label="Step 1: Master Owner Password / PIN *"
+                  type="password"
+                  value={resetOwnerPassword}
+                  onChange={(e) => setResetOwnerPassword(e.target.value)}
+                  placeholder="Enter Owner Password or PIN first"
+                />
                 <div className="grid grid-cols-2 gap-3">
                   <Input
                     label="New Password"
@@ -348,12 +364,20 @@ export const AccountantAccessView: React.FC = () => {
                   />
                 </div>
                 <div className="flex justify-end gap-2">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setResetTarget(null)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetOwnerPassword('');
+                    }}
+                  >
                     Cancel
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={savingReset}>
                     {savingReset && <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />}
-                    Save New Credentials
+                    Verify Owner &amp; Save Credentials
                   </Button>
                 </div>
               </form>

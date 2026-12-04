@@ -67,6 +67,7 @@ export interface CreateUserInput {
   counter_terminal_name?: string;
   is_active?: number;
   created_by_user_id?: number | null;
+  owner_auth_password?: string;
 }
 
 export type ActivityActionType =

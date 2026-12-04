@@ -37,6 +37,7 @@ import { usePrintStore } from '../../store/print.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { ForeignCurrencyConfig } from '../../types/settings';
 import { resolveEffectiveUpi } from '../../utils/print-calculations';
+import { normalizeRole, ROLE_SWITCH_RULES_SUMMARY } from '../../utils/role-permissions';
 
 interface AdvProps {
   highlightKey?: string | null;
@@ -1383,10 +1384,11 @@ export const MultiCurrencySettingsTab: React.FC<AdvProps> = () => {
   );
 };
 
-export const UsersSecuritySettingsTab: React.FC<AdvProps> = () => {
-  const { users, lockScreen } = useAuthStore();
+export const UsersSecuritySettingsTab: React.FC<AdvProps> = ({ highlightKey }) => {
+  const { users, lockScreen, currentUser } = useAuthStore();
   const { setCurrentRoute } = useUIStore();
   const { getBool, getVal, setSetting } = useAppSettingsStore();
+  const isOwner = normalizeRole(currentUser?.role) === 'OWNER';
 
   const roleCounts = useMemo(() => {
     const counts = { OWNER: 0, MANAGER: 0, ACCOUNTANT: 0, COUNTER_BILLER: 0 };
@@ -1436,22 +1438,63 @@ export const UsersSecuritySettingsTab: React.FC<AdvProps> = () => {
                 <Lock className="w-3.5 h-3.5" />
                 Lock Terminal
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setCurrentRoute('sync-backup')}
-                className="h-8 text-xs gap-1.5"
+              {isOwner && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCurrentRoute('sync-manage-users')}
+                  className="h-8 text-xs gap-1.5"
+                >
+                  Open Full User &amp; Role Access Manager →
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Default Startup User on App Open
+              </label>
+              <select
+                value={getVal('startup_default_user_id', 'last')}
+                onChange={(e) => void setSetting('startup_default_user_id', e.target.value)}
+                className={`w-full h-8 px-2.5 text-xs border rounded-md bg-background text-foreground ${
+                  highlightKey === 'startup_default_user_id' ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-border'
+                }`}
               >
-                Open Full User &amp; Role Access Manager →
-              </Button>
+                <option value="last">Remember Last Active Session</option>
+                <option value="owner">Always Load Master Owner First</option>
+                {users
+                  .filter((u) => u.is_active !== 0)
+                  .map((u) => (
+                    <option key={u.user_id} value={String(u.user_id)}>
+                      {u.username} ({normalizeRole(u.role)})
+                      {u.role === 'COUNTER_BILLER' && !u.require_password && !u.has_pin ? ' — 1-Click Start' : ' — PIN/Pass Login'}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Select which operator opens first when launching the software. Passwordless Counter Billers start directly; passworded accounts prompt first.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <SettingToggleRow
+                checked={getBool('owner_require_password_on_startup', true)}
+                onChange={(v) => void setSetting('owner_require_password_on_startup', v)}
+                label="Require Owner PIN / Password Every Time Owner Opens App"
+                description="Once Owner password is set, Owner must enter PIN/Password before using the app on every launch"
+                highlight={highlightKey === 'owner_require_password_on_startup'}
+              />
             </div>
           </div>
 
           <SettingToggleRow
             checked={getBool('app_passcode_enabled', false)}
             onChange={(v) => void setSetting('app_passcode_enabled', v)}
-            label="Require User PIN / Passcode on Terminal Launch & Unlock"
+            label="Require User PIN / Passcode on Terminal Launch & Unlock (All Roles)"
           />
 
           <SettingToggleRow
@@ -1494,6 +1537,37 @@ export const UsersSecuritySettingsTab: React.FC<AdvProps> = () => {
                 <span className="text-[11px] text-muted-foreground font-mono">
                   {u.is_active ? 'Active' : 'Disabled'}
                 </span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Clear Role Switching & Password Authorization Matrix */}
+      <Card className="border-border shadow-sm bg-card">
+        <CardContent className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-primary" />
+              Role Switching &amp; Credential Policy Rules
+            </h3>
+            <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              Owner Password Required Before Resetting Any Role&apos;s PIN / Password
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {ROLE_SWITCH_RULES_SUMMARY.map((rule) => (
+              <div key={rule.role} className="p-3.5 rounded-xl border border-border bg-secondary/20 space-y-1.5">
+                <div className="font-bold text-xs text-foreground">{rule.title}</div>
+                <div className="text-[11px] text-muted-foreground leading-relaxed">
+                  <strong className="text-foreground">Role Switching:</strong> {rule.switchRule}
+                </div>
+                <div className="text-[11px] text-muted-foreground leading-relaxed">
+                  <strong className="text-foreground">Password / PIN:</strong> {rule.protection}
+                </div>
+                <div className="text-[11px] text-muted-foreground leading-relaxed">
+                  <strong className="text-foreground">Access Scope:</strong> {rule.restrictions}
+                </div>
               </div>
             ))}
           </div>

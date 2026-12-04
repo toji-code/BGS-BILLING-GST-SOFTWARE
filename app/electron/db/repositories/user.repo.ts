@@ -15,7 +15,11 @@ import { GoogleOAuthService } from '../../services/google-oauth.service';
 import { GoogleCloudService } from '../../services/google-cloud.service';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 import { SyncEngineService } from '../../services/sync-engine.service';
-import { canRoleEditUser, normalizeRole } from '../../../src/utils/role-permissions';
+import {
+  canRoleEditUser,
+  evaluateUserSwitchPermission,
+  normalizeRole,
+} from '../../../src/utils/role-permissions';
 
 interface PendingChallenge {
   userId: number;
@@ -339,13 +343,77 @@ export class UserRepository {
     // Legacy SHA-256 fallback (auto-upgrade to scrypt upon verification)
     const legacyMatch = stored === hashLegacyPinSha256(pin);
     if (legacyMatch) {
-      this.setPin(userId, pin);
+      this.applyPinUpdate(conn, userId, pin);
     }
     return legacyMatch;
   }
 
-  public setPin(userId: number, pin: string | null): boolean {
+  private readSetting(conn: SQLiteConnection, key: string, fallback: string): string {
+    try {
+      const row = conn
+        .prepare('SELECT setting_value FROM kb_settings WHERE setting_key = ? LIMIT 1')
+        .get(key) as { setting_value?: string } | undefined;
+      return row?.setting_value !== undefined && row?.setting_value !== null
+        ? String(row.setting_value)
+        : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  public verifyOwnerSecret(ownerSecret?: string): {
+    valid: boolean;
+    ownerUserId?: number;
+    ownerName?: string;
+    error?: string;
+  } {
     const conn = this.getConn();
+    const ownerRow = conn
+      .prepare(
+        `SELECT * FROM urp_users
+         WHERE is_active = 1 AND UPPER(role) IN ('OWNER', 'ADMIN')
+         ORDER BY user_id ASC
+         LIMIT 1`
+      )
+      .get() as any;
+
+    if (!ownerRow) {
+      return { valid: false, error: 'Master Owner account not found.' };
+    }
+
+    const hasOwnerSecret = Boolean(ownerRow.password_hash || ownerRow.pin_hash);
+    if (!hasOwnerSecret) {
+      return { valid: true, ownerUserId: ownerRow.user_id, ownerName: ownerRow.username };
+    }
+
+    const secret = String(ownerSecret || '').trim();
+    if (!secret) {
+      return {
+        valid: false,
+        ownerUserId: ownerRow.user_id,
+        ownerName: ownerRow.username,
+        error: 'Master Owner Password / PIN is required first before modifying credentials.',
+      };
+    }
+
+    const pwdMatch =
+      Boolean(ownerRow.password_hash && ownerRow.password_salt) &&
+      SecureVaultService.verifySecret(secret, ownerRow.password_hash, ownerRow.password_salt);
+    const pinMatch = Boolean(ownerRow.pin_hash) && this.verifyPin(ownerRow.user_id, secret);
+
+    if (!pwdMatch && !pinMatch) {
+      return {
+        valid: false,
+        ownerUserId: ownerRow.user_id,
+        ownerName: ownerRow.username,
+        error: 'Incorrect Master Owner Password or PIN.',
+      };
+    }
+
+    return { valid: true, ownerUserId: ownerRow.user_id, ownerName: ownerRow.username };
+  }
+
+  private applyPinUpdate(conn: SQLiteConnection, userId: number, pin: string | null): boolean {
     let storedHash: string | null = null;
     let storedSalt: string | null = null;
     if (pin && pin.trim().length > 0) {
@@ -376,6 +444,17 @@ export class UserRepository {
         .run(storedHash, userId);
       return res.changes > 0;
     }
+  }
+
+  public setPin(userId: number, pin: string | null, ownerPassword?: string): boolean {
+    const conn = this.getConn();
+    const ownerCheck = this.verifyOwnerSecret(ownerPassword);
+    if (!ownerCheck.valid) {
+      throw new Error(
+        ownerCheck.error || 'Owner Password / PIN verification is required before changing or resetting any user PIN.'
+      );
+    }
+    return this.applyPinUpdate(conn, userId, pin);
   }
 
   public createUser(input: CreateUserInput): User {
@@ -534,7 +613,38 @@ export class UserRepository {
       input.password !== undefined ||
       input.require_password !== undefined;
 
-    if (hasCredentialPayload) {
+    const existingPlainSecret = existingRow.credential_plain_enc
+      ? SecureVaultService.decryptSecret(existingRow.credential_plain_enc) || ''
+      : '';
+    const targetModeResolved: CredentialType =
+      input.credential_type ||
+      (input.require_password === false && nextRole === 'COUNTER_BILLER' && !rawSecret
+        ? 'NONE'
+        : input.credential_type === undefined && rawSecret
+          ? 'PASSWORD'
+          : existingType);
+    const isCredentialModeChanging = targetModeResolved !== existingType;
+    const isRequirePwdChanging =
+      input.require_password !== undefined &&
+      Boolean(input.require_password) !== Boolean(existingRow.require_password);
+    const hasExistingCredHash = Boolean(existingRow.password_hash || existingRow.pin_hash);
+    const isSecretChanging =
+      (input.credential_value !== undefined || input.password !== undefined) &&
+      rawSecret !== existingPlainSecret &&
+      !(rawSecret === '' && hasExistingCredHash && !isCredentialModeChanging);
+    const isPinChanging = input.pin !== undefined && input.credential_type === undefined;
+
+    if (isCredentialModeChanging || isRequirePwdChanging || isSecretChanging || isPinChanging) {
+      const ownerAuth = this.verifyOwnerSecret(input.owner_auth_password);
+      if (!ownerAuth.valid) {
+        throw new Error(
+          ownerAuth.error ||
+            'Master Owner Password / PIN must be entered first before editing or resetting any role password or PIN.'
+        );
+      }
+    }
+
+    if (hasCredentialPayload && (isCredentialModeChanging || isRequirePwdChanging || isSecretChanging || !hasExistingCredHash)) {
       let targetMode: CredentialType = input.credential_type || existingType;
       if (input.credential_type === undefined && input.require_password === false && nextRole === 'COUNTER_BILLER' && !rawSecret) {
         targetMode = 'NONE';
@@ -542,8 +652,7 @@ export class UserRepository {
         targetMode = 'PASSWORD';
       }
 
-      const hasExistingHash = Boolean(existingRow.password_hash || existingRow.pin_hash);
-      const canPreserve = targetMode === existingType && hasExistingHash;
+      const canPreserve = targetMode === existingType && hasExistingCredHash;
       const cred = this.validateAndPrepareCredential(nextRole, targetMode, rawSecret, canPreserve);
 
       if (cred.preserveExistingHashes) {
@@ -586,8 +695,8 @@ export class UserRepository {
         .run(input.is_active ? 1 : 0, userId);
     }
 
-    if (input.pin !== undefined && input.credential_type === undefined) {
-      this.setPin(userId, input.pin);
+    if (isPinChanging && input.pin !== undefined) {
+      this.applyPinUpdate(conn, userId, input.pin);
     }
 
     SyncEngineService.recordSyncMutation({ tableName: 'urp_users', pkValue: userId, operation: 'UPSERT' }, conn);
@@ -649,33 +758,71 @@ export class UserRepository {
     needsOnboarding: boolean;
     hasRememberedSession: boolean;
     rememberedUser: User | null;
+    startupSuggestedUser: User | null;
     hasGoogleOAuthConfigured: boolean;
     smtpConfigured: boolean;
   } {
     const conn = this.getConn();
-    const adminWithPwd = conn
+    const adminRow = conn
       .prepare(
         `SELECT user_id FROM urp_users
-         WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN') AND password_hash IS NOT NULL AND password_hash != ''
+         WHERE is_active = 1 AND UPPER(role) IN ('OWNER', 'ADMIN') AND password_hash IS NOT NULL AND password_hash != ''
+         ORDER BY user_id ASC
          LIMIT 1`
       )
       .get() as any;
 
-    const needsOnboarding = !adminWithPwd;
+    const needsOnboarding = !adminRow;
     let rememberedUser: User | null = null;
+    let startupSuggestedUser: User | null = null;
 
     if (!needsOnboarding) {
+      const startupDefaultId = this.readSetting(conn, 'startup_default_user_id', 'last');
+      const ownerLockOnLaunch = this.readSetting(conn, 'owner_require_password_on_startup', '1') !== '0';
+      const globalPasscodeLock = this.readSetting(conn, 'app_passcode_enabled', '0') === '1';
+
       const sess = SecureVaultService.getValidRememberedSession();
-      if (sess?.userId) {
-        const u = this.getUser(sess.userId);
-        if (u && u.is_active === 1) {
-          rememberedUser = u;
-          ActivityLoggerService.setCurrentActor({
-            userId: u.user_id,
-            userName: u.username,
-            userRole: u.role,
-          });
+      const sessUser = sess?.userId ? this.getUser(sess.userId) : null;
+      const activeSessUser = sessUser && sessUser.is_active === 1 ? sessUser : null;
+
+      let explicitTarget: User | null = null;
+      if (startupDefaultId === 'owner') {
+        explicitTarget = this.getUser(adminRow.user_id);
+      } else if (/^\d+$/.test(startupDefaultId)) {
+        const candidate = this.getUser(Number(startupDefaultId));
+        if (candidate && candidate.is_active === 1) {
+          explicitTarget = candidate;
         }
+      }
+
+      const targetUser = explicitTarget || activeSessUser || this.getUser(adminRow.user_id);
+      startupSuggestedUser = targetUser || null;
+
+      if (targetUser) {
+        if (targetUser.role === 'OWNER') {
+          const ownerHasSecret = Boolean(targetUser.require_password || targetUser.has_pin || targetUser.has_password);
+          const mustPromptOwner = ownerHasSecret && (ownerLockOnLaunch || globalPasscodeLock);
+          if (!mustPromptOwner && activeSessUser?.user_id === targetUser.user_id) {
+            rememberedUser = targetUser;
+          }
+        } else {
+          const isPasswordlessBiller =
+            targetUser.role === 'COUNTER_BILLER' && !targetUser.require_password && !targetUser.has_pin;
+          if (isPasswordlessBiller && !globalPasscodeLock) {
+            rememberedUser = targetUser;
+            SecureVaultService.createRememberedSession(targetUser);
+          } else if (!globalPasscodeLock && activeSessUser?.user_id === targetUser.user_id) {
+            rememberedUser = targetUser;
+          }
+        }
+      }
+
+      if (rememberedUser) {
+        ActivityLoggerService.setCurrentActor({
+          userId: rememberedUser.user_id,
+          userName: rememberedUser.username,
+          userRole: rememberedUser.role,
+        });
       }
     }
 
@@ -683,6 +830,7 @@ export class UserRepository {
       needsOnboarding,
       hasRememberedSession: Boolean(rememberedUser),
       rememberedUser,
+      startupSuggestedUser,
       hasGoogleOAuthConfigured: Boolean(SecureVaultService.getGoogleOAuthClient()?.clientId),
       smtpConfigured: Boolean(SecureVaultService.getSmtpConfig()),
     };
@@ -864,7 +1012,8 @@ export class UserRepository {
 
   public switchActiveUser(
     userId: number,
-    secretOrPin?: string
+    secretOrPin?: string,
+    actorRoleOverride?: UserRole
   ): { success: boolean; user?: User; error?: string } {
     const conn = this.getConn();
     const row = conn
@@ -874,11 +1023,23 @@ export class UserRepository {
       return { success: false, error: 'Target user not found or suspended.' };
     }
     const target = this.mapUserRow(row);
+    const actor = ActivityLoggerService.getCurrentActor(conn);
+    const actorRole = normalizeRole(actorRoleOverride || actor.userRole);
+    const targetHasSecret = Boolean(target.require_password || target.has_pin || row.password_hash || row.pin_hash);
+    const switchPerm = evaluateUserSwitchPermission(actorRole, target.role, targetHasSecret);
+
+    if (!switchPerm.allowed) {
+      return {
+        success: false,
+        error: switchPerm.reason || `Role "${actorRole}" is not allowed to switch to "${target.role}".`,
+      };
+    }
+
     const secret = (secretOrPin || '').trim();
 
-    if (target.role === 'COUNTER_BILLER' && !target.require_password && !target.has_pin) {
-      // 1-Click switch allowed
-    } else if (target.role === 'OWNER' && target.has_pin && this.verifyPin(target.user_id, secret)) {
+    if (!switchPerm.needsTargetSecret) {
+      // Direct handover permitted (OWNER -> anyone, MANAGER -> COUNTER_BILLER, 1-click COUNTER_BILLER -> 1-click COUNTER_BILLER)
+    } else if (target.role === 'OWNER' && target.has_pin && secret && this.verifyPin(target.user_id, secret)) {
       // Valid Owner PIN switch
     } else if (
       row.password_hash &&
@@ -892,7 +1053,7 @@ export class UserRepository {
     } else {
       return {
         success: false,
-        error: `Enter valid ${target.role === 'OWNER' ? 'Password or PIN' : 'Password'} to switch to ${target.username}.`,
+        error: `Enter valid ${target.role === 'OWNER' ? 'Owner Password or PIN' : 'Password or PIN'} to switch to ${target.username}.`,
       };
     }
 

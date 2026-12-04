@@ -98,6 +98,8 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   app_godowns_enabled: '1',
   app_inactivity_lock_mins: '0', // '0' = Never
   app_passcode_enabled: '0',
+  startup_default_user_id: 'last', // 'last' | 'owner' | '<user_id>'
+  owner_require_password_on_startup: '1', // '1' = Prompt Owner PIN/Password every time app opens on Owner
   app_auto_backup: '1',
   app_audit_trail: '1',
   app_gstin_validation_enabled: '1',

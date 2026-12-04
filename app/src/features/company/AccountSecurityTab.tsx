@@ -24,7 +24,7 @@ import { InteractiveQrCode } from '../../components/shared/InteractiveQrCode';
 import { CentralSecuritySummary, CredentialType, User } from '../../types/user';
 import { SyncMode, SyncStatusSnapshot } from '../../types/sync';
 import { useUIStore } from '../../store/ui.store';
-import { normalizeRole, ROLE_METADATA_MAP } from '../../utils/role-permissions';
+import { evaluateUserSwitchPermission, normalizeRole, ROLE_METADATA_MAP } from '../../utils/role-permissions';
 
 interface AccountSecurityTabProps {
   currentUser: User | null;
@@ -44,7 +44,7 @@ interface AccountSecurityTabProps {
   onEditStaffUser: (user: User) => void;
   onOpenCredModal: () => void;
   onUpdateCurrentUser: (user: User) => void;
-  onUpdateUserPin: (userId: number, pin: string) => Promise<boolean>;
+  onUpdateUserPin: (userId: number, pin: string | null, ownerPassword?: string) => Promise<boolean>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
@@ -130,6 +130,7 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
   });
 
   // Quick Lock PIN
+  const [masterPinOwnerPwd, setMasterPinOwnerPwd] = useState('');
   const [masterPinInput, setMasterPinInput] = useState('');
   const [secBusy, setSecBusy] = useState(false);
   const [secMessage, setSecMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -438,18 +439,23 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
   const handleSaveMasterPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
+    if (!masterPinOwnerPwd.trim()) {
+      setSecMessage({ type: 'error', text: 'Enter Master Owner Password first before setting/changing Quick Lock PIN.' });
+      return;
+    }
     const clean = masterPinInput.replace(/\D/g, '').slice(0, 6);
     if (clean.length < 4) {
       setSecMessage({ type: 'error', text: 'Quick Lock PIN must be 4 to 6 digits.' });
       return;
     }
-    const ok = await onUpdateUserPin(currentUser.user_id, clean);
+    const ok = await onUpdateUserPin(currentUser.user_id, clean, masterPinOwnerPwd);
     if (ok) {
       setMasterPinInput('');
+      setMasterPinOwnerPwd('');
       setSecMessage({ type: 'success', text: 'Quick Lock PIN updated cleanly in SQLite!' });
       await onRefreshState();
     } else {
-      setSecMessage({ type: 'error', text: 'Could not update Quick Lock PIN.' });
+      setSecMessage({ type: 'error', text: 'Incorrect Master Owner Password or invalid Quick Lock PIN.' });
     }
   };
 
@@ -1188,19 +1194,28 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
                 Change Password / Credential Format →
               </button>
             </div>
-            <form onSubmit={handleSaveMasterPin} className="flex gap-2">
+            <form onSubmit={handleSaveMasterPin} className="space-y-2">
               <input
                 type="password"
-                maxLength={6}
-                inputMode="numeric"
-                placeholder="4-6 digit Quick Lock PIN"
-                value={masterPinInput}
-                onChange={(e) => setMasterPinInput(e.target.value.replace(/\D/g, ''))}
-                className="flex-1 bg-secondary/40 border border-border rounded-lg p-2 text-xs font-mono tracking-widest focus:outline-none"
+                placeholder="Master Owner Password (required first)"
+                value={masterPinOwnerPwd}
+                onChange={(e) => setMasterPinOwnerPwd(e.target.value)}
+                className="w-full bg-secondary/40 border border-border rounded-lg p-2 text-xs font-mono focus:outline-none"
               />
-              <Button type="submit" size="sm" variant="outline" className="text-xs shrink-0">
-                Save Quick PIN
-              </Button>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  maxLength={6}
+                  inputMode="numeric"
+                  placeholder="New 4-6 digit Quick Lock PIN"
+                  value={masterPinInput}
+                  onChange={(e) => setMasterPinInput(e.target.value.replace(/\D/g, ''))}
+                  className="flex-1 bg-secondary/40 border border-border rounded-lg p-2 text-xs font-mono tracking-widest focus:outline-none"
+                />
+                <Button type="submit" size="sm" variant="outline" className="text-xs shrink-0">
+                  Verify Owner &amp; Save PIN
+                </Button>
+              </div>
             </form>
           </div>
         </Card>
@@ -1311,18 +1326,27 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
                         Edit Credentials
                       </Button>
                     )}
-                    {!isCurrent && u.is_active === 1 && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void onSwitchOperator(u)}
-                        className="h-7 text-[11px] px-2 gap-1 text-primary border-primary/30"
-                      >
-                        <UserCheck className="w-3 h-3" />
-                        <span>Switch</span>
-                      </Button>
-                    )}
+                    {!isCurrent && u.is_active === 1 && (() => {
+                      const actorRole = normalizeRole(currentUser?.role);
+                      const targetHasSecret = Boolean(u.require_password || u.has_pin || u.has_password);
+                      const perm = evaluateUserSwitchPermission(actorRole, u.role, targetHasSecret);
+                      return (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!perm.allowed}
+                          title={!perm.allowed ? perm.reason : perm.needsTargetSecret ? 'Password/PIN required' : 'Direct 1-Click Switch'}
+                          onClick={() => void onSwitchOperator(u)}
+                          className={`h-7 text-[11px] px-2 gap-1 ${
+                            !perm.allowed ? 'opacity-50 cursor-not-allowed' : 'text-primary border-primary/30'
+                          }`}
+                        >
+                          <UserCheck className="w-3 h-3" />
+                          <span>{!perm.allowed ? 'Restricted' : perm.needsTargetSecret ? 'Switch 🔒' : 'Switch'}</span>
+                        </Button>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

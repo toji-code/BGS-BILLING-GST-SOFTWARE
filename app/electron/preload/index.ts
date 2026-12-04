@@ -310,7 +310,10 @@ contextBridge.exposeInMainWorld('api', {
   // User & RBAC APIs
   listUsers: (includeInactive?: boolean) => ipcRenderer.invoke('user:list', includeInactive),
   verifyUserPin: (userId: number, pin: string) => ipcRenderer.invoke('user:verifyPin', userId, pin),
-  setUserPin: (userId: number, pin: string | null) => ipcRenderer.invoke('user:setPin', userId, pin),
+  setUserPin: (userId: number, pin: string | null, ownerPassword?: string) =>
+    ipcRenderer.invoke('user:setPin', userId, pin, ownerPassword),
+  verifyOwnerPassword: (ownerPassword: string) =>
+    ipcRenderer.invoke('user:verifyOwnerPassword', ownerPassword),
   createUser: (input: any) => ipcRenderer.invoke('user:create', input),
   updateUser: (userId: number, input: any) => ipcRenderer.invoke('user:update', userId, input),
   deleteUser: (userId: number) => ipcRenderer.invoke('user:delete', userId),

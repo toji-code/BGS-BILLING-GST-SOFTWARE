@@ -25,12 +25,26 @@ export function registerUserIPC(): void {
     }
   });
 
-  ipcMain.handle('user:setPin', async (_, userId: number, pin: string | null) => {
+  ipcMain.handle('user:setPin', async (_, userId: number, pin: string | null, ownerPassword?: string) => {
     try {
-      const changed = repo.setPin(userId, pin);
+      const changed = repo.setPin(userId, pin, ownerPassword);
       return { success: changed };
     } catch (err: any) {
       return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('user:verifyOwnerPassword', async (_, ownerPassword: string) => {
+    try {
+      const res = repo.verifyOwnerSecret(ownerPassword);
+      return {
+        success: true,
+        valid: res.valid,
+        ownerName: res.ownerName,
+        error: res.error,
+      };
+    } catch (err: any) {
+      return { success: false, valid: false, error: err.message };
     }
   });
 
@@ -99,7 +113,8 @@ export function registerUserIPC(): void {
 
   ipcMain.handle('auth:switchUser', async (_, input: { userId: number; secretOrPin?: string }) => {
     try {
-      return repo.switchActiveUser(input.userId, input.secretOrPin);
+      const actor = ActivityLoggerService.getCurrentActor();
+      return repo.switchActiveUser(input.userId, input.secretOrPin, actor.userRole);
     } catch (err: any) {
       return { success: false, error: err.message };
     }

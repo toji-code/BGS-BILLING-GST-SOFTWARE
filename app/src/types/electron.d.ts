@@ -452,7 +452,8 @@ export interface ElectronAPI {
   // User & RBAC APIs
   listUsers: (includeInactive?: boolean) => Promise<{ success: boolean; users?: User[]; error?: string }>;
   verifyUserPin: (userId: number, pin: string) => Promise<{ success: boolean; isValid: boolean; error?: string }>;
-  setUserPin: (userId: number, pin: string | null) => Promise<{ success: boolean; error?: string }>;
+  setUserPin: (userId: number, pin: string | null, ownerPassword?: string) => Promise<{ success: boolean; error?: string }>;
+  verifyOwnerPassword: (ownerPassword: string) => Promise<{ success: boolean; valid: boolean; ownerName?: string; error?: string }>;
   createUser: (input: CreateUserInput) => Promise<{ success: boolean; user?: User; error?: string }>;
   updateUser: (userId: number, input: Partial<CreateUserInput>) => Promise<{ success: boolean; user?: User; error?: string }>;
   deleteUser: (userId: number) => Promise<{ success: boolean; error?: string }>;
@@ -472,6 +473,7 @@ export interface ElectronAPI {
     needsOnboarding: boolean;
     hasRememberedSession: boolean;
     rememberedUser: User | null;
+    startupSuggestedUser?: User | null;
     hasGoogleOAuthConfigured: boolean;
     smtpConfigured: boolean;
     error?: string;
