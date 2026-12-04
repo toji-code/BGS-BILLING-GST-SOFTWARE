@@ -748,6 +748,7 @@ export const BroadcastingDeskView: React.FC = () => {
         toast={toast}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        equalWidthTabs
         tabs={[
           {
             id: 'bulk',
@@ -1320,49 +1321,53 @@ export const BroadcastingDeskView: React.FC = () => {
       {activeTab === 'documents' && (
         <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
           {/* Primary Toolbar: Doc Type Switcher + Search + Refresh */}
-          <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card">
-            <div className="flex flex-wrap items-center gap-2 bg-muted/50 p-1 rounded-xl border border-border">
+          <div className="px-5 py-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-card">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-muted/40 p-1.5 rounded-xl border border-border w-full lg:flex-1">
               <button
                 type="button"
                 onClick={() => setDocKind('invoices')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                className={`w-full px-3.5 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 text-center border transition-all cursor-pointer ${
                   docKind === 'invoices'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
+                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                    : 'bg-background/70 border-border/60 text-slate-600 dark:text-slate-300 hover:bg-muted hover:text-foreground'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
-                Sale Invoices & POS Bills (
-                {dispatchInvoices.filter((d) => d.txn_type === 1 || d.txn_type === 101).length})
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Sale Invoices &amp; POS Bills (
+                  {dispatchInvoices.filter((d) => d.txn_type === 1 || d.txn_type === 101).length})
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setDocKind('estimates')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                className={`w-full px-3.5 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 text-center border transition-all cursor-pointer ${
                   docKind === 'estimates'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
+                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                    : 'bg-background/70 border-border/60 text-slate-600 dark:text-slate-300 hover:bg-muted hover:text-foreground'
                 }`}
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Estimates / Quotations (
-                {dispatchInvoices.filter((d) => d.txn_type === 27).length})
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Estimates / Quotations (
+                  {dispatchInvoices.filter((d) => d.txn_type === 27).length})
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setDocKind('payments')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                className={`w-full px-3.5 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 text-center border transition-all cursor-pointer ${
                   docKind === 'payments'
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
+                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                    : 'bg-background/70 border-border/60 text-slate-600 dark:text-slate-300 hover:bg-muted hover:text-foreground'
                 }`}
               >
-                <Receipt className="w-3.5 h-3.5" />
-                Payment Receipts ({dispatchPayments.length})
+                <Receipt className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Payment Receipts ({dispatchPayments.length})</span>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
                 <input

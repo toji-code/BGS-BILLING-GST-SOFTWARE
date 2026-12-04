@@ -152,9 +152,19 @@ export function MarketingPageHeader<T extends string>({
   onTabChange,
   rightSlot,
   toast,
-  equalWidthTabs = false,
+  equalWidthTabs = true,
 }: MarketingPageHeaderProps<T>) {
   const setCurrentRoute = useUIStore((s) => s.setCurrentRoute);
+  const tabGridClass =
+    tabs.length <= 1
+      ? 'grid-cols-1'
+      : tabs.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : tabs.length === 3
+          ? 'grid-cols-1 md:grid-cols-3'
+          : tabs.length === 4
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+            : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-5';
 
   return (
     <div className="space-y-3 shrink-0">
@@ -224,8 +234,8 @@ export function MarketingPageHeader<T extends string>({
       <div
         className={
           equalWidthTabs
-            ? 'grid grid-cols-1 md:grid-cols-3 gap-2 bg-card border border-border rounded-xl p-2 shadow-sm w-full'
-            : 'flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-2 shadow-sm'
+            ? `grid ${tabGridClass} gap-2.5 bg-card border border-border rounded-2xl p-2 shadow-sm w-full`
+            : 'flex flex-wrap items-center justify-center gap-2.5 bg-card border border-border rounded-2xl p-2 shadow-sm w-full'
         }
       >
         {tabs.map((tab) => {
@@ -235,17 +245,17 @@ export function MarketingPageHeader<T extends string>({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-bold transition-all cursor-pointer ${
+              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold text-center border transition-all cursor-pointer ${
                 active
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-muted/70 hover:text-foreground'
+                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                  : 'bg-secondary/35 dark:bg-secondary/20 border-border/60 text-slate-600 dark:text-slate-300 hover:bg-muted/80 hover:border-border hover:text-foreground'
               }`}
             >
               {tab.icon}
-              <span>{tab.label}</span>
+              <span className="truncate">{tab.label}</span>
               {tab.badge !== undefined && Number(tab.badge) > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
                     active ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary'
                   }`}
                 >

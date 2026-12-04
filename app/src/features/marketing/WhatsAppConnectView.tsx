@@ -194,6 +194,7 @@ export const WhatsAppConnectView: React.FC = () => {
         toast={toast}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        equalWidthTabs
         tabs={[
           {
             id: 'device',

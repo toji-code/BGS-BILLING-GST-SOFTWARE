@@ -474,6 +474,7 @@ export const PosterStudioView: React.FC = () => {
         toast={toast}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        equalWidthTabs
         tabs={[
           {
             id: 'studio',
@@ -1065,12 +1066,14 @@ export const PosterStudioView: React.FC = () => {
                   <Send className="w-4 h-4 text-emerald-500" />
                   Direct WhatsApp Dispatch
                 </div>
-                <div className="flex items-center gap-1 bg-muted/30 p-0.5 rounded-lg border border-border">
+                <div className="grid grid-cols-2 gap-1 bg-muted/40 p-1 rounded-lg border border-border min-w-[200px]">
                   <button
                     type="button"
                     onClick={() => setQuickMode('single')}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
-                      quickMode === 'single' ? 'bg-primary text-white' : 'text-slate-600 dark:text-slate-300'
+                    className={`w-full px-3 py-1 rounded-md text-[11px] font-bold text-center transition-all cursor-pointer ${
+                      quickMode === 'single'
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
                     }`}
                   >
                     Single / Custom
@@ -1078,8 +1081,10 @@ export const PosterStudioView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setQuickMode('bulk')}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
-                      quickMode === 'bulk' ? 'bg-primary text-white' : 'text-slate-600 dark:text-slate-300'
+                    className={`w-full px-3 py-1 rounded-md text-[11px] font-bold text-center transition-all cursor-pointer ${
+                      quickMode === 'bulk'
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-foreground'
                     }`}
                   >
                     Bulk ({bulkPartyIds.length})
