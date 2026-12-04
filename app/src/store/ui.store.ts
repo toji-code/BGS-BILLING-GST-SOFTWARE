@@ -16,6 +16,7 @@ interface UIState {
   currentRoute: AppRoute;
   analyticsMode: 'sales' | 'purchase';
   upiBankFilterId: number | null;
+  companyHubTargetTab: 'profile' | 'health' | 'security' | 'social' | null;
   isSearchOpen: boolean;
   isCompanyProfileModalOpen: boolean;
   dbHealth: DatabaseHealth | null;
@@ -26,6 +27,8 @@ interface UIState {
   setTextSize: (size: TextSizeOption) => void;
   setSidebarSize: (size: SidebarSizeOption) => void;
   toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  setCompanyHubTargetTab: (tab: 'profile' | 'health' | 'security' | 'social' | null) => void;
   setCurrentRoute: (route: AppRoute) => void;
   setAnalyticsMode: (mode: 'sales' | 'purchase') => void;
   setUpiBankFilterId: (bankId: number | null) => void;
@@ -84,6 +87,7 @@ export const useUIStore = create<UIState>((set) => ({
   currentRoute: 'dashboard',
   analyticsMode: 'sales',
   upiBankFilterId: null,
+  companyHubTargetTab: null,
   isSearchOpen: false,
   isCompanyProfileModalOpen: false,
   dbHealth: null,
@@ -123,6 +127,8 @@ export const useUIStore = create<UIState>((set) => ({
   },
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+  setSidebarCollapsed: (collapsed: boolean) => set({ sidebarCollapsed: collapsed }),
+  setCompanyHubTargetTab: (tab) => set({ companyHubTargetTab: tab }),
   setCurrentRoute: (route: AppRoute) => {
     set((state) => {
       if (state.currentRoute !== route && typeof window !== 'undefined' && window.api?.recordActivityLog) {
@@ -137,7 +143,15 @@ export const useUIStore = create<UIState>((set) => ({
           })
           .catch(() => undefined);
       }
-      return { currentRoute: route };
+      const autoCollapsePref =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem('setting_settings_auto_collapse_sidebar')
+          : null;
+      const shouldAutoCollapse = route === 'settings' && autoCollapsePref !== '0';
+      return {
+        currentRoute: route,
+        sidebarCollapsed: shouldAutoCollapse ? true : state.sidebarCollapsed,
+      };
     });
   },
   setAnalyticsMode: (mode: 'sales' | 'purchase') => set({ analyticsMode: mode }),

@@ -78,6 +78,10 @@ export const DEFAULT_SETTINGS_MAP: SettingsMap = {
   app_sidebar_size: 'large',
   app_keep_sidebar_expanded: '0',
   sidebarSubmenusExpandedByDefault: '0',
+  settings_auto_collapse_sidebar: '1', // 1 = auto-collapse left sidebar when opening Settings
+  sidebar_long_menu_mode: 'multiline', // 'multiline' | 'marquee' | 'compact'
+  fy_start_month: '4', // '1'..'12' (4 = April Indian FY default)
+  fy_start_day: '1', // '1'..'28'
   app_industry_preset: 'retail', // 'retail' | 'wholesale' | 'services' | 'pharmacy' | 'restaurant'
   sidebar_show_marketing: '1',
   sidebar_show_utilities: '1',
@@ -316,6 +320,13 @@ export function applySettingsToDocument(settings: SettingsMap): void {
 
   const density = settings.app_table_density === 'compact' ? 'compact' : 'comfortable';
   document.documentElement.setAttribute('data-table-density', density);
+
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(
+      'setting_settings_auto_collapse_sidebar',
+      settings.settings_auto_collapse_sidebar === '0' ? '0' : '1'
+    );
+  }
 
   // Text size & sidebar size sync cleanly
   const txtSize = settings.app_text_size as TextSizeOption | undefined;

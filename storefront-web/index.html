@@ -101,7 +101,8 @@
     .hero-banner {
       margin: 14px auto;
       border-radius: 18px;
-      background: linear-gradient(135deg, var(--brand), #0F172A);
+      background: var(--brand-hero, linear-gradient(135deg, var(--brand), #0F172A));
+      opacity: var(--brand-opacity, 1);
       color: #fff;
       padding: 20px 22px;
       box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.25);
@@ -234,13 +235,23 @@
 
     /* Modals & Drawers */
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(15,23,42,0.62); z-index: 60;
+      position: fixed; inset: 0; background: rgba(15,23,42,0.65); z-index: 90;
       display: none; align-items: flex-end; justify-content: center;
+      overscroll-behavior: contain;
     }
     .drawer {
-      background: #fff; width: 100%; max-width: 580px; max-height: 92vh; overflow-y: auto;
-      border-radius: 22px 22px 0 0; padding: 18px 20px 26px;
-      box-shadow: 0 -10px 30px rgba(0,0,0,0.22);
+      background: #fff; width: 100%; max-width: 580px; max-height: 92vh;
+      border-radius: 22px 22px 0 0; overflow: hidden;
+      display: flex; flex-direction: column;
+      box-shadow: 0 -10px 34px rgba(0,0,0,0.28);
+    }
+    .drawer-scroll-body {
+      flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+      padding: 16px 20px 18px;
+    }
+    .drawer-sticky-footer {
+      flex-shrink: 0; padding: 12px 20px 16px; background: #fff;
+      border-top: 1px solid var(--border); box-shadow: 0 -8px 22px rgba(15,23,42,0.06);
     }
     @media (min-width: 640px) {
       .modal-bg { align-items: center; padding: 16px; }
@@ -248,7 +259,7 @@
     }
     .drawer-hdr {
       display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;
+      border-bottom: 1px solid var(--border); padding: 14px 20px 12px; flex-shrink: 0;
     }
     .close-btn {
       border: none; background: #F1F5F9; border-radius: 999px;
@@ -477,84 +488,98 @@
         <button type="button" class="close-btn" id="closeCartBtn">×</button>
       </div>
 
-      <div id="checkoutFormSection">
-        <div class="free-bar" id="freeDeliveryBar" style="display:none;"></div>
+      <div id="checkoutFormSection" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0;">
+        <div class="drawer-scroll-body">
+          <div class="free-bar" id="freeDeliveryBar" style="display:none;"></div>
 
-        <div id="drawerItems"></div>
+          <div id="drawerItems"></div>
 
-        <div style="background:#F8FAFC;border-radius:12px;padding:11px 13px;margin:12px 0;font-size:13px;" id="totalsBox"></div>
+          <div style="background:#F8FAFC;border-radius:12px;padding:11px 13px;margin:12px 0;font-size:13px;" id="totalsBox"></div>
 
-        <!-- Customer Identity -->
-        <div class="grid-2">
-          <div class="field">
-            <label>Your Full Name *</label>
-            <input type="text" id="custName" placeholder="e.g., Rahul Sharma" />
-          </div>
-          <div class="field">
-            <label>Mobile / WhatsApp # *</label>
-            <input type="tel" id="custPhone" placeholder="10-digit number" />
-          </div>
-        </div>
-
-        <!-- Smart Indian Delivery Address Builder -->
-        <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:11px;margin-bottom:10px;">
-          <div class="loc-btn-row">
-            <strong style="font-size:11.5px;text-transform:uppercase;color:var(--muted);flex:1;">Delivery Address</strong>
-            <button type="button" class="gps-btn" id="gpsLocateBtn">📍 Use Current Location (GPS)</button>
-          </div>
-          <div id="gpsStatusMsg" style="font-size:11px;color:var(--brand);margin-bottom:6px;display:none;"></div>
-          <div id="savedAddrChips" class="loc-btn-row" style="display:none;"></div>
-
+          <!-- Customer Identity -->
           <div class="grid-2">
             <div class="field">
-              <label>6-Digit Pincode</label>
-              <input type="text" id="addrPincode" maxlength="6" placeholder="e.g., 560001" />
+              <label>Your Full Name *</label>
+              <input type="text" id="custName" placeholder="e.g., Rahul Sharma" />
             </div>
             <div class="field">
-              <label>City &amp; State</label>
-              <input type="text" id="addrCityState" placeholder="City, State" />
+              <label>Mobile / WhatsApp # *</label>
+              <input type="tel" id="custPhone" placeholder="10-digit number" />
             </div>
           </div>
-          <div class="grid-2">
-            <div class="field">
-              <label>House / Flat / Shop No.</label>
-              <input type="text" id="addrHouse" placeholder="Flat 204, Sai Krupa" />
+
+          <!-- Smart Indian Delivery Address Builder -->
+          <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:11px;margin-bottom:10px;">
+            <div class="loc-btn-row">
+              <strong style="font-size:11.5px;text-transform:uppercase;color:var(--muted);flex:1;">Delivery Address</strong>
+              <button type="button" class="gps-btn" id="gpsLocateBtn">📍 Use Current Location (GPS)</button>
             </div>
-            <div class="field">
-              <label>Street / Area / Landmark</label>
-              <input type="text" id="addrStreet" placeholder="MG Road, Near Metro" />
+            <div id="gpsStatusMsg" style="font-size:11px;color:var(--brand);margin-bottom:6px;display:none;"></div>
+            <div id="savedAddrChips" class="loc-btn-row" style="display:none;"></div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label>6-Digit Pincode</label>
+                <input type="text" id="addrPincode" maxlength="6" placeholder="e.g., 560001" />
+              </div>
+              <div class="field">
+                <label>City &amp; State</label>
+                <input type="text" id="addrCityState" placeholder="City, State" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label>House / Flat / Shop No.</label>
+                <input type="text" id="addrHouse" placeholder="Flat 204, Sai Krupa" />
+              </div>
+              <div class="field">
+                <label>Street / Area / Landmark</label>
+                <input type="text" id="addrStreet" placeholder="MG Road, Near Metro" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Order Notes / Preferred Slot (Optional)</label>
+            <input type="text" id="custNotes" placeholder="Leave at gate / Call before delivery..." />
+          </div>
+
+          <div class="field">
+            <label>Select Payment Mode</label>
+            <div class="pay-grid" id="payGrid"></div>
+          </div>
+
+          <!-- 100% Functional Dynamic Merchant UPI Pay Box -->
+          <div id="upiBox" style="display:none;margin-bottom:6px;padding:13px;border-radius:14px;background:#EFF6FF;border:1.5px solid #93C5FD;font-size:12px;text-align:center;">
+            <div style="font-weight:900;color:#1E3A8A;font-size:13px;margin-bottom:6px;">Scan Dynamic UPI QR or Tap to Pay</div>
+            <div style="background:#fff;display:inline-block;padding:8px;border-radius:12px;border:1px solid #CBD5E1;box-shadow:0 2px 8px rgba(15,23,42,0.06);">
+              <img id="liveCheckoutUpiQr" alt="Dynamic UPI QR" style="width:156px;height:156px;display:block;object-fit:contain;" />
+            </div>
+            <div id="upiText" style="margin-top:8px;font-family:monospace;font-weight:800;color:#0F172A;font-size:12px;"></div>
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px;">
+              <a id="liveCheckoutUpiDeepLink" href="#" style="background:#1D4ED8;color:#fff;text-decoration:none;padding:7px 12px;border-radius:9px;font-size:11.5px;font-weight:800;">Pay with UPI App (GPay / PhonePe / Paytm)</a>
+              <button type="button" id="copyCheckoutUpiBtn" style="background:#fff;color:#1E3A8A;border:1px solid #93C5FD;padding:7px 12px;border-radius:9px;font-size:11.5px;font-weight:800;cursor:pointer;">Copy UPI ID</button>
+            </div>
+            <div style="margin-top:10px;text-align:left;">
+              <label style="display:block;font-size:10.5px;font-weight:800;color:#1E3A8A;text-transform:uppercase;margin-bottom:4px;">12-Digit UPI Transaction / UTR Ref (Optional)</label>
+              <input type="text" id="upiUtrInput" maxlength="24" placeholder="Enter 12-digit UTR / Ref after paying" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #93C5FD;font-size:12.5px;font-family:monospace;background:#fff;" />
             </div>
           </div>
         </div>
 
-        <div class="field">
-          <label>Order Notes / Preferred Slot (Optional)</label>
-          <input type="text" id="custNotes" placeholder="Leave at gate / Call before delivery..." />
+        <div class="drawer-sticky-footer">
+          <div id="checkoutError" style="display:none;color:#DC2626;font-size:12px;font-weight:700;margin-bottom:8px;"></div>
+          <button type="button" class="direct-submit" id="placeDirectOrderBtn">
+            <span>Place Order Now (1-Click Web Checkout) →</span>
+          </button>
+          <button type="button" class="wa-submit" id="placeWhatsAppOrderBtn">
+            <span>Or Order via WhatsApp →</span>
+          </button>
         </div>
-
-        <div class="field">
-          <label>Select Payment Mode</label>
-          <div class="pay-grid" id="payGrid"></div>
-        </div>
-
-        <div id="upiBox" style="display:none;margin-bottom:12px;padding:10px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;text-align:center;">
-          <div style="font-weight:800;color:#1E3A8A;">Instant Merchant UPI Pay</div>
-          <div id="upiText" style="margin-top:4px;font-family:monospace;font-weight:700;"></div>
-        </div>
-
-        <div id="checkoutError" style="display:none;color:#DC2626;font-size:12px;font-weight:700;margin-bottom:8px;"></div>
-
-        <button type="button" class="direct-submit" id="placeDirectOrderBtn">
-          <span>Place Order Now (1-Click Web Checkout) →</span>
-        </button>
-
-        <button type="button" class="wa-submit" id="placeWhatsAppOrderBtn">
-          <span>Or Send Cart on WhatsApp →</span>
-        </button>
       </div>
 
       <!-- Order Confirmation Receipt View -->
-      <div id="orderConfirmedSection" style="display:none;">
+      <div id="orderConfirmedSection" class="drawer-scroll-body" style="display:none;">
         <div class="confirm-card">
           <div class="confirm-check">✓</div>
           <h3 style="margin:0;font-size:18px;font-weight:900;color:#14532D;">Order Placed Successfully!</h3>
@@ -730,7 +755,17 @@
 
     function applyStoreHeader() {
       const s = state.store;
-      if (s.themeColor) document.documentElement.style.setProperty('--brand', s.themeColor);
+      const primary = s.themeColor || '#4F46E5';
+      const secondary = s.themeSecondaryColor || '#0F172A';
+      const angle = Number(s.themeGradientAngle ?? 135);
+      const fillMode = String(s.themeFillMode || 'GRADIENT').toUpperCase();
+      const opacity = Math.min(1, Math.max(0.5, Number(s.themeOpacity ?? 100) / 100));
+      document.documentElement.style.setProperty('--brand', primary);
+      document.documentElement.style.setProperty(
+        '--brand-hero',
+        fillMode === 'SOLID' ? primary : `linear-gradient(${angle}deg, ${primary}, ${secondary})`
+      );
+      document.documentElement.style.setProperty('--brand-opacity', String(opacity));
       document.title = s.name + ' — Online Store';
       document.getElementById('storeName').textContent = s.name;
       document.getElementById('heroTitle').textContent = s.name;
@@ -978,9 +1013,20 @@
     function updateUpiPreview(total) {
       const s = state.store || {};
       const upiBox = document.getElementById('upiBox');
-      if (state.paymentMode === 'UPI' && s.upiId) {
+      if (state.paymentMode === 'UPI' && s.acceptUpi && s.upiId) {
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.name || 'Store')}&am=${Number(total || 0).toFixed(2)}&cu=INR`;
+        document.getElementById('liveCheckoutUpiQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUrl)}`;
+        document.getElementById('liveCheckoutUpiDeepLink').href = upiUrl;
+        document.getElementById('upiText').textContent = `UPI ID: ${s.upiId} • Pay ₹${Number(total || 0).toLocaleString('en-IN')}`;
+        const copyBtn = document.getElementById('copyCheckoutUpiBtn');
+        if (copyBtn) {
+          copyBtn.onclick = () => {
+            navigator.clipboard?.writeText(s.upiId);
+            copyBtn.textContent = '✓ Copied!';
+            setTimeout(() => { copyBtn.textContent = 'Copy UPI ID'; }, 1600);
+          };
+        }
         upiBox.style.display = 'block';
-        document.getElementById('upiText').textContent = `UPI ID: ${s.upiId} • Amount: ₹${total.toLocaleString('en-IN')}`;
       } else {
         upiBox.style.display = 'none';
       }
@@ -1027,8 +1073,9 @@
     }
 
     function openCartModal() {
-      document.getElementById('checkoutFormSection').style.display = 'block';
+      document.getElementById('checkoutFormSection').style.display = 'flex';
       document.getElementById('orderConfirmedSection').style.display = 'none';
+      document.getElementById('floatCartBar').style.display = 'none';
       document.getElementById('drawerHeading').textContent = 'Review Order & Checkout';
       document.getElementById('checkoutError').style.display = 'none';
 
@@ -1103,6 +1150,8 @@
       const phone = document.getElementById('custPhone').value.trim();
       const addr = assembleDeliveryAddress().full;
       const notes = document.getElementById('custNotes').value.trim();
+      const utr = (document.getElementById('upiUtrInput')?.value || '').trim();
+      const combinedNotes = [notes, utr ? `UTR/Ref: ${utr}` : ''].filter(Boolean).join(' • ');
       const code = orderCode || ('WEB-' + Date.now().toString().slice(-6));
       const itemLines = lines.map((l, i) => `${i + 1}. ${l.name} × ${l.qty} = ₹${l.amt}`).join('\n');
       return `🛍️ *NEW ONLINE ORDER (${code})*
@@ -1110,12 +1159,12 @@
 *Customer:* ${name}
 *Phone:* ${phone}
 *Address:* ${addr || 'Self Pickup / Local Delivery'}
-*Payment:* ${state.paymentMode}
+*Payment:* ${state.paymentMode}${utr ? ` (UTR: ${utr})` : ''}
 
 *Items:*
 ${itemLines}
 
-${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${total.toFixed(2)}${notes ? `\n*Notes:* ${notes}` : ''}`;
+${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${total.toFixed(2)}${combinedNotes ? `\n*Notes:* ${combinedNotes}` : ''}`;
     }
 
     function validateCheckoutForm() {
@@ -1235,7 +1284,7 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
               customerName: valid.name,
               customerPhone: valid.phone,
               deliveryAddress: addr || 'Self Pickup / Local Delivery',
-              notes: document.getElementById('custNotes').value.trim(),
+              notes: [document.getElementById('custNotes').value.trim(), (document.getElementById('upiUtrInput')?.value || '').trim() ? `UTR: ${document.getElementById('upiUtrInput').value.trim()}` : ''].filter(Boolean).join(' • '),
               paymentPreference: state.paymentMode,
               subtotal,
               deliveryFee,
@@ -1297,9 +1346,9 @@ ${deliveryFee > 0 ? `*Delivery:* ₹${deliveryFee}\n` : ''}*Grand Total:* ₹${t
     document.getElementById('inStockOnlyToggle').onchange = (e) => { state.inStockOnly = e.target.checked; renderFeaturedRail(); renderGrid(); };
     document.getElementById('openCartBtn').onclick = openCartModal;
     document.getElementById('floatCheckoutBtn').onclick = openCartModal;
-    document.getElementById('closeCartBtn').onclick = () => { document.getElementById('cartModal').style.display = 'none'; };
+    document.getElementById('closeCartBtn').onclick = () => { document.getElementById('cartModal').style.display = 'none'; updateCartBar(); };
     document.getElementById('closeQuickViewBtn').onclick = () => { document.getElementById('quickViewModal').style.display = 'none'; };
-    document.getElementById('continueShoppingBtn').onclick = () => { document.getElementById('cartModal').style.display = 'none'; };
+    document.getElementById('continueShoppingBtn').onclick = () => { document.getElementById('cartModal').style.display = 'none'; updateCartBar(); };
 
     // Account Modal Controls
     function openAccountModal() {

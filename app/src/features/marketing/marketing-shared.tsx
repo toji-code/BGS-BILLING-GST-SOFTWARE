@@ -139,6 +139,7 @@ interface MarketingPageHeaderProps<T extends string> {
   onTabChange: (tab: T) => void;
   rightSlot?: React.ReactNode;
   toast?: { kind: 'success' | 'error' | 'info'; text: string } | null;
+  equalWidthTabs?: boolean;
 }
 
 export function MarketingPageHeader<T extends string>({
@@ -151,6 +152,7 @@ export function MarketingPageHeader<T extends string>({
   onTabChange,
   rightSlot,
   toast,
+  equalWidthTabs = false,
 }: MarketingPageHeaderProps<T>) {
   const setCurrentRoute = useUIStore((s) => s.setCurrentRoute);
 
@@ -219,7 +221,13 @@ export function MarketingPageHeader<T extends string>({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-2 shadow-sm">
+      <div
+        className={
+          equalWidthTabs
+            ? 'grid grid-cols-1 md:grid-cols-3 gap-2 bg-card border border-border rounded-xl p-2 shadow-sm w-full'
+            : 'flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-2 shadow-sm'
+        }
+      >
         {tabs.map((tab) => {
           const active = tab.id === activeTab;
           return (
@@ -227,7 +235,7 @@ export function MarketingPageHeader<T extends string>({
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-bold transition-all cursor-pointer ${
                 active
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-muted/70 hover:text-foreground'

@@ -43,13 +43,27 @@ export interface SmtpConfig {
   fromName?: string;
 }
 
+export type DriveBackupFrequency =
+  | 'HOURLY'
+  | 'EVERY_6_HOURS'
+  | 'DAILY'
+  | 'WEEKLY'
+  | 'MONTHLY'
+  | 'ON_SAVE';
+
 export interface DriveBackupSettings {
   autoBackupEnabled: boolean;
   backupOnClose: boolean;
-  backupFrequency: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+  backupFrequency: DriveBackupFrequency;
   retentionLimit?: number;
   driveFolderId?: string;
   lastSyncedAt?: string;
+  scheduleTime?: string; // 'HH:MM' 24h local time (default '21:00')
+  scheduleDayOfWeek?: number; // 0 (Sun) .. 6 (Sat)
+  scheduleDayOfMonth?: number; // 1 .. 31 (31 clamped to last day of month)
+  localAutoBackupEnabled?: boolean;
+  localBackupDir?: string;
+  lastLocalBackupAt?: string;
 }
 
 export interface RememberedSession {
@@ -397,6 +411,12 @@ export class SecureVaultService {
       retentionLimit: vault.driveBackupSettings?.retentionLimit ?? 10,
       driveFolderId: vault.driveBackupSettings?.driveFolderId,
       lastSyncedAt: vault.driveBackupSettings?.lastSyncedAt,
+      scheduleTime: vault.driveBackupSettings?.scheduleTime || '21:00',
+      scheduleDayOfWeek: vault.driveBackupSettings?.scheduleDayOfWeek ?? 0,
+      scheduleDayOfMonth: vault.driveBackupSettings?.scheduleDayOfMonth ?? 1,
+      localAutoBackupEnabled: vault.driveBackupSettings?.localAutoBackupEnabled ?? false,
+      localBackupDir: vault.driveBackupSettings?.localBackupDir || '',
+      lastLocalBackupAt: vault.driveBackupSettings?.lastLocalBackupAt,
     };
   }
 

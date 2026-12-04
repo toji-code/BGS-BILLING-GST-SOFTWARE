@@ -68,6 +68,7 @@ export const AccountantAccessView: React.FC = () => {
   const [caDispatchEmail, setCaDispatchEmail] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
   const [driveStatus, setDriveStatus] = useState<any>(null);
+  const [driveAvatarFailed, setDriveAvatarFailed] = useState(false);
   const [uploadingDrive, setUploadingDrive] = useState(false);
 
   const loadData = async () => {
@@ -570,11 +571,24 @@ export const AccountantAccessView: React.FC = () => {
                 size="sm"
                 disabled={uploadingDrive}
                 onClick={handleUploadDriveBackup}
+                className="gap-1.5"
               >
                 {uploadingDrive ? (
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : driveStatus?.isConnected && driveStatus?.user?.picture && !driveAvatarFailed ? (
+                  <img
+                    src={driveStatus.user.picture}
+                    alt={driveStatus.user.name || 'Google Profile'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setDriveAvatarFailed(true)}
+                    className="w-4 h-4 rounded-full object-cover shrink-0"
+                  />
+                ) : driveStatus?.isConnected ? (
+                  <span className="w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                    {(driveStatus.user?.email || 'G')[0].toUpperCase()}
+                  </span>
                 ) : (
-                  <CloudUpload className="w-4 h-4 mr-1.5 text-blue-600" />
+                  <CloudUpload className="w-4 h-4 text-blue-600" />
                 )}
                 {driveStatus?.isConnected
                   ? `Backup to Drive (${driveStatus.user?.email})`

@@ -84,6 +84,18 @@ export class OnlineStoreRepository {
           'ALTER TABLE online_store_config ADD COLUMN enable_direct_web_orders INTEGER NOT NULL DEFAULT 1;'
         );
       }
+      if (!names.has('theme_fill_mode')) {
+        conn.exec("ALTER TABLE online_store_config ADD COLUMN theme_fill_mode TEXT DEFAULT 'GRADIENT';");
+      }
+      if (!names.has('theme_secondary_color')) {
+        conn.exec("ALTER TABLE online_store_config ADD COLUMN theme_secondary_color TEXT DEFAULT '#0F172A';");
+      }
+      if (!names.has('theme_gradient_angle')) {
+        conn.exec('ALTER TABLE online_store_config ADD COLUMN theme_gradient_angle INTEGER DEFAULT 135;');
+      }
+      if (!names.has('theme_opacity')) {
+        conn.exec('ALTER TABLE online_store_config ADD COLUMN theme_opacity INTEGER DEFAULT 100;');
+      }
     } catch {
       // ignore if table absent
     }
@@ -174,6 +186,10 @@ export class OnlineStoreRepository {
       whatsapp_number: String(r?.whatsapp_number || ''),
       upi_id: String(r?.upi_id || ''),
       theme_color: String(r?.theme_color || '#2563EB'),
+      theme_fill_mode: String(r?.theme_fill_mode || 'GRADIENT').toUpperCase() === 'SOLID' ? 'SOLID' : 'GRADIENT',
+      theme_secondary_color: String(r?.theme_secondary_color || '#0F172A'),
+      theme_gradient_angle: Number(r?.theme_gradient_angle ?? 135) || 135,
+      theme_opacity: Math.min(100, Math.max(50, Number(r?.theme_opacity ?? 100) || 100)),
       logo_data_url: String(r?.logo_data_url || ''),
       banner_message: String(r?.banner_message || ''),
       accept_cod: Number(r?.accept_cod ?? 1) === 1,
@@ -225,6 +241,10 @@ export class OnlineStoreRepository {
           whatsapp_number = ?,
           upi_id = ?,
           theme_color = ?,
+          theme_fill_mode = ?,
+          theme_secondary_color = ?,
+          theme_gradient_angle = ?,
+          theme_opacity = ?,
           logo_data_url = ?,
           banner_message = ?,
           accept_cod = ?,
@@ -254,6 +274,10 @@ export class OnlineStoreRepository {
         next.whatsapp_number,
         next.upi_id,
         next.theme_color,
+        next.theme_fill_mode === 'SOLID' ? 'SOLID' : 'GRADIENT',
+        next.theme_secondary_color || '#0F172A',
+        Number(next.theme_gradient_angle ?? 135),
+        Math.min(100, Math.max(50, Number(next.theme_opacity ?? 100))),
         next.logo_data_url,
         next.banner_message,
         next.accept_cod ? 1 : 0,
@@ -479,6 +503,10 @@ export class OnlineStoreRepository {
         whatsappNumber: cfg.whatsapp_number,
         upiId: cfg.upi_id,
         themeColor: cfg.theme_color,
+        themeFillMode: cfg.theme_fill_mode || 'GRADIENT',
+        themeSecondaryColor: cfg.theme_secondary_color || '#0F172A',
+        themeGradientAngle: cfg.theme_gradient_angle ?? 135,
+        themeOpacity: cfg.theme_opacity ?? 100,
         bannerMessage: cfg.banner_message,
         logoDataUrl: compact ? '' : cfg.logo_data_url,
         acceptCod: cfg.accept_cod,

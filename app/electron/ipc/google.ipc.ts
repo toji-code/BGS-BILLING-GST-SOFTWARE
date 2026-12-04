@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { GoogleCloudService } from '../services/google-cloud.service';
-import { SecureVaultService, SmtpConfig } from '../services/secure-vault.service';
+import { DriveBackupSettings, SecureVaultService, SmtpConfig } from '../services/secure-vault.service';
 import { CompanyManager } from '../main/company-manager';
 import { ActivityLoggerService } from '../services/activity-logger.service';
 import { canRoleManageOAuthKeys } from '../../src/utils/role-permissions';
@@ -104,18 +104,14 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
 
   ipcMain.handle(
     'google:updateBackupSettings',
-    async (
-      _event,
-      partial: {
-        autoBackupEnabled?: boolean;
-        backupOnClose?: boolean;
-        backupFrequency?: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
-        retentionLimit?: number;
-      }
-    ) => {
+    async (_event, partial: Partial<DriveBackupSettings>) => {
       try {
         const settings = SecureVaultService.updateDriveBackupSettings(partial);
-        return { success: true, settings };
+        return {
+          success: true,
+          settings,
+          nextBackupAt: GoogleCloudService.getUserStatus().user?.nextBackupAt || null,
+        };
       } catch (err: any) {
         return { success: false, error: err.message };
       }

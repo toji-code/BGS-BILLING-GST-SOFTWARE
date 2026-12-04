@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron';
 import {
+  CompanyAnalyticsDrilldownKey,
   CompanyHubAnalyticsPeriod,
   PublishSocialPostInput,
   SaveSocialChannelInput,
@@ -16,6 +17,33 @@ export function registerCompanyHubIPC(): void {
         return { success: true, analytics };
       } catch (err: any) {
         console.error('[IPC] companyHub:getAnalytics error:', err);
+        return { success: false, error: err?.message || String(err) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'companyHub:getDrilldown',
+    async (
+      _,
+      metricKey: CompanyAnalyticsDrilldownKey,
+      period: CompanyHubAnalyticsPeriod = 'this_fy',
+      customStart?: string,
+      customEnd?: string,
+      filterParam?: string
+    ) => {
+      try {
+        const drilldown = CompanyHubService.getDrilldown(
+          metricKey,
+          period,
+          undefined,
+          customStart,
+          customEnd,
+          filterParam
+        );
+        return { success: true, drilldown };
+      } catch (err: any) {
+        console.error('[IPC] companyHub:getDrilldown error:', err);
         return { success: false, error: err?.message || String(err) };
       }
     }

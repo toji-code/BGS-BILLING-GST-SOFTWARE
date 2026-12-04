@@ -92,7 +92,7 @@ const INDIAN_STATES = [
 ];
 
 export const MyCompanyView: React.FC = () => {
-  useUIStore();
+  const { companyHubTargetTab, setCompanyHubTargetTab, setCurrentRoute } = useUIStore();
   const openQrLightbox = useQrLightboxStore((s) => s.openQrLightbox);
   const {
     companies,
@@ -109,11 +109,23 @@ export const MyCompanyView: React.FC = () => {
     setUserPin,
   } = useAuthStore();
   const { config: printConfig, loadConfig: loadPrintConfig, setBusinessUpi } = usePrintStore();
-  const { accounts: bankAccounts, loadAccounts: loadBankAccounts } = useBankingStore();
+  const {
+    accounts: bankAccounts,
+    upiIds: businessUpiIds,
+    loadAccounts: loadBankAccounts,
+    loadUpiIds,
+  } = useBankingStore();
 
   const isOwner = normalizeRole(currentUser?.role) === 'OWNER';
 
-  const [activeTab, setActiveTab] = useState<CompanyTab>('profile');
+  const [activeTab, setActiveTab] = useState<CompanyTab>(() => companyHubTargetTab || 'profile');
+
+  useEffect(() => {
+    if (companyHubTargetTab) {
+      setActiveTab(companyHubTargetTab);
+      setCompanyHubTargetTab(null);
+    }
+  }, [companyHubTargetTab, setCompanyHubTargetTab]);
   const [isEditMode, setIsEditMode] = useState(false);
 
   const [formData, setFormData] = useState<CompanyProfile>({
@@ -278,15 +290,64 @@ export const MyCompanyView: React.FC = () => {
   useEffect(() => {
     void loadPrintConfig();
     void loadBankAccounts();
+    void loadUpiIds();
     void loadCompanyProfile();
     void loadAccountAndSyncState();
-  }, [loadPrintConfig, loadBankAccounts, loadCompanyProfile, loadAccountAndSyncState]);
+  }, [loadPrintConfig, loadBankAccounts, loadUpiIds, loadCompanyProfile, loadAccountAndSyncState]);
+
+  const linkedBankLedgers = bankAccounts.filter(
+    (b) => b.account_id !== 1 && Number(b.account_type) !== 2 && b.account_type !== 'CASH' && b.is_active !== 0
+  );
+  const defaultLedgerBank =
+    linkedBankLedgers.find((b) => b.is_default === 1) || linkedBankLedgers[0] || null;
+  const primaryLedgerUpi =
+    (businessUpiIds || []).find((u: any) => u.is_default === 1) || (businessUpiIds || [])[0] || null;
+
+  const displayedBankName = formData.firm_bank_name || defaultLedgerBank?.bank_name || defaultLedgerBank?.account_name || '';
+  const displayedBankAccNo = formData.firm_bank_account_number || defaultLedgerBank?.account_number || '';
+  const displayedBankIfsc = formData.firm_bank_ifsc_code || defaultLedgerBank?.ifsc_code || '';
 
   const effectiveUpiId = (
     formData.firm_upi_bank_account_number ||
     printConfig.upiId ||
+    primaryLedgerUpi?.upi_id ||
+    defaultLedgerBank?.upi_id ||
     ''
   ).trim();
+
+  const handleSetPrimaryInvoiceBank = async (bank: typeof defaultLedgerBank) => {
+    if (!bank || !window.api) return;
+    setIsSaving(true);
+    try {
+      const targetUpi = bank.upi_id || effectiveUpiId || '';
+      const updatedProfile: CompanyProfile = {
+        ...formData,
+        firm_bank_name: bank.bank_name || bank.account_name || '',
+        firm_bank_account_number: bank.account_number || '',
+        firm_bank_ifsc_code: bank.ifsc_code || '',
+        firm_upi_bank_account_number: targetUpi,
+      };
+      const [bankRes, profRes] = await Promise.all([
+        window.api.updateBankAccount?.(bank.account_id, { is_default: true }).catch(() => null),
+        window.api.updateCompanyProfile?.(updatedProfile),
+      ]);
+      if (targetUpi) {
+        await setBusinessUpi(targetUpi, updatedProfile.firm_name || activeCompany?.name);
+      }
+      if (profRes?.success || bankRes) {
+        setFormData(updatedProfile);
+        await loadBankAccounts();
+        await loadCompanyProfile();
+        notify(`Set "${bank.account_name}" as Primary Invoice Bank!`);
+      } else {
+        notify('Could not update primary bank account.', true);
+      }
+    } catch (err: any) {
+      notify(err?.message || 'Error linking bank account', true);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!effectiveUpiId) {
@@ -656,9 +717,6 @@ export const MyCompanyView: React.FC = () => {
                   {activeCompany?.fiscalYearLabel || 'FY 2026-27'}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground truncate">
-                My Company &amp; Business Hub • Executive Profile, Multi-Dimensional BI Analytics, Unified Google/2FA Security &amp; Live Channels
-              </p>
             </div>
           </div>
 
@@ -700,12 +758,12 @@ export const MyCompanyView: React.FC = () => {
           </div>
         </div>
 
-        {/* Single-Row Non-Wrapping 4-Tab Bar */}
-        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto bg-secondary/70 p-1 rounded-xl border border-border text-xs font-medium whitespace-nowrap">
+        {/* Full-Width Evenly Distributed 4-Tab Bar */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 w-full bg-secondary/70 p-1.5 rounded-xl border border-border text-xs font-medium">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg whitespace-nowrap transition-all ${
               activeTab === 'profile'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -717,7 +775,7 @@ export const MyCompanyView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('health')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg whitespace-nowrap transition-all ${
               activeTab === 'health'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -729,7 +787,7 @@ export const MyCompanyView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('security')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg whitespace-nowrap transition-all ${
               activeTab === 'security'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -741,7 +799,7 @@ export const MyCompanyView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('social')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg shrink-0 whitespace-nowrap transition-all ${
+            className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg whitespace-nowrap transition-all ${
               activeTab === 'social'
                 ? 'bg-blue-600 text-white shadow-xs font-bold'
                 : 'text-muted-foreground hover:text-foreground'
@@ -939,22 +997,31 @@ export const MyCompanyView: React.FC = () => {
                     <CreditCard className="w-4 h-4 text-emerald-600" />
                     <span>Bank &amp; UPI Settlement Desk</span>
                   </h3>
-                  <Badge variant="outline" className="text-[10px] font-mono">
-                    {bankAccounts.filter((b) => b.account_type === 1).length} Bank Ledger(s)
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="text-[10px] font-mono">
+                      {linkedBankLedgers.length} Bank{linkedBankLedgers.length === 1 ? '' : 's'}
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentRoute('banking-banks')}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Manage in Cash &amp; Bank →
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div className="space-y-2.5 text-xs flex-1 min-w-0">
                     <div>
                       <div className="text-[10px] font-bold uppercase text-muted-foreground">Bank Name</div>
-                      <div className="font-semibold text-foreground">{formData.firm_bank_name || 'Not set'}</div>
+                      <div className="font-semibold text-foreground">{displayedBankName || 'Not set'}</div>
                     </div>
                     <div>
                       <div className="text-[10px] font-bold uppercase text-muted-foreground">Account Number</div>
                       <div className="flex items-center gap-2 font-mono font-semibold text-foreground">
-                        <span>{maskedAccount(formData.firm_bank_account_number)}</span>
-                        {formData.firm_bank_account_number && (
+                        <span>{maskedAccount(displayedBankAccNo)}</span>
+                        {displayedBankAccNo && (
                           <button
                             type="button"
                             onClick={() => setShowFullAccountNo((v) => !v)}
@@ -970,7 +1037,7 @@ export const MyCompanyView: React.FC = () => {
                       <div>
                         <div className="text-[10px] font-bold uppercase text-muted-foreground">IFSC Code</div>
                         <div className="font-mono font-semibold text-foreground">
-                          {formData.firm_bank_ifsc_code || '—'}
+                          {displayedBankIfsc || '—'}
                         </div>
                       </div>
                       <div>
@@ -980,6 +1047,45 @@ export const MyCompanyView: React.FC = () => {
                         </div>
                       </div>
                     </div>
+
+                    {linkedBankLedgers.length > 0 && (
+                      <div className="pt-1.5 border-t border-border/60 space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase text-muted-foreground">
+                          Active Bank Ledgers (Synced from Cash &amp; Bank)
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {linkedBankLedgers.map((bank) => {
+                            const isPrimary =
+                              Boolean(formData.firm_bank_account_number && formData.firm_bank_account_number === bank.account_number) ||
+                              (!formData.firm_bank_account_number && bank.is_default === 1);
+                            return (
+                              <button
+                                key={bank.account_id}
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => void handleSetPrimaryInvoiceBank(bank)}
+                                title="Set as Primary Invoice Bank & Sync UPI/Account Details"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                                  isPrimary
+                                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-bold'
+                                    : 'bg-secondary/40 border-border text-foreground hover:bg-secondary'
+                                }`}
+                              >
+                                <span className="truncate max-w-[140px]">
+                                  {bank.account_name}
+                                  {bank.account_number ? ` (••${bank.account_number.slice(-4)})` : ''}
+                                </span>
+                                {isPrimary ? (
+                                  <span className="text-[9px] uppercase font-bold">Primary</span>
+                                ) : (
+                                  <span className="text-[9px] text-primary">Set Primary</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <label className="inline-flex items-center gap-2 pt-1 cursor-pointer text-[11px] font-medium text-foreground">
                       <input

@@ -45,6 +45,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
       'app_screen_scale',
       'app_sidebar_size',
       'app_keep_sidebar_expanded',
+      'settings_auto_collapse_sidebar',
+      'sidebar_long_menu_mode',
       'sidebarSubmenusExpandedByDefault',
       'app_industry_preset',
       'sidebar_show_marketing',
@@ -243,6 +245,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
     keys: [
       'acc_enabled',
       'acc_fiscal_year_start_month',
+      'fy_start_month',
+      'fy_start_day',
       'acc_lock_before_date',
       'acc_auto_post_journals',
       'acc_cost_centers_enabled',
@@ -286,6 +290,8 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'app_screen_scale', category: 'general', section: 'Appearance & Ergonomics', title: 'Screen Zoom Scale', description: '90%, 100%, 110%, 120% display zoom', keywords: 'zoom scale display resolution' },
   { key: 'app_sidebar_size', category: 'general', section: 'Appearance & Ergonomics', title: 'Sidebar Density', description: 'Compact Icons, Comfortable, Large sidebar sizing', keywords: 'sidebar navigation width' },
   { key: 'app_keep_sidebar_expanded', category: 'general', section: 'Appearance & Ergonomics', title: 'Keep Left Sidebar Sub-Menus Expanded on Startup', description: 'Expand Sale, Purchase, Cash & Bank, and Inventory submenus automatically', keywords: 'sidebar submenu expand startup' },
+  { key: 'settings_auto_collapse_sidebar', category: 'general', section: 'Appearance & Ergonomics', title: 'Auto-Collapse Sidebar When Opening Settings', description: 'Give Settings maximum viewport room automatically on open', keywords: 'sidebar collapse settings workspace' },
+  { key: 'sidebar_long_menu_mode', category: 'general', section: 'Appearance & Ergonomics', title: 'Long Sidebar Menu Labels Display Mode', description: 'Multi-Line Expanded (zero truncation), Hover Auto-Scroll Marquee, or Single-Line Compact', keywords: 'sidebar marquee multiline wrap truncate marketing sync label' },
   { key: 'app_startup_page', category: 'general', section: 'Appearance & Ergonomics', title: 'Default Startup Landing Page', description: 'Home Dashboard, High-Speed POS, Sale Invoices, or Day Book', keywords: 'landing startup route home pos' },
   { key: 'app_number_system', category: 'general', section: 'Regional & Formatting', title: 'Number Formatting System', description: 'Indian Lakhs/Crores (₹12,34,567.00) vs International Millions', keywords: 'lakhs crores millions number format comma' },
   { key: 'app_date_format', category: 'general', section: 'Regional & Formatting', title: 'Date Display Format', description: 'DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD MMM YYYY', keywords: 'date format' },
@@ -369,6 +375,7 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchEntry[] = [
   { key: 'app_default_warehouse_id', category: 'item', section: 'Stock & Tracking Rules', title: 'Multi-Warehouse Default Godown, Batch/Expiry & Serial/IMEI', description: 'Select default warehouse, expiry alert days & stock valuation method', keywords: 'warehouse godown batch expiry serial imei fifo weighted average' },
 
   // Accounting
+  { key: 'fy_start_month', category: 'accounting', section: 'Financial Year & Book Locking', title: 'Custom Financial Year Start Date (Month & Day)', description: 'Choose 1 Apr, 1 Jan, 1 Jul, 1 Oct, or custom day & month for dynamic FY derivation', keywords: 'financial year fiscal start date april january july october fy' },
   { key: 'acc_lock_before_date', category: 'accounting', section: 'Financial Year & Book Locking', title: 'Lock Backdated Entries Before Date', description: 'Block staff from editing/posting vouchers prior to CA audit cutoff date', keywords: 'lock backdated date ca audit fiscal april january' },
   { key: 'acc_auto_post_journals', category: 'accounting', section: 'Double-Entry & Voucher Controls', title: 'Double-Entry Posting, Cost Centers & Ledger Defaults', description: 'Auto-post vouchers, require JV narration, GSTR-1 mismatches & default cash/bank ledgers', keywords: 'accounting journal double entry cost center narration cash bank ledger' },
 

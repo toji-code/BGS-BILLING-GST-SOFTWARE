@@ -37,8 +37,16 @@ import { canRoleManageCompanies } from '../../utils/role-permissions';
 export const TopHeader: React.FC = () => {
   const { companies, activeCompany, switchCompany, setCreateModalOpen, setFiscalYearModalOpen, backupCompany } =
     useCompanyStore();
-  const { theme, toggleTheme, setCurrentRoute, setSearchOpen } = useUIStore();
+  const { theme, toggleTheme, setCurrentRoute, setSearchOpen, setCompanyHubTargetTab } = useUIStore();
   const { currentUser, users, loadUsers, switchUser, lockScreen, logout, setUserPin, canAccessRoute } = useAuthStore();
+
+  const getRoleDotClass = (role?: string) => {
+    const r = String(role || '').toUpperCase();
+    if (r === 'OWNER' || r === 'ADMIN') return 'bg-red-500';
+    if (r === 'MANAGER') return 'bg-blue-500';
+    if (r === 'ACCOUNTANT') return 'bg-emerald-500';
+    return 'bg-amber-400';
+  };
   const { waStatus, refreshWaStatus } = useWhatsAppShareStore();
   const appSettings = useAppSettingsStore((s) => s.settings);
   const canManageCompanies = canRoleManageCompanies(currentUser?.role);
@@ -322,47 +330,36 @@ export const TopHeader: React.FC = () => {
           </span>
         )}
 
-        {/* Phase 25 Live Sync Status Pill */}
+        {/* Phase 25 / 40 Live Sync Status Pill */}
         {(() => {
           const cfg = syncStatus?.config;
           const mode = cfg?.syncMode || 'OFFLINE';
-          let pillLabel = 'Standalone Offline';
+          let pillLabel = 'Sync Offline';
           let pillCls = 'border-white/15 bg-white/5 text-slate-300';
           let dotCls = 'bg-slate-400';
 
-          if (mode === 'LAN_ONLY') {
-            if (cfg?.lanRole === 'HOST') {
-              pillLabel = `LAN Host (${syncStatus?.lanConnectedClientsCount || 0} Terminals)`;
-              pillCls = 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
-              dotCls = 'bg-emerald-400 animate-pulse';
-            } else if (syncStatus?.lanClientConnected) {
-              pillLabel = `LAN Connected (${cfg?.pairedHostIp || 'Host'})`;
-              pillCls = 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200';
-              dotCls = 'bg-emerald-400';
-            } else {
-              pillLabel = 'LAN Disconnected';
-              pillCls = 'border-amber-400/40 bg-amber-500/20 text-amber-200';
-              dotCls = 'bg-amber-400';
-            }
-          } else if (mode === 'DRIVE_DELTA') {
-            pillLabel = 'Drive Live Sync';
-            pillCls = 'border-sky-400/40 bg-sky-500/20 text-sky-200';
-            dotCls = 'bg-sky-400';
-          } else if (mode === 'HYBRID') {
-            pillLabel = 'Dual Sync (LAN + Drive)';
-            pillCls = 'border-indigo-400/40 bg-indigo-500/25 text-indigo-100';
+          if (mode === 'LAN_ONLY' || mode === 'HYBRID') {
+            pillLabel = 'LAN Sync';
+            pillCls = 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100';
             dotCls = 'bg-emerald-400 animate-pulse';
+          } else if (mode === 'DRIVE_DELTA') {
+            pillLabel = 'Cloud Sync';
+            pillCls = 'border-sky-400/40 bg-sky-500/20 text-sky-100';
+            dotCls = 'bg-sky-400 animate-pulse';
           }
 
           return (
             <button
               type="button"
               onClick={() => {
-                if (canAccessRoute('sync-backup')) setCurrentRoute('sync-backup');
+                if (canAccessRoute('sync-multi-pc')) setCurrentRoute('sync-multi-pc');
+                else if (canAccessRoute('sync-backup')) setCurrentRoute('sync-backup');
               }}
-              title="Multi-PC Sync Status (Click to open Sync, Backup & Manage Accounts)"
-              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all ${
-                canAccessRoute('sync-backup') ? 'hover:opacity-90 cursor-pointer' : 'cursor-default'
+              title="Click to open Sync Settings (Multi-PC LAN & Cloud)"
+              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all ${
+                canAccessRoute('sync-multi-pc') || canAccessRoute('sync-backup')
+                  ? 'hover:opacity-90 cursor-pointer'
+                  : 'cursor-default'
               } ${pillCls}`}
             >
               <span className={`w-2 h-2 rounded-full ${dotCls}`} />
@@ -585,8 +582,11 @@ export const TopHeader: React.FC = () => {
             onClick={() => setIsUserDropdownOpen(!isUserDropdownOpen)}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 transition-all text-left shadow-xs group"
           >
-            <div className="w-6 h-6 rounded-md bg-blue-500/30 text-white flex items-center justify-center text-xs font-bold">
+            <div className="w-6 h-6 rounded-md bg-white/15 text-white flex items-center justify-center text-xs font-bold relative">
               <Shield className="w-3.5 h-3.5" />
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-slate-900 ${getRoleDotClass(currentUser?.role)}`}
+              />
             </div>
             <div className="flex flex-col">
               <span className="text-xs font-semibold text-white leading-none">
@@ -684,12 +684,15 @@ export const TopHeader: React.FC = () => {
                               : 'hover:bg-secondary text-foreground'
                           }`}
                         >
-                          <div className="flex flex-col">
-                            <span className="font-semibold">{u.username}</span>
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              {u.role}
-                              {u.role === 'COUNTER_BILLER' && !u.require_password ? ' • 1-Click' : ' 🔒'}
-                            </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${getRoleDotClass(u.role)}`} />
+                            <div className="flex flex-col">
+                              <span className="font-semibold">{u.username}</span>
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                {u.role}
+                                {u.role === 'COUNTER_BILLER' && !u.require_password ? ' • 1-Click' : ' 🔒'}
+                              </span>
+                            </div>
                           </div>
                           {isActive && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
                         </button>
@@ -698,16 +701,29 @@ export const TopHeader: React.FC = () => {
                   </div>
 
                   <div className="border-t border-border mt-1 pt-1 flex flex-col gap-0.5">
-                    {canAccessRoute('sync-backup') && (
+                    {(canAccessRoute('sync-manage-users') || canAccessRoute('sync-backup')) && (
                       <button
                         onClick={() => {
                           setIsUserDropdownOpen(false);
-                          setCurrentRoute('sync-backup');
+                          setCurrentRoute('sync-manage-users');
                         }}
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors"
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors cursor-pointer"
                       >
                         <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>Manage Accounts &amp; Roles</span>
+                        <span>Manage Accounts &amp; Users</span>
+                      </button>
+                    )}
+                    {canAccessRoute('my-company') && (
+                      <button
+                        onClick={() => {
+                          setIsUserDropdownOpen(false);
+                          setCompanyHubTargetTab('security');
+                          setCurrentRoute('my-company');
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                      >
+                        <Shield className="w-3.5 h-3.5 text-blue-500" />
+                        <span>Account &amp; Security Settings</span>
                       </button>
                     )}
                     <button

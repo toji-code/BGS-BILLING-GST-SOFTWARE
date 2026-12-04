@@ -60,13 +60,22 @@ type OrdersSubView = 'queue' | 'logs';
 type VisibilityFilter = 'ALL' | 'VISIBLE' | 'HIDDEN' | 'FEATURED';
 
 const CURATED_STORE_THEMES = [
-  { id: 'indigo', name: 'Royal Indigo', hex: '#4F46E5' },
-  { id: 'emerald', name: 'Emerald Fresh', hex: '#059669' },
-  { id: 'coral', name: 'Sunset Coral', hex: '#E11D48' },
-  { id: 'midnight', name: 'Midnight Dark', hex: '#0F172A' },
-  { id: 'terracotta', name: 'Terracotta Craft', hex: '#C2410C' },
-  { id: 'teal', name: 'Ocean Teal', hex: '#0D9488' },
+  { id: 'midnight-amber', name: 'Midnight Navy & Amber Gold', hex: '#131921', secondary: '#FF9900', angle: 135 },
+  { id: 'sapphire-sun', name: 'Royal Sapphire & Sunshine', hex: '#2874F0', secondary: '#FFE500', angle: 135 },
+  { id: 'crimson-coral', name: 'Crimson Rose & Coral', hex: '#FF3F6C', secondary: '#FF6B8B', angle: 135 },
+  { id: 'obsidian-teal', name: 'Charcoal Obsidian & Teal', hex: '#2C4152', secondary: '#3E8E7E', angle: 135 },
+  { id: 'emerald-mint', name: 'Emerald Fresh & Mint', hex: '#059669', secondary: '#34D399', angle: 135 },
+  { id: 'indigo-violet', name: 'Royal Indigo & Violet', hex: '#4F46E5', secondary: '#7C3AED', angle: 135 },
 ];
+
+const buildThemeBackground = (cfg?: Partial<OnlineStoreConfig> | null): string => {
+  const primary = cfg?.theme_color || '#4F46E5';
+  const secondary = cfg?.theme_secondary_color || '#0F172A';
+  const angle = cfg?.theme_gradient_angle ?? 135;
+  return cfg?.theme_fill_mode === 'SOLID'
+    ? primary
+    : `linear-gradient(${angle}deg, ${primary}, ${secondary})`;
+};
 
 export const OnlineStoreView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StoreTab>('designer');
@@ -758,7 +767,7 @@ export const OnlineStoreView: React.FC = () => {
   };
 
   return (
-    <div className="p-5 max-w-[1640px] mx-auto space-y-4">
+    <div className="p-5 max-w-7xl mx-auto space-y-5">
       <MarketingPageHeader
         title="Online Store & D2C Command Center"
         subtitle="Manage your mobile storefront, publish CORS-free public links + Google Drive catalog sync, and convert incoming WhatsApp orders into GST invoices."
@@ -767,6 +776,7 @@ export const OnlineStoreView: React.FC = () => {
         toast={toast}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        equalWidthTabs
         rightSlot={
           config && (
             <div className="flex flex-wrap items-center gap-2">
@@ -847,22 +857,22 @@ export const OnlineStoreView: React.FC = () => {
           HERO QUICK-SHARE STRIP
       ===================================================================== */}
       {config && (
-        <div className="bg-card border border-border rounded-xl px-5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 text-xs min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold">
+        <div className="bg-card border border-border rounded-xl px-5 py-3.5 shadow-sm grid grid-cols-1 lg:grid-cols-12 items-center gap-3 w-full">
+          <div className="lg:col-span-6 flex flex-wrap items-center gap-3 text-xs min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-bold shrink-0">
               <Globe className="w-3.5 h-3.5" /> Public Store Link Ready
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground truncate max-w-md">
+            <span className="font-mono text-[11px] text-muted-foreground truncate flex-1 min-w-[160px]">
               {publicShareLink}
             </span>
             {config.drive_file_id && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Drive Synced
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="lg:col-span-6 flex flex-wrap items-center lg:justify-end gap-2">
             <Button size="sm" variant="outline" onClick={() => void handleCopyPublicLink()}>
               {copiedFlag ? (
                 <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
@@ -973,14 +983,19 @@ export const OnlineStoreView: React.FC = () => {
                       {config.banner_message || 'No announcement banner set'}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70 flex items-center justify-between">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Brand Theme Color</div>
-                      <div className="font-mono font-bold text-foreground mt-0.5">{config.theme_color || '#4F46E5'}</div>
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border/70 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase text-muted-foreground">Storefront Theme</div>
+                      <div className="font-mono font-bold text-foreground mt-0.5 truncate">
+                        {config.theme_fill_mode === 'SOLID' ? 'Solid' : `Gradient (${config.theme_gradient_angle ?? 135}°)`} • {config.theme_color || '#4F46E5'} • {config.theme_opacity ?? 100}%
+                      </div>
                     </div>
                     <span
-                      className="w-7 h-7 rounded-lg border border-border shadow-sm"
-                      style={{ background: config.theme_color || '#4F46E5' }}
+                      className="w-10 h-7 rounded-lg border border-border shadow-sm shrink-0"
+                      style={{
+                        background: buildThemeBackground(config),
+                        opacity: (config.theme_opacity ?? 100) / 100,
+                      }}
                     />
                   </div>
                 </div>
@@ -1023,41 +1038,130 @@ export const OnlineStoreView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
-                      Curated Storefront Color Themes
-                    </label>
+                  {/* E-Commerce Theme & Color Studio */}
+                  <div className="p-3.5 rounded-xl bg-muted/25 border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-foreground uppercase tracking-wide">
+                        Storefront Theme &amp; Color Studio
+                      </span>
+                      <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setConfig({ ...config, theme_fill_mode: 'SOLID' })}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                            config.theme_fill_mode === 'SOLID' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
+                          }`}
+                        >
+                          Solid Color
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfig({ ...config, theme_fill_mode: 'GRADIENT' })}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                            (config.theme_fill_mode || 'GRADIENT') === 'GRADIENT'
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-muted-foreground'
+                          }`}
+                        >
+                          Linear Gradient
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2">
                       {CURATED_STORE_THEMES.map((t) => {
-                        const active = config.theme_color?.toLowerCase() === t.hex.toLowerCase();
+                        const active =
+                          config.theme_color?.toLowerCase() === t.hex.toLowerCase() &&
+                          (config.theme_secondary_color || '').toLowerCase() === t.secondary.toLowerCase();
                         return (
                           <button
                             key={t.id}
                             type="button"
-                            onClick={() => setConfig({ ...config, theme_color: t.hex })}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                            onClick={() =>
+                              setConfig({
+                                ...config,
+                                theme_fill_mode: 'GRADIENT',
+                                theme_color: t.hex,
+                                theme_secondary_color: t.secondary,
+                                theme_gradient_angle: t.angle,
+                              })
+                            }
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
                               active
                                 ? 'border-primary ring-2 ring-primary/25 bg-primary/5 text-foreground'
                                 : 'border-border bg-background text-muted-foreground hover:text-foreground'
                             }`}
                           >
                             <span
-                              className="w-3.5 h-3.5 rounded-full border border-white/40 shadow-sm"
-                              style={{ background: t.hex }}
+                              className="w-4 h-4 rounded-full border border-white/40 shadow-sm shrink-0"
+                              style={{ background: `linear-gradient(${t.angle}deg, ${t.hex}, ${t.secondary})` }}
                             />
                             {t.name}
                           </button>
                         );
                       })}
-                      <label className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-border bg-background cursor-pointer">
-                        <span>Custom:</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 items-center text-xs">
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border bg-background cursor-pointer">
+                          <span>Primary:</span>
+                          <input
+                            type="color"
+                            value={config.theme_color || '#4F46E5'}
+                            onChange={(e) => setConfig({ ...config, theme_color: e.target.value })}
+                            className="w-5 h-5 rounded cursor-pointer border-0"
+                          />
+                        </label>
+                        {(config.theme_fill_mode || 'GRADIENT') === 'GRADIENT' && (
+                          <label className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-border bg-background cursor-pointer">
+                            <span>Secondary:</span>
+                            <input
+                              type="color"
+                              value={config.theme_secondary_color || '#0F172A'}
+                              onChange={(e) => setConfig({ ...config, theme_secondary_color: e.target.value })}
+                              className="w-5 h-5 rounded cursor-pointer border-0"
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {(config.theme_fill_mode || 'GRADIENT') === 'GRADIENT' ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-muted-foreground">Angle:</span>
+                          {([45, 90, 135] as const).map((deg) => (
+                            <button
+                              key={deg}
+                              type="button"
+                              onClick={() => setConfig({ ...config, theme_gradient_angle: deg })}
+                              className={`px-2 py-1 rounded border text-[11px] font-bold cursor-pointer ${
+                                (config.theme_gradient_angle ?? 135) === deg
+                                  ? 'bg-primary text-primary-foreground border-primary'
+                                  : 'bg-background border-border text-muted-foreground'
+                              }`}
+                            >
+                              {deg}°
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div />
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
+                          Glass Tint: {config.theme_opacity ?? 100}%
+                        </span>
                         <input
-                          type="color"
-                          value={config.theme_color || '#4F46E5'}
-                          onChange={(e) => setConfig({ ...config, theme_color: e.target.value })}
-                          className="w-5 h-5 rounded cursor-pointer border-0"
+                          type="range"
+                          min={50}
+                          max={100}
+                          step={5}
+                          value={config.theme_opacity ?? 100}
+                          onChange={(e) => setConfig({ ...config, theme_opacity: Number(e.target.value) })}
+                          className="w-full accent-primary cursor-pointer"
                         />
-                      </label>
+                      </div>
                     </div>
                   </div>
                 </>
@@ -1511,7 +1615,8 @@ export const OnlineStoreView: React.FC = () => {
                 <div
                   className="px-4 py-3.5 text-white shrink-0"
                   style={{
-                    background: `linear-gradient(135deg, ${config.theme_color || '#4F46E5'}, #0F172A)`,
+                    background: buildThemeBackground(config),
+                    opacity: (config.theme_opacity ?? 100) / 100,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">

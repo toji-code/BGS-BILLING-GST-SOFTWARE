@@ -10,6 +10,8 @@ import {
   WhatsAppSessionLogRecord,
 } from './marketing';
 import {
+  CompanyAnalyticsDrilldownKey,
+  CompanyAnalyticsDrilldownResult,
   CompanyHubAnalytics,
   CompanyHubAnalyticsPeriod,
   PublishSocialPostInput,
@@ -651,9 +653,14 @@ export interface ElectronAPI {
   updateGoogleBackupSettings: (partial: {
     autoBackupEnabled?: boolean;
     backupOnClose?: boolean;
-    backupFrequency?: 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
+    backupFrequency?: 'HOURLY' | 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ON_SAVE';
     retentionLimit?: number;
-  }) => Promise<{ success: boolean; settings?: any; error?: string }>;
+    scheduleTime?: string;
+    scheduleDayOfWeek?: number;
+    scheduleDayOfMonth?: number;
+    localAutoBackupEnabled?: boolean;
+    localBackupDir?: string;
+  }) => Promise<{ success: boolean; settings?: any; nextBackupAt?: string | null; error?: string }>;
   logoutGoogle: () => Promise<{ success: boolean; error?: string }>;
   createGoogleCloudBackup: (passphrase?: string) => Promise<{ success: boolean; backup?: any; error?: string }>;
   listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
@@ -863,12 +870,19 @@ export interface ElectronAPI {
   onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => () => void;
   onSyncRemoteApplied: (callback: (detail: any) => void) => () => void;
 
-  // Phase 30 / 39: Company Hub Analytics & Social Connections
+  // Phase 30 / 39 / 40: Company Hub Analytics, Drilldowns & Social Connections
   getCompanyHubAnalytics: (
     period?: CompanyHubAnalyticsPeriod,
     customStart?: string,
     customEnd?: string
   ) => Promise<{ success: boolean; analytics?: CompanyHubAnalytics; error?: string }>;
+  getCompanyHubDrilldown: (
+    metricKey: CompanyAnalyticsDrilldownKey,
+    period?: CompanyHubAnalyticsPeriod,
+    customStart?: string,
+    customEnd?: string,
+    filterParam?: string
+  ) => Promise<{ success: boolean; drilldown?: CompanyAnalyticsDrilldownResult; error?: string }>;
   listSocialChannels: () => Promise<{
     success: boolean;
     channels: SocialChannelRecord[];

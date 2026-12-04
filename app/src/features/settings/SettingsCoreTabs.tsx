@@ -280,6 +280,31 @@ export const GeneralSettingsTab: React.FC<CoreTabsProps> = ({ highlightKey }) =>
               highlight={isHi('app_keep_sidebar_expanded')}
             />
 
+            <SettingToggleRow
+              checked={getBool('settings_auto_collapse_sidebar', true)}
+              onChange={(val) => void setSetting('settings_auto_collapse_sidebar', val)}
+              label="Auto-Collapse Sidebar When Opening Settings"
+              description="Give Settings maximum screen room automatically whenever Settings opens"
+              highlight={isHi('settings_auto_collapse_sidebar')}
+            />
+
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1">
+                Long Sidebar Menu Labels Mode
+              </label>
+              <select
+                value={getVal('sidebar_long_menu_mode', 'multiline')}
+                onChange={(e) => void setSetting('sidebar_long_menu_mode', e.target.value)}
+                className={`w-full h-8 px-2.5 text-xs border rounded-md bg-background text-foreground ${
+                  isHi('sidebar_long_menu_mode') ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-border'
+                }`}
+              >
+                <option value="multiline">Multi-Line Expanded (Default — Zero Truncation)</option>
+                <option value="marquee">Single-Line Hover Auto-Scroll Marquee</option>
+                <option value="compact">Single-Line Compact</option>
+              </select>
+            </div>
+
             <div>
               <label className="text-xs font-semibold text-foreground block mb-1">
                 Default Startup Landing Page

@@ -67,9 +67,12 @@ export const MessageSettingsTab: React.FC<AdvProps> = () => {
   const [googleStatus, setGoogleStatus] = useState<{
     isConnected?: boolean;
     email?: string;
+    name?: string;
+    picture?: string;
     smtpConfigured?: boolean;
     smtpUser?: string;
   }>({});
+  const [googleAvatarError, setGoogleAvatarError] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -80,9 +83,13 @@ export const MessageSettingsTab: React.FC<AdvProps> = () => {
       window.api?.getGoogleCloudStatus?.().catch(() => null),
       window.api?.getSmtpConfig?.().catch(() => null),
     ]).then(([g, smtp]) => {
+      const gUser = (g?.user as { email?: string; name?: string; picture?: string } | undefined) || undefined;
+      setGoogleAvatarError(false);
       setGoogleStatus({
         isConnected: Boolean(g?.isConnected),
-        email: (g?.user as { email?: string } | undefined)?.email || '',
+        email: gUser?.email || '',
+        name: gUser?.name || '',
+        picture: gUser?.picture || '',
         smtpConfigured: Boolean(smtp?.configured),
         smtpUser: smtp?.user || '',
       });
@@ -258,10 +265,20 @@ export const MessageSettingsTab: React.FC<AdvProps> = () => {
                     : 'border-border hover:bg-secondary/40'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-foreground">
-                    <Mail className="w-4 h-4 text-primary" />
-                    <span>Connected Gmail / SMTP</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-foreground min-w-0">
+                    {googleStatus.isConnected && googleStatus.picture && !googleAvatarError ? (
+                      <img
+                        src={googleStatus.picture}
+                        alt={googleStatus.name || googleStatus.email || 'Google'}
+                        referrerPolicy="no-referrer"
+                        onError={() => setGoogleAvatarError(true)}
+                        className="w-5 h-5 rounded-full object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <Mail className="w-4 h-4 text-primary shrink-0" />
+                    )}
+                    <span className="truncate">Connected Gmail / SMTP</span>
                   </div>
                   <Badge
                     variant="outline"
@@ -934,29 +951,131 @@ export const AccountingSettingsTab: React.FC<AdvProps> = ({ highlightKey }) => {
               Financial Year &amp; CA Book Locking
             </h3>
 
-            <div className="p-3 rounded-lg bg-secondary/40 border border-border flex items-center justify-between">
-              <div>
-                <div className="font-bold text-foreground">Active Financial Year</div>
-                <div className="text-[11px] text-muted-foreground">
-                  {activeCompany?.fiscalYearLabel || 'FY 2026–27'}
-                </div>
-              </div>
-              <Badge variant="outline" className="text-[10px]">
-                {getVal('acc_fiscal_year_start_month', '4') === '4' ? 'Apr–Mar (Indian FY)' : 'Jan–Dec'}
-              </Badge>
-            </div>
+            {(() => {
+              const fyM = Math.max(
+                1,
+                Math.min(12, Number(getVal('fy_start_month', getVal('acc_fiscal_year_start_month', '4'))) || 4)
+              );
+              const fyD = Math.max(1, Math.min(31, Number(getVal('fy_start_day', '1')) || 1));
+              const now = new Date();
+              const maxDay = (y: number, m: number) => new Date(y, m, 0).getDate();
+              const refM = now.getMonth() + 1;
+              const refD = now.getDate();
+              const fyStartYr =
+                refM > fyM || (refM === fyM && refD >= Math.min(fyD, maxDay(now.getFullYear(), fyM)))
+                  ? now.getFullYear()
+                  : now.getFullYear() - 1;
+              const sObj = new Date(fyStartYr, fyM - 1, Math.min(fyD, maxDay(fyStartYr, fyM)));
+              const nextObj = new Date(fyStartYr + 1, fyM - 1, Math.min(fyD, maxDay(fyStartYr + 1, fyM)));
+              const eObj = new Date(nextObj.getFullYear(), nextObj.getMonth(), nextObj.getDate() - 1);
+              const derivedLabel =
+                sObj.getFullYear() === eObj.getFullYear()
+                  ? `FY ${sObj.getFullYear()}`
+                  : `FY ${sObj.getFullYear()}-${String(eObj.getFullYear()).slice(-2)}`;
+              const fmtPretty = (d: Date) =>
+                d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+              const applyFyPreset = (mVal: number, dVal: number) => {
+                void setSetting('fy_start_month', String(mVal));
+                void setSetting('fy_start_day', String(dVal));
+                void setSetting('acc_fiscal_year_start_month', String(mVal));
+              };
+              const MONTHS = [
+                'January',
+                'February',
+                'March',
+                'April',
+                'May',
+                'June',
+                'July',
+                'August',
+                'September',
+                'October',
+                'November',
+                'December',
+              ];
 
-            <div>
-              <label className="text-[11px] font-semibold block mb-1">Fiscal Year Start Month</label>
-              <select
-                value={getVal('acc_fiscal_year_start_month', '4')}
-                onChange={(e) => void setSetting('acc_fiscal_year_start_month', e.target.value)}
-                className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
-              >
-                <option value="4">April (Indian Financial Year: 1 Apr – 31 Mar)</option>
-                <option value="1">January (Calendar Year: 1 Jan – 31 Dec)</option>
-              </select>
-            </div>
+              return (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-lg bg-secondary/40 border border-border flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-foreground">
+                        Active Financial Year: {derivedLabel}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Cycle: {fmtPretty(sObj)} – {fmtPretty(eObj)}
+                        {activeCompany?.fiscalYearLabel ? ` (Company Tag: ${activeCompany.fiscalYearLabel})` : ''}
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] shrink-0 font-mono">
+                      {fyD} {MONTHS[fyM - 1].slice(0, 3)} Start
+                    </Badge>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold block mb-1.5">Quick FY Start Presets</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {[
+                        { label: '1 Apr (India FY)', m: 4, d: 1 },
+                        { label: '1 Jan (Calendar)', m: 1, d: 1 },
+                        { label: '1 Jul (Mid-Year)', m: 7, d: 1 },
+                        { label: '1 Oct (Q3 Cycle)', m: 10, d: 1 },
+                      ].map((p) => {
+                        const isSel = fyM === p.m && fyD === p.d;
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => applyFyPreset(p.m, p.d)}
+                            className={`px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-colors ${
+                              isSel
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'border-border bg-background hover:bg-secondary text-foreground'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold block mb-1">Custom Start Month</label>
+                      <select
+                        value={String(fyM)}
+                        onChange={(e) => {
+                          const nextM = Number(e.target.value) || 4;
+                          void setSetting('fy_start_month', String(nextM));
+                          void setSetting('acc_fiscal_year_start_month', String(nextM));
+                        }}
+                        className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background"
+                      >
+                        {MONTHS.map((name, idx) => (
+                          <option key={name} value={String(idx + 1)}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold block mb-1">Custom Start Day</label>
+                      <select
+                        value={String(fyD)}
+                        onChange={(e) => void setSetting('fy_start_day', e.target.value)}
+                        className="w-full h-8 px-2.5 text-xs border border-border rounded-md bg-background font-mono"
+                      >
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                          <option key={d} value={String(d)}>
+                            Day {d}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div
               className={`p-3 rounded-lg border ${

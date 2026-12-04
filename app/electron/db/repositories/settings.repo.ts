@@ -2,6 +2,44 @@ import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { DocumentPrefixConfig, SettingsMap } from '../../../src/types/settings';
 import { ActivityLoggerService } from '../../services/activity-logger.service';
 
+export function computeActiveFinancialYearBounds(
+  startMonth: number = 4,
+  startDay: number = 1,
+  refDate: Date = new Date()
+): { fyStartYear: number; fyEndYear: number; startDate: string; endDate: string; label: string } {
+  const m = Math.max(1, Math.min(12, Math.floor(Number(startMonth) || 4)));
+  const rawDay = Math.max(1, Math.min(31, Math.floor(Number(startDay) || 1)));
+  const clampDay = (yr: number, mo: number) => {
+    const maxDay = new Date(yr, mo, 0).getDate();
+    return Math.min(rawDay, maxDay);
+  };
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  const refY = refDate.getFullYear();
+  const refM = refDate.getMonth() + 1;
+  const refD = refDate.getDate();
+  const thisYearStartDay = clampDay(refY, m);
+  const fyStartYear = refM > m || (refM === m && refD >= thisYearStartDay) ? refY : refY - 1;
+
+  const startObj = new Date(fyStartYear, m - 1, clampDay(fyStartYear, m));
+  const nextStartObj = new Date(fyStartYear + 1, m - 1, clampDay(fyStartYear + 1, m));
+  const endObj = new Date(nextStartObj.getFullYear(), nextStartObj.getMonth(), nextStartObj.getDate() - 1);
+  const fyEndYear = endObj.getFullYear();
+  const label =
+    fyStartYear === fyEndYear
+      ? `FY ${fyStartYear}`
+      : `FY ${fyStartYear}-${String(fyEndYear).slice(-2)}`;
+
+  return {
+    fyStartYear,
+    fyEndYear,
+    startDate: fmt(startObj),
+    endDate: fmt(endObj),
+    label,
+  };
+}
+
 export const STANDARD_DOCUMENT_PREFIX_DEFS: Array<{
   voucher_type: number;
   label: string;

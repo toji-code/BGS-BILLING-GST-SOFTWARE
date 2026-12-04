@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Crown,
   KeyRound,
   Lock,
   LogOut,
@@ -26,34 +25,29 @@ import {
 import { Button } from '../../components/ui/button';
 import { AddEditStaffUserModal } from './AddEditStaffUserModal';
 
-function getCredentialBadge(u: User): { label: string; cls: string } {
+function getCredentialBadge(u: User): { label: string } {
   const mode: CredentialType =
     u.credential_type ||
     (u.role === 'COUNTER_BILLER' && !u.require_password ? 'NONE' : 'PASSWORD');
 
   switch (mode) {
     case 'PIN_4':
-      return {
-        label: '4-Digit PIN',
-        cls: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30',
-      };
+      return { label: '4-Digit PIN' };
     case 'PIN_6':
-      return {
-        label: '6-Digit PIN',
-        cls: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
-      };
+      return { label: '6-Digit PIN' };
     case 'NONE':
-      return {
-        label: '1-Click Counter',
-        cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-      };
+      return { label: '1-Click Counter' };
     default:
-      return {
-        label: 'Custom Password',
-        cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
-      };
+      return { label: 'Custom Password' };
   }
 }
+
+const ROLE_DOT_COLOR: Record<string, string> = {
+  OWNER: 'bg-red-500',
+  MANAGER: 'bg-blue-500',
+  ACCOUNTANT: 'bg-emerald-500',
+  COUNTER_BILLER: 'bg-amber-400',
+};
 
 export const ManageUsersView: React.FC = () => {
   const { currentUser, users, loadUsers, switchUser, logout } = useAuthStore();
@@ -232,17 +226,18 @@ export const ManageUsersView: React.FC = () => {
         </div>
       )}
 
-      {/* 4 Role Tier Summary Cards */}
+      {/* 4 Uniform Role Tier Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Card 1: Singleton Owner */}
-        <div className="bg-card border border-red-500/30 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-red-600 dark:text-red-400 flex items-center gap-1.5">
-                <Crown className="w-4 h-4" /> Owner (1 / 1)
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
+                Owner (1 / 1)
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 font-bold">
-                Singleton Master
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-secondary text-foreground">
+                Master
               </span>
             </div>
             <div className="text-sm font-bold text-foreground truncate">
@@ -257,7 +252,7 @@ export const ManageUsersView: React.FC = () => {
                   ✓ {groupedCounts.owner.two_factor_method || 'TOTP'} 2FA Active
                 </span>
               ) : (
-                <span className="text-amber-600 dark:text-amber-400">
+                <span className="text-muted-foreground">
                   {getCredentialBadge(groupedCounts.owner || ({ role: 'OWNER' } as User)).label}
                 </span>
               )}
@@ -271,18 +266,21 @@ export const ManageUsersView: React.FC = () => {
               onClick={() => openEditStaffModal(groupedCounts.owner!)}
               className="w-full text-xs font-semibold h-8"
             >
-              <KeyRound className="w-3.5 h-3.5 mr-1.5 text-amber-500" />
-              Edit Owner Password / PIN
+              <KeyRound className="w-3.5 h-3.5 mr-1.5" />
+              Edit Owner Credentials
             </Button>
           )}
         </div>
 
         {/* Card 2: Managers */}
-        <div className="bg-card border border-indigo-500/30 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">Managers</span>
-              <span className="text-sm font-extrabold font-mono text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
+                Managers
+              </span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono">
                 {groupedCounts.managers.length} Active
               </span>
             </div>
@@ -294,8 +292,9 @@ export const ManageUsersView: React.FC = () => {
             <Button
               type="button"
               size="sm"
+              variant="outline"
               onClick={() => openAddStaffModal('MANAGER')}
-              className="w-full text-xs font-bold h-8 bg-indigo-600 hover:bg-indigo-700 text-white"
+              className="w-full text-xs font-semibold h-8"
             >
               <Plus className="w-3.5 h-3.5 mr-1" /> Add Manager
             </Button>
@@ -307,11 +306,14 @@ export const ManageUsersView: React.FC = () => {
         </div>
 
         {/* Card 3: Accountants */}
-        <div className="bg-card border border-emerald-500/30 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Accountants</span>
-              <span className="text-sm font-extrabold font-mono text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                Accountants
+              </span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono">
                 {groupedCounts.accountants.length} Active
               </span>
             </div>
@@ -323,8 +325,9 @@ export const ManageUsersView: React.FC = () => {
             <Button
               type="button"
               size="sm"
+              variant="outline"
               onClick={() => openAddStaffModal('ACCOUNTANT')}
-              className="w-full text-xs font-bold h-8 bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="w-full text-xs font-semibold h-8"
             >
               <Plus className="w-3.5 h-3.5 mr-1" /> Add Accountant
             </Button>
@@ -332,11 +335,14 @@ export const ManageUsersView: React.FC = () => {
         </div>
 
         {/* Card 4: Counter Billers */}
-        <div className="bg-card border border-amber-500/30 rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
+        <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-600 dark:text-amber-400">Counter Billers</span>
-              <span className="text-sm font-extrabold font-mono text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground inline-flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0" />
+                Counter Billers
+              </span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono">
                 {groupedCounts.billers.length} Active
               </span>
             </div>
@@ -348,8 +354,9 @@ export const ManageUsersView: React.FC = () => {
             <Button
               type="button"
               size="sm"
+              variant="outline"
               onClick={() => openAddStaffModal('COUNTER_BILLER')}
-              className="w-full text-xs font-bold h-8 bg-amber-600 hover:bg-amber-700 text-white"
+              className="w-full text-xs font-semibold h-8"
             >
               <Plus className="w-3.5 h-3.5 mr-1" /> Add Counter Biller
             </Button>
@@ -392,7 +399,9 @@ export const ManageUsersView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-border/70">
               {filteredUsers.map((u) => {
-                const roleMeta = ROLE_METADATA_MAP[u.role];
+                const normRole = normalizeRole(u.role);
+                const roleMeta = ROLE_METADATA_MAP[normRole];
+                const dotColor = ROLE_DOT_COLOR[normRole] || 'bg-slate-400';
                 const credBadge = getCredentialBadge(u);
                 const isSelf = currentUser?.user_id === u.user_id;
                 const canEdit = canRoleEditUser(actorRole, u.role);
@@ -413,28 +422,30 @@ export const ManageUsersView: React.FC = () => {
                   <tr key={u.user_id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
                         <span className="font-bold text-foreground">{u.username}</span>
                         {isSelf && (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/15 text-primary">
-                            Active Session
+                            Active
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-[11px] text-muted-foreground pl-4">
                         {u.email || 'No email'}
                         {u.counter_terminal_name ? ` • ${u.counter_terminal_name}` : ''}
                       </div>
                     </td>
 
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeColor}`}>
-                        {roleMeta.label}
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-secondary text-foreground">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                        {roleMeta?.label || normRole}
                       </span>
                     </td>
 
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${credBadge.cls}`}>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-secondary/70 text-foreground border border-border">
                           {credBadge.label}
                         </span>
                         {u.two_factor_enabled && (

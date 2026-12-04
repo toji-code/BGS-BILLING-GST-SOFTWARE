@@ -49,10 +49,10 @@ interface AccountSecurityTabProps {
 }
 
 const ROLE_DOT_COLOR: Record<string, string> = {
-  OWNER: 'bg-indigo-600',
-  MANAGER: 'bg-sky-500',
+  OWNER: 'bg-red-500',
+  MANAGER: 'bg-blue-500',
   ACCOUNTANT: 'bg-emerald-500',
-  COUNTER_BILLER: 'bg-amber-500',
+  COUNTER_BILLER: 'bg-amber-400',
 };
 
 const CRED_LABEL: Record<string, string> = {
@@ -96,6 +96,11 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
   const [email2faInput, setEmail2faInput] = useState(currentUser?.email || '');
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpCode, setEmailOtpCode] = useState('');
+  const [googleAvatarFailed, setGoogleAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setGoogleAvatarFailed(false);
+  }, [googleStatus?.user?.picture]);
 
   // Independent 2FA disable state
   const [disableChannel, setDisableChannel] = useState<'TOTP' | 'EMAIL' | null>(null);
@@ -502,11 +507,21 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
 
           <div className="p-3.5 rounded-xl bg-secondary/30 border border-border flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                {googleStatus?.user?.email
-                  ? String(googleStatus.user.email)[0].toUpperCase()
-                  : 'G'}
-              </div>
+              {googleStatus?.user?.picture && !googleAvatarFailed ? (
+                <img
+                  src={googleStatus.user.picture}
+                  alt={googleStatus?.user?.name || 'Google Profile'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setGoogleAvatarFailed(true)}
+                  className="w-9 h-9 rounded-full border border-border object-cover shrink-0"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                  {googleStatus?.user?.email
+                    ? String(googleStatus.user.email)[0].toUpperCase()
+                    : 'G'}
+                </div>
+              )}
               <div className="min-w-0">
                 <div className="text-xs font-bold text-foreground truncate">
                   {googleStatus?.user?.name ||

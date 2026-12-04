@@ -25,8 +25,9 @@ import { canRoleManageOAuthKeys } from '../../utils/role-permissions';
 import { Button } from '../../components/ui/button';
 import { CloudCredentialsModal } from './CloudCredentialsModal';
 
-type DriveInterval = 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'HOURLY' | 'ON_SAVE';
-type ChannelFilter = 'both' | 'cloud' | 'local';
+type DriveInterval = 'HOURLY' | 'EVERY_6_HOURS' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ON_SAVE';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -40,7 +41,6 @@ export const BackupRecoveryHubView: React.FC = () => {
   const currentUser = useAuthStore((s) => s.currentUser);
   const isOwner = canRoleManageOAuthKeys(currentUser?.role);
 
-  const [channelView, setChannelView] = useState<ChannelFilter>('both');
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [backingUpBoth, setBackingUpBoth] = useState(false);
 
@@ -50,11 +50,17 @@ export const BackupRecoveryHubView: React.FC = () => {
   const [userEmail, setUserEmail] = useState('');
   const [userName, setUserName] = useState('');
   const [userPicture, setUserPicture] = useState<string | undefined>(undefined);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(true);
   const [backupOnClose, setBackupOnClose] = useState(false);
   const [backupFrequency, setBackupFrequency] = useState<DriveInterval>('DAILY');
   const [retentionLimit, setRetentionLimit] = useState<number>(15);
+  const [scheduleTime, setScheduleTime] = useState<string>('21:00');
+  const [scheduleDayOfWeek, setScheduleDayOfWeek] = useState<number>(0);
+  const [scheduleDayOfMonth, setScheduleDayOfMonth] = useState<number>(1);
+  const [localAutoBackupEnabled, setLocalAutoBackupEnabled] = useState<boolean>(false);
+  const [nextBackupAt, setNextBackupAt] = useState<string | null>(null);
   const [driveQuota, setDriveQuota] = useState<{ limitBytes: number; usageBytes: number } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -108,12 +114,21 @@ export const BackupRecoveryHubView: React.FC = () => {
         setIsConnected(true);
         setUserEmail(res.user.email);
         setUserName(res.user.name);
+        setAvatarLoadError(false);
         setUserPicture(res.user.picture);
         setLastSyncedAt(res.user.lastSyncedAt || '');
         setAutoBackupEnabled(res.user.autoBackupEnabled ?? true);
         setBackupOnClose(res.user.backupOnClose ?? false);
-        setBackupFrequency(res.user.backupFrequency || 'DAILY');
+        setBackupFrequency((res.user.backupFrequency as DriveInterval) || 'DAILY');
         setRetentionLimit(res.user.retentionLimit ?? 15);
+        setScheduleTime(res.user.scheduleTime || '21:00');
+        setScheduleDayOfWeek(res.user.scheduleDayOfWeek ?? 0);
+        setScheduleDayOfMonth(res.user.scheduleDayOfMonth ?? 1);
+        setLocalAutoBackupEnabled(Boolean(res.user.localAutoBackupEnabled));
+        setNextBackupAt(res.user.nextBackupAt || null);
+        if (res.user.localBackupDir && !customBackupFolder) {
+          setCustomBackupFolder(res.user.localBackupDir);
+        }
         void loadCloudBackups();
       } else {
         setIsConnected(false);
@@ -183,12 +198,25 @@ export const BackupRecoveryHubView: React.FC = () => {
     backupOnClose?: boolean;
     backupFrequency?: DriveInterval;
     retentionLimit?: number;
+    scheduleTime?: string;
+    scheduleDayOfWeek?: number;
+    scheduleDayOfMonth?: number;
+    localAutoBackupEnabled?: boolean;
+    localBackupDir?: string;
   }) => {
     if (partial.autoBackupEnabled !== undefined) setAutoBackupEnabled(partial.autoBackupEnabled);
     if (partial.backupOnClose !== undefined) setBackupOnClose(partial.backupOnClose);
     if (partial.backupFrequency !== undefined) setBackupFrequency(partial.backupFrequency);
     if (partial.retentionLimit !== undefined) setRetentionLimit(partial.retentionLimit);
-    await window.api.updateGoogleBackupSettings?.(partial);
+    if (partial.scheduleTime !== undefined) setScheduleTime(partial.scheduleTime);
+    if (partial.scheduleDayOfWeek !== undefined) setScheduleDayOfWeek(partial.scheduleDayOfWeek);
+    if (partial.scheduleDayOfMonth !== undefined) setScheduleDayOfMonth(partial.scheduleDayOfMonth);
+    if (partial.localAutoBackupEnabled !== undefined) setLocalAutoBackupEnabled(partial.localAutoBackupEnabled);
+    if (partial.localBackupDir !== undefined) setCustomBackupFolder(partial.localBackupDir);
+    const res = await window.api.updateGoogleBackupSettings?.(partial);
+    if (res?.nextBackupAt !== undefined) {
+      setNextBackupAt(res.nextBackupAt);
+    }
   };
 
   const handleCreateDriveBackup = async () => {
@@ -301,6 +329,7 @@ export const BackupRecoveryHubView: React.FC = () => {
     const dirRes = await window.api.openDirDialog();
     if (!dirRes.canceled && dirRes.filePaths[0]) {
       setCustomBackupFolder(dirRes.filePaths[0]);
+      await handleUpdateSchedule({ localBackupDir: dirRes.filePaths[0] });
     }
   };
 
@@ -552,42 +581,27 @@ export const BackupRecoveryHubView: React.FC = () => {
         </div>
       )}
 
-      {/* Channel Focus Switcher */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-secondary/70 border border-border w-fit">
-        {(
-          [
-            { id: 'both', label: 'Unified View (Cloud + Local)' },
-            { id: 'cloud', label: `Cloud Drive Backups (${cloudBackups.length})` },
-            { id: 'local', label: `Local Encrypted Vault (${localBackups.length})` },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setChannelView(t.id)}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              channelView === t.id
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Main Two-Column / Focused Workspace */}
-      <div className={`grid grid-cols-1 ${channelView === 'both' ? 'xl:grid-cols-2' : ''} gap-6`}>
+      {/* Unified Side-by-Side Cloud + Local Backup Hub */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
         {/* PANEL A: Google Cloud Drive Backups & Scheduler */}
-        {(channelView === 'both' || channelView === 'cloud') && (
-          <div className="space-y-5">
+        <div className="space-y-5">
             <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-border/60">
                 <div className="flex items-center gap-2.5">
-                  {userPicture ? (
-                    <img src={userPicture} alt={userName} className="w-9 h-9 rounded-xl border border-border object-cover" />
+                  {userPicture && !avatarLoadError ? (
+                    <img
+                      src={userPicture}
+                      alt={userName || 'Google Profile'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                      className="w-9 h-9 rounded-full border border-border object-cover shrink-0"
+                    />
+                  ) : isConnected && (userName || userEmail) ? (
+                    <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                      {(userName || userEmail || 'G')[0].toUpperCase()}
+                    </div>
                   ) : (
-                    <div className="p-2 bg-sky-500/10 text-sky-600 rounded-xl">
+                    <div className="p-2 bg-sky-500/10 text-sky-600 rounded-xl shrink-0">
                       <Mail className="w-5 h-5" />
                     </div>
                   )}
@@ -607,9 +621,24 @@ export const BackupRecoveryHubView: React.FC = () => {
               {isConnected ? (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-secondary/40 border border-border rounded-xl px-3.5 py-2.5 text-xs">
-                    <div>
-                      <div className="font-bold text-foreground">{userName}</div>
-                      <div className="text-[11px] text-muted-foreground">{userEmail}</div>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {userPicture && !avatarLoadError ? (
+                        <img
+                          src={userPicture}
+                          alt={userName || 'Google Account'}
+                          referrerPolicy="no-referrer"
+                          onError={() => setAvatarLoadError(true)}
+                          className="w-8 h-8 rounded-full border border-border object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                          {(userName || userEmail || 'G')[0].toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-foreground truncate">{userName}</div>
+                        <div className="text-[11px] text-muted-foreground truncate">{userEmail}</div>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <Button variant="outline" size="sm" onClick={handleConnectGoogleOAuth} disabled={authLoading}>
@@ -626,38 +655,60 @@ export const BackupRecoveryHubView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Cloud Scheduler */}
-                  <div className="rounded-xl border border-border/80 bg-background/60 p-3.5 space-y-2.5 text-xs">
-                    <div className="font-bold text-foreground uppercase tracking-wider text-[10px]">
-                      Automated Cloud Backup Scheduler
+                  {/* Custom Multi-Channel Backup Scheduler */}
+                  <div className="rounded-xl border border-border/80 bg-background/60 p-3.5 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-foreground uppercase tracking-wider text-[10px]">
+                        Custom Automated Backup Scheduler
+                      </span>
+                      {nextBackupAt && (autoBackupEnabled || localAutoBackupEnabled) && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                          Next: {new Date(nextBackupAt).toLocaleString()}
+                        </span>
+                      )}
                     </div>
-                    <label className="flex items-center justify-between cursor-pointer">
-                      <span>Scheduled Google Drive Upload</span>
-                      <input
-                        type="checkbox"
-                        checked={autoBackupEnabled}
-                        onChange={(e) => handleUpdateSchedule({ autoBackupEnabled: e.target.checked })}
-                        className="w-4 h-4 accent-primary"
-                      />
-                    </label>
-                    <div className="grid grid-cols-2 gap-2.5">
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex items-center justify-between gap-2 p-2 rounded-lg border border-border/70 bg-card/50 cursor-pointer">
+                        <span className="font-medium text-foreground">Cloud Drive Schedule</span>
+                        <input
+                          type="checkbox"
+                          checked={autoBackupEnabled}
+                          onChange={(e) => void handleUpdateSchedule({ autoBackupEnabled: e.target.checked })}
+                          className="w-4 h-4 accent-primary"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 p-2 rounded-lg border border-border/70 bg-card/50 cursor-pointer">
+                        <span className="font-medium text-foreground">Local Vault Schedule</span>
+                        <input
+                          type="checkbox"
+                          checked={localAutoBackupEnabled}
+                          onChange={(e) => void handleUpdateSchedule({ localAutoBackupEnabled: e.target.checked })}
+                          className="w-4 h-4 accent-primary"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-1">Frequency</label>
+                        <label className="text-[10px] text-muted-foreground block mb-1">Cadence / Frequency</label>
                         <select
                           value={backupFrequency}
-                          onChange={(e) => handleUpdateSchedule({ backupFrequency: e.target.value as DriveInterval })}
+                          onChange={(e) => void handleUpdateSchedule({ backupFrequency: e.target.value as DriveInterval })}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs"
                         >
+                          <option value="HOURLY">Every 1 Hour</option>
                           <option value="EVERY_6_HOURS">Every 6 Hours</option>
-                          <option value="DAILY">Daily (9:00 PM / 24h)</option>
-                          <option value="WEEKLY">Weekly</option>
+                          <option value="DAILY">Daily at Custom Time</option>
+                          <option value="WEEKLY">Weekly (Custom Day &amp; Time)</option>
+                          <option value="MONTHLY">Monthly (Custom Date &amp; Time)</option>
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] text-muted-foreground block mb-1">Retention Limit</label>
+                        <label className="text-[10px] text-muted-foreground block mb-1">Cloud Retention Limit</label>
                         <select
                           value={retentionLimit}
-                          onChange={(e) => handleUpdateSchedule({ retentionLimit: Number(e.target.value) })}
+                          onChange={(e) => void handleUpdateSchedule({ retentionLimit: Number(e.target.value) })}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs"
                         >
                           <option value={5}>Keep Last 5</option>
@@ -668,12 +719,64 @@ export const BackupRecoveryHubView: React.FC = () => {
                         </select>
                       </div>
                     </div>
+
+                    {(backupFrequency === 'DAILY' ||
+                      backupFrequency === 'WEEKLY' ||
+                      backupFrequency === 'MONTHLY') && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                        <div>
+                          <label className="text-[10px] text-muted-foreground block mb-1">
+                            Preferred Time (HH:MM)
+                          </label>
+                          <input
+                            type="time"
+                            value={scheduleTime}
+                            onChange={(e) => void handleUpdateSchedule({ scheduleTime: e.target.value })}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs font-mono"
+                          />
+                        </div>
+                        {backupFrequency === 'WEEKLY' && (
+                          <div>
+                            <label className="text-[10px] text-muted-foreground block mb-1">Day of Week</label>
+                            <select
+                              value={scheduleDayOfWeek}
+                              onChange={(e) => void handleUpdateSchedule({ scheduleDayOfWeek: Number(e.target.value) })}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs"
+                            >
+                              {WEEKDAYS.map((day, idx) => (
+                                <option key={day} value={idx}>
+                                  {day}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {backupFrequency === 'MONTHLY' && (
+                          <div>
+                            <label className="text-[10px] text-muted-foreground block mb-1">Day of Month</label>
+                            <select
+                              value={scheduleDayOfMonth}
+                              onChange={(e) => void handleUpdateSchedule({ scheduleDayOfMonth: Number(e.target.value) })}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-background border border-border text-xs"
+                            >
+                              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                                <option key={d} value={d}>
+                                  Day {d} of Month
+                                </option>
+                              ))}
+                              <option value={31}>Last Day of Month</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <label className="flex items-center justify-between cursor-pointer pt-0.5">
                       <span className="text-[11px] text-muted-foreground">Auto-Backup on App Exit</span>
                       <input
                         type="checkbox"
                         checked={backupOnClose}
-                        onChange={(e) => handleUpdateSchedule({ backupOnClose: e.target.checked })}
+                        onChange={(e) => void handleUpdateSchedule({ backupOnClose: e.target.checked })}
                         className="w-4 h-4 accent-primary"
                       />
                     </label>
@@ -775,12 +878,10 @@ export const BackupRecoveryHubView: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
-        )}
+        </div>
 
         {/* PANEL B: Local Encrypted Vault & Recovery */}
-        {(channelView === 'both' || channelView === 'local') && (
-          <div className="space-y-5">
+        <div className="space-y-5">
             <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-border/60">
                 <div className="flex items-center gap-2.5">
@@ -917,7 +1018,6 @@ export const BackupRecoveryHubView: React.FC = () => {
               </div>
             </div>
           </div>
-        )}
       </div>
 
       {/* OAuth & SMTP Configuration Modal (Owner Only) */}

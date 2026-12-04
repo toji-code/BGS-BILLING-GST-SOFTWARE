@@ -264,3 +264,45 @@ export interface PublishSocialPostInput {
   whatsappPartyIds?: number[];
   whatsappBroadcastAllCustomers?: boolean;
 }
+
+export type CompanyAnalyticsDrilldownKey =
+  | 'gross_revenue'
+  | 'net_profit'
+  | 'receivables_payables'
+  | 'cash_bank_liquidity'
+  | 'inventory_valuation'
+  | 'gst_liability'
+  | 'monthly_trend'
+  | 'payment_mix'
+  | 'top_customers'
+  | 'top_products'
+  | 'warehouse_stock'
+  | 'sales_dynamics'
+  | 'dead_stock'
+  | 'customer_rfm'
+  | 'ageing_overdue'
+  | 'expenses_cashflow';
+
+export interface CompanyAnalyticsDrilldownRow {
+  id: string;
+  primary: string;
+  secondary?: string;
+  cells: Array<string | number>;
+  partyId?: number;
+  partyName?: string;
+  phone?: string;
+  amountDue?: number;
+  highlightTone?: 'positive' | 'negative' | 'warning' | 'neutral';
+}
+
+export interface CompanyAnalyticsDrilldownResult {
+  metricKey: CompanyAnalyticsDrilldownKey;
+  title: string;
+  subtitle: string;
+  columns: string[];
+  rows: CompanyAnalyticsDrilldownRow[];
+  totalSummaryLabel?: string;
+  totalSummaryValue?: string;
+  navigateRoute?: string;
+  supportsWhatsAppReminder?: boolean;
+}

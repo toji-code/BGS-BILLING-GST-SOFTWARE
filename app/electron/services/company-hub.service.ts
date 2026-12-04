@@ -2,6 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { getDatabaseConnection, SQLiteConnection } from '../db/connection';
 import {
+  CompanyAnalyticsDrilldownKey,
+  CompanyAnalyticsDrilldownResult,
+  CompanyAnalyticsDrilldownRow,
   CompanyHubAnalytics,
   CompanyHubAnalyticsPeriod,
   CompanyMonthlyTrendPoint,
@@ -21,6 +24,7 @@ import {
 import { SecureVaultService } from './secure-vault.service';
 import { ActivityLoggerService } from './activity-logger.service';
 import { MarketingRepository } from '../db/repositories/marketing.repo';
+import { computeActiveFinancialYearBounds, SettingsRepository } from '../db/repositories/settings.repo';
 import { WhatsAppService } from './whatsapp.service';
 import { GoogleCloudService } from './google-cloud.service';
 
@@ -44,7 +48,9 @@ export function resolvePeriodRange(
   period: CompanyHubAnalyticsPeriod = 'this_fy',
   refDate = new Date(),
   customStart?: string,
-  customEnd?: string
+  customEnd?: string,
+  fyStartMonth: number = 4,
+  fyStartDay: number = 1
 ): { label: string; startDate: string; endDate: string } {
   const y = refDate.getFullYear();
   const m = refDate.getMonth(); // 0-11
@@ -98,11 +104,11 @@ export function resolvePeriodRange(
     };
   }
   if (period === 'this_fy') {
-    const fyStartYear = m >= 3 ? y : y - 1; // April = index 3
+    const bounds = computeActiveFinancialYearBounds(fyStartMonth, fyStartDay, refDate);
     return {
-      label: `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`,
-      startDate: `${fyStartYear}-04-01`,
-      endDate: `${fyStartYear + 1}-03-31`,
+      label: bounds.label,
+      startDate: bounds.startDate,
+      endDate: bounds.endDate,
     };
   }
   if (period === 'custom' && customStart && customEnd) {
@@ -200,7 +206,16 @@ export class CompanyHubService {
   ): CompanyHubAnalytics {
     const startMs = Date.now();
     const db = conn || getDatabaseConnection();
-    const range = resolvePeriodRange(period, new Date(), customStart, customEnd);
+    let fyMonth = 4;
+    let fyDay = 1;
+    try {
+      const settingsRepo = new SettingsRepository(db);
+      fyMonth = Math.max(1, Math.min(12, Number(settingsRepo.get('fy_start_month', '4')) || 4));
+      fyDay = Math.max(1, Math.min(31, Number(settingsRepo.get('fy_start_day', '1')) || 1));
+    } catch {
+      // Fallback to Apr 1
+    }
+    const range = resolvePeriodRange(period, new Date(), customStart, customEnd, fyMonth, fyDay);
     const { startDate, endDate } = range;
 
     // 1. Revenue, POS, Returns, Purchases, Expenses within period
@@ -1116,6 +1131,547 @@ export class CompanyHubService {
         tableRowCounts,
         totalIndexedRecords,
       },
+    };
+  }
+
+  public static getDrilldown(
+    metricKey: CompanyAnalyticsDrilldownKey,
+    period: CompanyHubAnalyticsPeriod = 'this_fy',
+    conn?: SQLiteConnection,
+    customStart?: string,
+    customEnd?: string,
+    filterParam?: string
+  ): CompanyAnalyticsDrilldownResult {
+    const db = conn || getDatabaseConnection();
+    let fyMonth = 4;
+    let fyDay = 1;
+    try {
+      const settingsRepo = new SettingsRepository(db);
+      fyMonth = Math.max(1, Math.min(12, Number(settingsRepo.get('fy_start_month', '4')) || 4));
+      fyDay = Math.max(1, Math.min(31, Number(settingsRepo.get('fy_start_day', '1')) || 1));
+    } catch {
+      // default Apr 1
+    }
+    const range = resolvePeriodRange(period, new Date(), customStart, customEnd, fyMonth, fyDay);
+    const { startDate, endDate, label } = range;
+    const fmtCur = (v: number) =>
+      `₹${(Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    if (metricKey === 'gross_revenue' || metricKey === 'net_profit') {
+      const types = metricKey === 'gross_revenue' ? '(1, 101)' : '(1, 101, 21, 2, 7)';
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            t.txn_id, t.txn_type, t.txn_ref_number_char, t.txn_date, t.txn_tax_amount,
+            (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) AS total_amt,
+            COALESCE(t.txn_balance_amount, 0) AS bal_amt,
+            COALESCE(n.full_name, CASE WHEN t.txn_type = 101 THEN 'POS Walk-in' ELSE 'Cash / Direct' END) AS party_name,
+            COALESCE(t.txn_payment_type_id, 1) AS pay_id
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+            AND t.txn_type IN ${types}
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          ORDER BY t.txn_date DESC, t.txn_id DESC
+          LIMIT 150
+        `)
+        .all(startDate, endDate) as any[];
+
+      const typeLabel = (tp: number) =>
+        tp === 101 ? 'POS' : tp === 1 ? 'Sale Inv' : tp === 21 ? 'Credit Note' : tp === 2 ? 'Purchase' : 'Expense';
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => {
+        const isOut = r.txn_type === 2 || r.txn_type === 7 || r.txn_type === 21;
+        return {
+          id: String(r.txn_id),
+          primary: r.txn_ref_number_char || `#${r.txn_id}`,
+          secondary: `${typeLabel(r.txn_type)} • ${String(r.txn_date).slice(0, 10)}`,
+          cells: [
+            r.txn_ref_number_char || `#${r.txn_id}`,
+            typeLabel(r.txn_type),
+            String(r.txn_date).slice(0, 10),
+            r.party_name,
+            fmtCur(r.txn_tax_amount),
+            fmtCur(r.total_amt),
+            fmtCur(r.bal_amt),
+          ],
+          highlightTone: isOut ? 'negative' : 'positive',
+        };
+      });
+      const sum = rowsRaw.reduce(
+        (acc, r) => acc + ((r.txn_type === 2 || r.txn_type === 7 || r.txn_type === 21 ? -1 : 1) * Number(r.total_amt || 0)),
+        0
+      );
+      return {
+        metricKey,
+        title:
+          metricKey === 'gross_revenue'
+            ? `Gross Sales & POS Vouchers (${label})`
+            : `Profitability Voucher Ledger (${label})`,
+        subtitle: `Live itemized transactions from SQLite (${rows.length} shown)`,
+        columns: ['Voucher #', 'Type', 'Date', 'Party / Ledger', 'Tax', 'Total', 'Balance'],
+        rows,
+        totalSummaryLabel: metricKey === 'gross_revenue' ? 'Shown Revenue Total' : 'Net Voucher Flow',
+        totalSummaryValue: fmtCur(sum),
+        navigateRoute: 'sales-invoices',
+      };
+    }
+
+    if (metricKey === 'receivables_payables' || metricKey === 'ageing_overdue') {
+      const onlyRec = metricKey === 'ageing_overdue';
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            n.name_id, n.full_name, COALESCE(n.phone_number, '') AS phone,
+            COALESCE(n.name_gstin_number, '') AS gstin, n.amount,
+            (SELECT MAX(DATE(SUBSTR(t.txn_date, 1, 10)))
+             FROM kb_transactions t
+             WHERE t.txn_name_id = n.name_id AND COALESCE(t.txn_status, 1) != 4 AND t.txn_balance_amount > 0) AS last_due_date
+          FROM kb_names n
+          WHERE COALESCE(n.name_is_active, 1) = 1
+            AND ${onlyRec ? 'n.amount > 0' : 'n.amount != 0'}
+          ORDER BY ABS(n.amount) DESC
+          LIMIT 150
+        `)
+        .all() as any[];
+
+      const nowMs = Date.now();
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => {
+        const amt = Number(r.amount || 0);
+        const daysOld = r.last_due_date
+          ? Math.max(0, Math.floor((nowMs - new Date(r.last_due_date).getTime()) / 86400000))
+          : 0;
+        const bucket =
+          daysOld <= 30 ? '0-30d' : daysOld <= 60 ? '31-60d' : daysOld <= 90 ? '61-90d' : '90d+';
+        return {
+          id: String(r.name_id),
+          primary: r.full_name,
+          partyId: r.name_id,
+          partyName: r.full_name,
+          phone: r.phone || undefined,
+          amountDue: amt > 0 ? amt : undefined,
+          cells: [
+            r.full_name,
+            r.phone || '—',
+            amt > 0 ? 'Receivable' : 'Payable',
+            r.last_due_date ? `${daysOld}d (${bucket})` : 'Opening / N/A',
+            fmtCur(Math.abs(amt)),
+          ],
+          highlightTone: amt > 0 ? 'positive' : 'negative',
+        };
+      });
+      const net = rowsRaw.reduce((s, r) => s + Number(r.amount || 0), 0);
+      return {
+        metricKey,
+        title: onlyRec ? 'Overdue Customer Receivables Ageing' : 'Party Receivables & Payables Register',
+        subtitle: 'Live SQLite party balances sorted by highest amount',
+        columns: ['Party Name', 'Phone', 'Position', 'Ageing', 'Balance'],
+        rows,
+        totalSummaryLabel: onlyRec ? 'Total Receivable' : 'Net Position (AR - AP)',
+        totalSummaryValue: fmtCur(net),
+        navigateRoute: 'parties',
+        supportsWhatsAppReminder: true,
+      };
+    }
+
+    if (metricKey === 'cash_bank_liquidity') {
+      const hasAccName = hasColumn(db, 'kb_bank_accounts', 'account_name');
+      const hasUpi = hasColumn(db, 'kb_bank_accounts', 'upi_id');
+      const accNameExpr = hasAccName
+        ? `COALESCE(NULLIF(account_name, ''), account_display_name)`
+        : `account_display_name`;
+      const upiExpr = hasUpi ? `COALESCE(upi_id, '')` : `''`;
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            account_id, ${accNameExpr} AS account_name, COALESCE(bank_name, '') AS bank_name,
+            COALESCE(account_number, '') AS account_number, COALESCE(ifsc_code, '') AS ifsc_code,
+            ${upiExpr} AS upi_id, COALESCE(account_type, 1) AS account_type,
+            COALESCE(current_balance, 0) AS current_balance
+          FROM kb_bank_accounts
+          WHERE COALESCE(is_active, 1) = 1
+          ORDER BY current_balance DESC
+        `)
+        .all() as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((b) => ({
+        id: String(b.account_id),
+        primary: b.account_name,
+        cells: [
+          b.account_name,
+          b.account_id === 1 || b.account_type === 2 ? 'Cash' : 'Bank',
+          b.account_number || '—',
+          b.ifsc_code || b.upi_id || '—',
+          fmtCur(b.current_balance),
+        ],
+        highlightTone: Number(b.current_balance) >= 0 ? 'positive' : 'negative',
+      }));
+      const total = rowsRaw.reduce((s, b) => s + Number(b.current_balance || 0), 0);
+      return {
+        metricKey,
+        title: 'Cash & Bank Accounts Liquidity',
+        subtitle: 'All active Cash-in-Hand and Bank ledgers from Cash & Bank',
+        columns: ['Account / Ledger', 'Type', 'Account #', 'IFSC / UPI', 'Current Balance'],
+        rows,
+        totalSummaryLabel: 'Total Liquidity',
+        totalSummaryValue: fmtCur(total),
+        navigateRoute: 'banking-banks',
+      };
+    }
+
+    if (metricKey === 'inventory_valuation' || metricKey === 'warehouse_stock' || metricKey === 'dead_stock') {
+      let rowsRaw: any[];
+      if (metricKey === 'dead_stock') {
+        rowsRaw = db
+          .prepare(`
+            SELECT
+              i.item_id, i.item_name, COALESCE(i.item_code, '') AS item_code,
+              i.item_stock_quantity AS qty, COALESCE(i.item_purchase_unit_price, 0) AS unit_cost,
+              MAX(0, i.item_stock_quantity) * COALESCE(i.item_purchase_unit_price, 0) AS stock_val,
+              (SELECT MAX(SUBSTR(t.txn_date, 1, 10))
+               FROM kb_lineitems l
+               JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+               WHERE l.item_id = i.item_id AND t.txn_type IN (1, 101) AND COALESCE(t.txn_status, 1) != 4) AS last_sold
+            FROM kb_items i
+            WHERE i.item_type = 1
+              AND COALESCE(i.item_is_active, 1) = 1
+              AND i.item_stock_quantity > 0
+            ORDER BY stock_val DESC
+            LIMIT 150
+          `)
+          .all() as any[];
+        const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+        rowsRaw = rowsRaw.filter((r) => !r.last_sold || String(r.last_sold) < cutoff);
+      } else {
+        rowsRaw = db
+          .prepare(`
+            SELECT
+              item_id, item_name, COALESCE(item_code, item_hsn_sac_code, '') AS item_code,
+              item_stock_quantity AS qty, item_min_stock_quantity AS min_qty,
+              COALESCE(item_purchase_unit_price, 0) AS unit_cost,
+              MAX(0, item_stock_quantity) * COALESCE(item_purchase_unit_price, 0) AS stock_val
+            FROM kb_items
+            WHERE item_type = 1 AND COALESCE(item_is_active, 1) = 1
+            ORDER BY stock_val DESC
+            LIMIT 150
+          `)
+          .all() as any[];
+      }
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((i) => ({
+        id: String(i.item_id),
+        primary: i.item_name,
+        cells: [
+          i.item_name,
+          i.item_code || '—',
+          Number(i.qty || 0),
+          metricKey === 'dead_stock' ? i.last_sold || 'Never sold' : Number(i.min_qty || 0),
+          fmtCur(i.unit_cost),
+          fmtCur(i.stock_val),
+        ],
+        highlightTone:
+          metricKey === 'dead_stock' || (Number(i.min_qty || 0) > 0 && Number(i.qty || 0) <= Number(i.min_qty || 0))
+            ? 'warning'
+            : 'neutral',
+      }));
+      const total = rowsRaw.reduce((s, r) => s + Number(r.stock_val || 0), 0);
+      return {
+        metricKey,
+        title: metricKey === 'dead_stock' ? '60+ Day Slow / Dead Stock Valuation' : 'Inventory & Warehouse Valuation',
+        subtitle: 'Live SKU balances & cost valuation from Item Master',
+        columns: ['Item Name', 'SKU / HSN', 'Stock Qty', metricKey === 'dead_stock' ? 'Last Sold' : 'Min Qty', 'Unit Cost', 'Stock Value'],
+        rows,
+        totalSummaryLabel: 'Shown Stock Value',
+        totalSummaryValue: fmtCur(total),
+        navigateRoute: metricKey === 'warehouse_stock' ? 'godowns' : 'items',
+      };
+    }
+
+    if (metricKey === 'gst_liability') {
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            t.txn_id, t.txn_type, t.txn_ref_number_char, t.txn_date,
+            COALESCE(n.full_name, 'Retail Customer') AS party_name,
+            COALESCE(n.name_gstin_number, '') AS gstin,
+            COALESCE(t.txn_tax_amount, 0) AS tax_amt,
+            (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) AS total_amt
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+            AND t.txn_type IN (1, 101, 21, 2, 23)
+            AND COALESCE(t.txn_tax_amount, 0) != 0
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          ORDER BY t.txn_date DESC, t.txn_id DESC
+          LIMIT 150
+        `)
+        .all(startDate, endDate) as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => {
+        const isItc = r.txn_type === 2 || r.txn_type === 21;
+        return {
+          id: String(r.txn_id),
+          primary: r.txn_ref_number_char || `#${r.txn_id}`,
+          cells: [
+            r.txn_ref_number_char || `#${r.txn_id}`,
+            String(r.txn_date).slice(0, 10),
+            r.party_name,
+            r.gstin || 'B2C Unregistered',
+            isItc ? 'Input ITC / CN' : 'Output GST',
+            fmtCur(r.tax_amt),
+            fmtCur(r.total_amt),
+          ],
+          highlightTone: isItc ? 'positive' : 'warning',
+        };
+      });
+      return {
+        metricKey,
+        title: `GST Tax Invoices & ITC Breakdown (${label})`,
+        subtitle: 'Output GST collected vs Purchase Input Tax Credit vouchers',
+        columns: ['Doc #', 'Date', 'Party', 'GSTIN / Mix', 'Tax Side', 'Tax Amt', 'Invoice Total'],
+        rows,
+        navigateRoute: 'reports',
+      };
+    }
+
+    if (metricKey === 'monthly_trend') {
+      const ymFilter = filterParam && /^\d{4}-\d{2}$/.test(filterParam) ? filterParam : null;
+      const whereClause = ymFilter
+        ? `AND SUBSTR(t.txn_date, 1, 7) = ?`
+        : `AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)`;
+      const args = ymFilter ? [ymFilter] : [startDate, endDate];
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            t.txn_id, t.txn_type, t.txn_ref_number_char, t.txn_date,
+            COALESCE(n.full_name, 'Direct / POS') AS party_name,
+            (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) AS total_amt
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+            AND t.txn_type IN (1, 101, 2, 7)
+            ${whereClause}
+          ORDER BY t.txn_date DESC, t.txn_id DESC
+          LIMIT 150
+        `)
+        .all(...args) as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => ({
+        id: String(r.txn_id),
+        primary: r.txn_ref_number_char || `#${r.txn_id}`,
+        cells: [
+          r.txn_ref_number_char || `#${r.txn_id}`,
+          r.txn_type === 101 ? 'POS Sale' : r.txn_type === 1 ? 'Sale' : r.txn_type === 2 ? 'Purchase' : 'Expense',
+          String(r.txn_date).slice(0, 10),
+          r.party_name,
+          fmtCur(r.total_amt),
+        ],
+        highlightTone: r.txn_type === 2 || r.txn_type === 7 ? 'negative' : 'positive',
+      }));
+      return {
+        metricKey,
+        title: ymFilter ? `Monthly Vouchers — ${ymFilter}` : `Revenue & Outgo Vouchers (${label})`,
+        subtitle: 'Live itemized inflows (Sales/POS) and outflows (Purchases/Expenses)',
+        columns: ['Voucher #', 'Category', 'Date', 'Party', 'Total'],
+        rows,
+        navigateRoute: 'reports',
+      };
+    }
+
+    if (metricKey === 'top_customers' || metricKey === 'customer_rfm') {
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            n.name_id, n.full_name, COALESCE(n.phone_number, '') AS phone,
+            COALESCE(n.name_gstin_number, '') AS gstin, COALESCE(n.amount, 0) AS due,
+            COUNT(t.txn_id) AS inv_count,
+            COALESCE(SUM(CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END), 0) AS total_sales,
+            MAX(SUBSTR(t.txn_date, 1, 10)) AS last_order
+          FROM kb_names n
+          LEFT JOIN kb_transactions t
+            ON t.txn_name_id = n.name_id
+            AND t.txn_type IN (1, 101)
+            AND COALESCE(t.txn_status, 1) != 4
+          WHERE COALESCE(n.name_is_active, 1) = 1 AND n.name_type IN (1, 3)
+          GROUP BY n.name_id
+          HAVING total_sales > 0 OR due > 0
+          ORDER BY ${metricKey === 'customer_rfm' ? 'last_order ASC, total_sales DESC' : 'total_sales DESC'}
+          LIMIT 100
+        `)
+        .all() as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((c) => ({
+        id: String(c.name_id),
+        primary: c.full_name,
+        partyId: c.name_id,
+        partyName: c.full_name,
+        phone: c.phone || undefined,
+        amountDue: Number(c.due || 0) > 0 ? Number(c.due) : undefined,
+        cells: [
+          c.full_name,
+          c.phone || '—',
+          Number(c.inv_count || 0),
+          c.last_order || '—',
+          fmtCur(c.total_sales),
+          fmtCur(c.due),
+        ],
+        highlightTone: Number(c.due || 0) > 0 ? 'warning' : 'positive',
+      }));
+      return {
+        metricKey,
+        title: metricKey === 'customer_rfm' ? 'Customer Retention & Win-Back Radar' : 'Customer Sales Leaderboard',
+        subtitle: 'Lifetime bill counts, last order dates & collectible dues',
+        columns: ['Customer', 'Phone', 'Bills', 'Last Order', 'Total Sales', 'Current Due'],
+        rows,
+        navigateRoute: 'parties',
+        supportsWhatsAppReminder: true,
+      };
+    }
+
+    if (metricKey === 'top_products') {
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            l.item_id, COALESCE(i.item_name, 'Item #' || l.item_id) AS item_name,
+            COALESCE(SUM(l.quantity), 0) AS qty_sold,
+            COALESCE(SUM(l.total_amount), 0) AS revenue,
+            COALESCE(SUM(l.quantity * COALESCE(i.item_purchase_unit_price, 0)), 0) AS cost_est
+          FROM kb_lineitems l
+          JOIN kb_transactions t ON t.txn_id = l.lineitem_txn_id
+          LEFT JOIN kb_items i ON i.item_id = l.item_id
+          WHERE t.txn_type IN (1, 101)
+            AND COALESCE(t.txn_status, 1) != 4
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          GROUP BY l.item_id
+          ORDER BY revenue DESC
+          LIMIT 100
+        `)
+        .all(startDate, endDate) as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((p) => {
+        const profit = Number(p.revenue || 0) - Number(p.cost_est || 0);
+        const margin = p.revenue > 0 ? ((profit / p.revenue) * 100).toFixed(1) : '0.0';
+        return {
+          id: String(p.item_id),
+          primary: p.item_name,
+          cells: [
+            p.item_name,
+            Number(p.qty_sold || 0),
+            fmtCur(p.revenue),
+            fmtCur(p.cost_est),
+            fmtCur(profit),
+            `${margin}%`,
+          ],
+          highlightTone: profit >= 0 ? 'positive' : 'negative',
+        };
+      });
+      return {
+        metricKey,
+        title: `Itemwise Sales & Profit Margin (${label})`,
+        subtitle: 'Live revenue vs purchase-cost COGS per SKU',
+        columns: ['Product / Item', 'Qty Sold', 'Revenue', 'Est. Cost', 'Est. Profit', 'Margin'],
+        rows,
+        navigateRoute: 'items',
+      };
+    }
+
+    if (metricKey === 'sales_dynamics') {
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            t.txn_id, t.txn_type, t.txn_ref_number_char, t.txn_date,
+            COALESCE(n.full_name, 'Walk-in / Cash') AS party_name,
+            COALESCE(t.txn_discount_amount, 0) AS disc_amt,
+            (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) AS total_amt
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+            AND t.txn_type IN (1, 101, 21)
+            AND (COALESCE(t.txn_discount_amount, 0) > 0 OR t.txn_type = 21)
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          ORDER BY t.txn_discount_amount DESC, t.txn_date DESC
+          LIMIT 100
+        `)
+        .all(startDate, endDate) as any[];
+
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => ({
+        id: String(r.txn_id),
+        primary: r.txn_ref_number_char || `#${r.txn_id}`,
+        cells: [
+          r.txn_ref_number_char || `#${r.txn_id}`,
+          r.txn_type === 21 ? 'Credit Note / Return' : 'Discounted Sale',
+          String(r.txn_date).slice(0, 10),
+          r.party_name,
+          fmtCur(r.disc_amt),
+          fmtCur(r.total_amt),
+        ],
+        highlightTone: 'warning',
+      }));
+      return {
+        metricKey,
+        title: `Discount Leakage & Credit Notes (${label})`,
+        subtitle: 'Bills carrying explicit invoice discounts or returned items',
+        columns: ['Voucher #', 'Type', 'Date', 'Party', 'Discount Amt', 'Net Total'],
+        rows,
+        navigateRoute: 'sales-invoices',
+      };
+    }
+
+    if (metricKey === 'expenses_cashflow' || metricKey === 'payment_mix') {
+      const modeClause =
+        metricKey === 'payment_mix' ? 'AND t.txn_type IN (1, 101)' : 'AND t.txn_type IN (3, 4, 7)';
+      const rowsRaw = db
+        .prepare(`
+          SELECT
+            t.txn_id, t.txn_type, t.txn_ref_number_char, t.txn_date,
+            COALESCE(n.full_name, COALESCE(t.txn_description, 'General')) AS party_or_cat,
+            COALESCE(pt.payment_type_name, 'Cash') AS pay_mode,
+            (CASE WHEN t.txn_total_amount > 0 THEN t.txn_total_amount ELSE (t.txn_cash_amount + t.txn_balance_amount) END) AS total_amt,
+            COALESCE(t.txn_cash_amount, 0) AS paid_amt
+          FROM kb_transactions t
+          LEFT JOIN kb_names n ON n.name_id = t.txn_name_id
+          LEFT JOIN kb_paymentTypes pt ON pt.payment_type_id = t.txn_payment_type_id
+          WHERE COALESCE(t.txn_status, 1) != 4
+            ${modeClause}
+            AND DATE(SUBSTR(t.txn_date, 1, 10)) BETWEEN DATE(?) AND DATE(?)
+          ORDER BY t.txn_date DESC, t.txn_id DESC
+          LIMIT 150
+        `)
+        .all(startDate, endDate) as any[];
+
+      const lbl = (tp: number) =>
+        tp === 3 ? 'Payment-In' : tp === 4 ? 'Payment-Out' : tp === 7 ? 'Expense' : tp === 101 ? 'POS' : 'Sale Inv';
+      const rows: CompanyAnalyticsDrilldownRow[] = rowsRaw.map((r) => ({
+        id: String(r.txn_id),
+        primary: r.txn_ref_number_char || `#${r.txn_id}`,
+        cells: [
+          r.txn_ref_number_char || `#${r.txn_id}`,
+          lbl(r.txn_type),
+          String(r.txn_date).slice(0, 10),
+          r.party_or_cat,
+          r.pay_mode,
+          fmtCur(metricKey === 'payment_mix' ? r.paid_amt : r.total_amt),
+        ],
+        highlightTone: r.txn_type === 4 || r.txn_type === 7 ? 'negative' : 'positive',
+      }));
+      return {
+        metricKey,
+        title:
+          metricKey === 'payment_mix'
+            ? `Payment Collection Breakdown (${label})`
+            : `Operating Expenses & Cash Flow Vouchers (${label})`,
+        subtitle: 'Live itemized cash-flow and payment mode settlements',
+        columns: ['Voucher #', 'Type', 'Date', 'Head / Party', 'Mode', 'Amount'],
+        rows,
+        navigateRoute: metricKey === 'payment_mix' ? 'sales-invoices' : 'expenses',
+      };
+    }
+
+    return {
+      metricKey,
+      title: 'Analytics Breakdown',
+      subtitle: label,
+      columns: ['Item', 'Value'],
+      rows: [],
     };
   }
 

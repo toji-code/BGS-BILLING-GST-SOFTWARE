@@ -90,6 +90,21 @@ export const LeftSidebar: React.FC = () => {
   const enableReports = appSettings.sidebar_show_reports !== '0';
   const enableUtilities = appSettings.sidebar_show_utilities !== '0';
   const enableManufacturing = appSettings.sidebar_show_manufacturing !== '0';
+  const longMenuMode = (appSettings.sidebar_long_menu_mode || 'multiline') as 'multiline' | 'marquee' | 'compact';
+
+  const renderLongLabel = (text: string) => {
+    if (longMenuMode === 'marquee') {
+      return (
+        <span className="sidebar-marquee-wrap flex-1 min-w-0">
+          <span className="sidebar-marquee-text">{text}</span>
+        </span>
+      );
+    }
+    if (longMenuMode === 'compact') {
+      return <span className="truncate">{text}</span>;
+    }
+    return <span className="whitespace-normal leading-snug text-left">{text}</span>;
+  };
 
   const getInitialSubmenuState = () => {
     const liveSetting = useAppSettingsStore.getState().settings;
@@ -846,7 +861,8 @@ export const LeftSidebar: React.FC = () => {
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              'w-full flex items-center justify-between px-3 rounded-lg text-sm font-bold tracking-tight transition-all text-left group',
+              longMenuMode === 'multiline' && !sidebarCollapsed ? 'py-2.5' : 'py-2',
               currentRoute === 'marketing' ||
                 currentRoute === 'marketing-whatsapp' ||
                 currentRoute === 'marketing-poster-studio' ||
@@ -859,7 +875,7 @@ export const LeftSidebar: React.FC = () => {
           >
             <div className="flex items-center gap-3 min-w-0">
               <Sparkles className="w-4 h-4 shrink-0 text-amber-300" />
-              {!sidebarCollapsed && <span className="truncate">Marketing and Online Store</span>}
+              {!sidebarCollapsed && renderLongLabel('Marketing and Online Store')}
             </div>
             {!sidebarCollapsed && (
               <ChevronDown
@@ -993,7 +1009,8 @@ export const LeftSidebar: React.FC = () => {
               }
             }}
             className={cn(
-              'w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-bold tracking-tight transition-all text-left',
+              'w-full flex items-center justify-between px-3 rounded-lg text-sm font-bold tracking-tight transition-all text-left group',
+              longMenuMode === 'multiline' && !sidebarCollapsed ? 'py-2.5' : 'py-2',
               currentRoute === 'sync-multi-pc' ||
                 currentRoute === 'sync-backup' ||
                 currentRoute === 'sync-manage-users' ||
@@ -1006,7 +1023,7 @@ export const LeftSidebar: React.FC = () => {
           >
             <div className="flex items-center gap-3 min-w-0">
               <Cloud className="w-4 h-4 shrink-0 text-cyan-400" />
-              {!sidebarCollapsed && <span className="truncate">Sync, Backup &amp; Accounts</span>}
+              {!sidebarCollapsed && renderLongLabel('Sync, Backup & Accounts')}
             </div>
             {!sidebarCollapsed && (
               <ChevronDown

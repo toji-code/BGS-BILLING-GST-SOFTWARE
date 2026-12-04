@@ -28,6 +28,8 @@ import { registerSyncIPC, applySyncRuntimeFromConfig, buildSyncStatusSnapshot } 
 import { registerCompanyHubIPC } from '../ipc/company-hub.ipc';
 import { SecureVaultService } from '../services/secure-vault.service';
 import { GoogleDriveBackupService } from '../services/google-drive-backup.service';
+import { BackupVaultService } from '../services/backup-vault.service';
+import { shouldRunScheduledBackup } from '../services/google-cloud.service';
 import { syncEventBus } from '../services/sync-engine.service';
 import { LanSyncService } from '../services/lan-sync.service';
 import { DriveDeltaSyncService } from '../services/drive-delta-sync.service';
@@ -138,31 +140,44 @@ app.whenReady().then(async () => {
     });
   });
 
-  // Periodic automatic cloud backup check (runs hourly, uploads when configured interval elapsed)
+  // Periodic automatic cloud & local backup check (every 5 minutes against custom scheduler slot)
   autoBackupTimer = setInterval(async () => {
     try {
-      if (!companyManager) return;
+      if (!companyManager || !companyManager.getActiveCompany()) return;
+      const now = new Date();
       const tokens = SecureVaultService.getGoogleTokens();
       const settings = SecureVaultService.getDriveBackupSettings();
-      if (!tokens?.access_token || !settings.autoBackupEnabled) return;
 
-      const lastMs = settings.lastSyncedAt ? new Date(settings.lastSyncedAt).getTime() : 0;
-      const intervalMs =
-        settings.backupFrequency === 'HOURLY'
-          ? 3600_000
-          : settings.backupFrequency === 'EVERY_6_HOURS'
-            ? 6 * 3600_000
-            : settings.backupFrequency === 'WEEKLY'
-              ? 7 * 24 * 3600_000
-              : 24 * 3600_000;
-      if (Date.now() - lastMs >= intervalMs) {
+      if (
+        tokens?.access_token &&
+        settings.autoBackupEnabled &&
+        shouldRunScheduledBackup(settings, now, 'drive')
+      ) {
         console.log('[AutoBackup] Running scheduled Google Drive backup...');
         await GoogleDriveBackupService.uploadBackupToDrive(companyManager);
       }
+
+      if (
+        settings.localAutoBackupEnabled &&
+        shouldRunScheduledBackup(settings, now, 'local')
+      ) {
+        console.log('[AutoBackup] Running scheduled Local encrypted backup...');
+        await BackupVaultService.createEncryptedBackup(
+          {
+            passphrase: 'bgs-auto-local-vault',
+            customDestDir: settings.localBackupDir || undefined,
+            notes: `Scheduled Auto Backup (${settings.backupFrequency})`,
+          },
+          companyManager
+        );
+        SecureVaultService.updateDriveBackupSettings({
+          lastLocalBackupAt: new Date().toISOString(),
+        });
+      }
     } catch (err) {
-      console.warn('[AutoBackup] Scheduled Google Drive backup skipped:', err);
+      console.warn('[AutoBackup] Scheduled backup skipped:', err);
     }
-  }, 3600_000);
+  }, 300_000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

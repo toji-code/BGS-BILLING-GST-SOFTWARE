@@ -8,6 +8,8 @@ import {
   FileBarChart2,
   FileSpreadsheet,
   FileText,
+  PanelLeftClose,
+  PanelLeftOpen,
   Printer,
   RefreshCw,
   Search,
@@ -181,6 +183,7 @@ export const ReportsView: React.FC = () => {
   const [navSearch, setNavSearch] = useState('');
   const [tableSearch, setTableSearch] = useState('');
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  const [isCategorySidebarCollapsed, setIsCategorySidebarCollapsed] = useState(false);
   const [printTarget, setPrintTarget] = useState<PrintPreviewTarget | null>(null);
 
   useEffect(() => {
@@ -192,8 +195,9 @@ export const ReportsView: React.FC = () => {
       if (Array.isArray(list)) setStores(list);
     }).catch(() => {});
     window.api?.getSettings?.().then((settings: any) => {
-      const m = Number(settings?.acc_fiscal_year_start_month);
-      if (m >= 1 && m <= 12) setFyStartMonth(m);
+      const m = Number(settings?.fy_start_month || settings?.acc_fiscal_year_start_month);
+      const d = Number(settings?.fy_start_day) || 1;
+      if (m >= 1 && m <= 12) setFyStartMonth(m, d);
     }).catch(() => {});
   }, [loadParties, loadItems, loadAccounts, loadActiveReport, setFyStartMonth]);
 
@@ -672,18 +676,29 @@ export const ReportsView: React.FC = () => {
 
   return (
     <div className="flex flex-col md:flex-row min-h-full bg-background text-foreground">
-      {/* 1. LEFT REPORT NAVIGATOR RAIL (Sticky, 9 Clean Categories) */}
-      <aside className="w-full md:w-72 border-r border-border bg-card/40 flex flex-col shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
-        <div className="p-3.5 border-b border-border space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-bold text-sm text-foreground">
-              <FileBarChart2 className="w-5 h-5 text-primary" />
-              <span>Reports &amp; Analytics</span>
+      {/* 1. LEFT REPORT NAVIGATOR RAIL (Collapsible, Expanded by Default) */}
+      {!isCategorySidebarCollapsed && (
+        <aside className="w-full md:w-72 border-r border-border bg-card/40 flex flex-col shrink-0 md:sticky md:top-0 md:self-start md:max-h-[calc(100vh-5.5rem)]">
+          <div className="p-3.5 border-b border-border space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-sm text-foreground min-w-0">
+                <FileBarChart2 className="w-5 h-5 text-primary shrink-0" />
+                <span className="truncate">Reports &amp; Analytics</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
+                  {totalReportsCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsCategorySidebarCollapsed(true)}
+                  title="Collapse Reports Category Sidebar"
+                  className="p-1 rounded-lg border border-border bg-background/80 hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
-              {totalReportsCount}
-            </span>
-          </div>
 
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-muted-foreground" />
@@ -751,15 +766,30 @@ export const ReportsView: React.FC = () => {
             );
           })}
         </div>
-      </aside>
+        </aside>
+      )}
 
       {/* 2. MAIN REPORT WORKSPACE (Full-Page Natural Scroll) */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Unified Filter & Export Header */}
         <div className="p-4 border-b border-border bg-card/60 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* Time Presets */}
-            <div className="flex flex-wrap items-center gap-1 bg-secondary/80 rounded-xl p-1 border border-border">
+            {/* Sidebar Expand Pill + Time Presets */}
+            <div className="flex flex-wrap items-center gap-2">
+              {isCategorySidebarCollapsed && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsCategorySidebarCollapsed(false)}
+                  className="h-8 gap-1.5 text-xs font-semibold shrink-0"
+                  title="Expand Reports Category Sidebar"
+                >
+                  <PanelLeftOpen className="w-3.5 h-3.5 text-primary" />
+                  <span>Reports Menu ({totalReportsCount})</span>
+                </Button>
+              )}
+              <div className="flex flex-wrap items-center gap-1 bg-secondary/80 rounded-xl p-1 border border-border">
               {(
                 [
                   { id: 'today', label: 'Today' },
@@ -784,6 +814,7 @@ export const ReportsView: React.FC = () => {
                   {p.label}
                 </button>
               ))}
+              </div>
             </div>
 
             {/* Dual Date Pickers + Refresh */}

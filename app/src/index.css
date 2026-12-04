@@ -158,6 +158,31 @@ input[type="checkbox"] {
   }
 }
 
+/* Smooth horizontal marquee for long sidebar menu titles when configured */
+@keyframes sidebarMarqueeScroll {
+  0%, 15% {
+    transform: translateX(0%);
+  }
+  50%, 65% {
+    transform: translateX(-32%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+.sidebar-marquee-wrap {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sidebar-marquee-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+.group:hover .sidebar-marquee-text,
+.sidebar-marquee-active {
+  animation: sidebarMarqueeScroll 4.8s ease-in-out infinite;
+}
+
 .animate-cal-next {
   animation: calSlideFromRight 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

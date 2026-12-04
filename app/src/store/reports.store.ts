@@ -31,7 +31,8 @@ export type DatePreset =
 
 export function getDateRangeFromPreset(
   preset: DatePreset,
-  fyStartMonth: number = 4
+  fyStartMonth: number = 4,
+  fyStartDay: number = 1
 ): {
   startDate: string;
   endDate: string;
@@ -41,6 +42,8 @@ export function getDateRangeFromPreset(
   const year = now.getFullYear();
   const month = now.getMonth();
   const safeFyStartZero = Math.min(11, Math.max(0, (Number(fyStartMonth) || 4) - 1));
+  const rawDay = Math.max(1, Math.min(31, Number(fyStartDay) || 1));
+  const clampFyDay = (yr: number) => Math.min(rawDay, new Date(yr, safeFyStartZero + 1, 0).getDate());
 
   switch (preset) {
     case 'today': {
@@ -83,10 +86,15 @@ export function getDateRangeFromPreset(
       return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
     }
     case 'this_fy': {
-      const fyStart = month >= safeFyStartZero ? year : year - 1;
+      const todayDay = now.getDate();
+      const thisYrDay = clampFyDay(year);
+      const fyStart = month > safeFyStartZero || (month === safeFyStartZero && todayDay >= thisYrDay) ? year : year - 1;
+      const startObj = new Date(fyStart, safeFyStartZero, clampFyDay(fyStart));
+      const nextStartObj = new Date(fyStart + 1, safeFyStartZero, clampFyDay(fyStart + 1));
+      const endObj = new Date(nextStartObj.getFullYear(), nextStartObj.getMonth(), nextStartObj.getDate() - 1);
       return {
-        startDate: toLocalYMD(new Date(fyStart, safeFyStartZero, 1)),
-        endDate: toLocalYMD(new Date(fyStart + 1, safeFyStartZero, 0)),
+        startDate: toLocalYMD(startObj),
+        endDate: toLocalYMD(endObj),
       };
     }
     case 'all_time': {
@@ -120,6 +128,7 @@ interface ReportsState {
   paymentModeFilter: string;
   statusFilter: string;
   fyStartMonth: number;
+  fyStartDay: number;
 
   loading: boolean;
   error?: string;
@@ -142,7 +151,7 @@ interface ReportsState {
   setReport: (rep: ReportType) => void;
   setDatePreset: (preset: DatePreset) => void;
   setDateRange: (start: string, end: string) => void;
-  setFyStartMonth: (month: number) => void;
+  setFyStartMonth: (month: number, day?: number) => void;
   setSelectedPartyId: (id?: number) => void;
   setSelectedItemId: (id?: number) => void;
   setSelectedBankAccountId: (id?: number) => void;
@@ -177,6 +186,7 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
   paymentModeFilter: 'ALL',
   statusFilter: 'ALL',
   fyStartMonth: 4,
+  fyStartDay: 1,
   loading: false,
 
   activeResult: null,
@@ -218,7 +228,7 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
   },
 
   setDatePreset: (preset) => {
-    const dates = getDateRangeFromPreset(preset, get().fyStartMonth);
+    const dates = getDateRangeFromPreset(preset, get().fyStartMonth, get().fyStartDay);
     set({
       preset,
       startDate: dates.startDate,
@@ -233,11 +243,12 @@ export const useReportsStore = create<ReportsState>((set, get) => ({
     void get().loadActiveReport();
   },
 
-  setFyStartMonth: (fyStartMonth) => {
-    const clamped = Math.min(12, Math.max(1, Number(fyStartMonth) || 4));
-    set({ fyStartMonth: clamped });
+  setFyStartMonth: (fyStartMonth, fyStartDay) => {
+    const clampedM = Math.min(12, Math.max(1, Number(fyStartMonth) || 4));
+    const clampedD = Math.min(31, Math.max(1, Number(fyStartDay ?? get().fyStartDay) || 1));
+    set({ fyStartMonth: clampedM, fyStartDay: clampedD });
     if (get().preset === 'this_fy') {
-      const dates = getDateRangeFromPreset('this_fy', clamped);
+      const dates = getDateRangeFromPreset('this_fy', clampedM, clampedD);
       set({ startDate: dates.startDate, endDate: dates.endDate, isAllTime: false });
     }
   },

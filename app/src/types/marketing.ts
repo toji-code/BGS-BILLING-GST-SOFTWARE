@@ -324,6 +324,10 @@ export interface OnlineStoreConfig {
   whatsapp_number: string;
   upi_id: string;
   theme_color: string;
+  theme_fill_mode?: 'SOLID' | 'GRADIENT';
+  theme_secondary_color?: string;
+  theme_gradient_angle?: number;
+  theme_opacity?: number;
   logo_data_url: string;
   banner_message: string;
   accept_cod: boolean;

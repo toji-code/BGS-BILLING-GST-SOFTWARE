@@ -495,9 +495,16 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('sync:remote-applied', handler);
   },
 
-  // Phase 30 / 39: Company Hub Analytics & Social Connections
+  // Phase 30 / 39 / 40: Company Hub Analytics, Drilldowns & Social Connections
   getCompanyHubAnalytics: (period?: string, customStart?: string, customEnd?: string) =>
     ipcRenderer.invoke('companyHub:getAnalytics', period, customStart, customEnd),
+  getCompanyHubDrilldown: (
+    metricKey: string,
+    period?: string,
+    customStart?: string,
+    customEnd?: string,
+    filterParam?: string
+  ) => ipcRenderer.invoke('companyHub:getDrilldown', metricKey, period, customStart, customEnd, filterParam),
   listSocialChannels: () => ipcRenderer.invoke('companyHub:listSocialChannels'),
   saveSocialChannel: (input: any) => ipcRenderer.invoke('companyHub:saveSocialChannel', input),
   openSocialAuthWindow: (platform: string) => ipcRenderer.invoke('companyHub:openSocialAuthWindow', platform),
