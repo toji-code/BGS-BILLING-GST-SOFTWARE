@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { getDatabaseConnection, SQLiteConnection } from '../connection';
 import { SalesRepository } from './sales.repo';
 import { PartyRepository } from './party.repo';
@@ -12,6 +13,13 @@ import {
 import { TXN_TYPE_SALE_INVOICE } from '../../../src/types/transaction';
 
 export const DEFAULT_PUBLIC_STORE_BASE_URL = 'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+export const DEFAULT_ORDER_RELAY_URL = 'https://bgs-order-relay.toji-code.workers.dev';
+
+export function sanitizeOrderRelayUrl(raw?: string | null): string {
+  const val = String(raw || '').trim().replace(/\/+$/, '');
+  if (!val) return DEFAULT_ORDER_RELAY_URL;
+  return /^https?:\/\//i.test(val) ? val : `https://${val}`;
+}
 
 export function resolveDefaultGitHubPagesUrl(): string {
   return DEFAULT_PUBLIC_STORE_BASE_URL;
@@ -52,6 +60,33 @@ export class OnlineStoreRepository {
 
   private getConn(): SQLiteConnection {
     return this.db || getDatabaseConnection();
+  }
+
+  private ensureRelayColumns(conn: SQLiteConnection): void {
+    try {
+      const cols = conn
+        .prepare('PRAGMA table_info(online_store_config)')
+        .all() as Array<{ name: string }>;
+      const names = new Set(cols.map((c) => c.name));
+      if (!names.has('store_uid')) {
+        conn.exec('ALTER TABLE online_store_config ADD COLUMN store_uid TEXT;');
+      }
+      if (!names.has('store_api_secret')) {
+        conn.exec('ALTER TABLE online_store_config ADD COLUMN store_api_secret TEXT;');
+      }
+      if (!names.has('order_relay_url')) {
+        conn.exec(
+          "ALTER TABLE online_store_config ADD COLUMN order_relay_url TEXT DEFAULT 'https://bgs-order-relay.toji-code.workers.dev';"
+        );
+      }
+      if (!names.has('enable_direct_web_orders')) {
+        conn.exec(
+          'ALTER TABLE online_store_config ADD COLUMN enable_direct_web_orders INTEGER NOT NULL DEFAULT 1;'
+        );
+      }
+    } catch {
+      // ignore if table absent
+    }
   }
 
   private ensureDefaultConfigRow(conn: SQLiteConnection): void {
@@ -105,6 +140,7 @@ export class OnlineStoreRepository {
 
   public getConfig(): OnlineStoreConfig {
     const conn = this.getConn();
+    this.ensureRelayColumns(conn);
     this.ensureDefaultConfigRow(conn);
     const r = conn
       .prepare('SELECT * FROM online_store_config WHERE config_id = 1')
@@ -112,10 +148,23 @@ export class OnlineStoreRepository {
 
     const rawBaseUrl = String(r?.custom_store_base_url || '').trim();
     const resolvedBaseUrl = sanitizePublicBaseUrl(rawBaseUrl);
-    if (rawBaseUrl !== resolvedBaseUrl) {
+    const storeUid = String(r?.store_uid || '').trim() || crypto.randomUUID();
+    const storeApiSecret = String(r?.store_api_secret || '').trim() || crypto.randomBytes(16).toString('hex');
+    const relayUrl = sanitizeOrderRelayUrl(r?.order_relay_url);
+
+    if (
+      rawBaseUrl !== resolvedBaseUrl ||
+      !r?.store_uid ||
+      !r?.store_api_secret ||
+      !r?.order_relay_url
+    ) {
       conn
-        .prepare('UPDATE online_store_config SET custom_store_base_url = ? WHERE config_id = 1')
-        .run(resolvedBaseUrl);
+        .prepare(
+          `UPDATE online_store_config
+           SET custom_store_base_url = ?, store_uid = ?, store_api_secret = ?, order_relay_url = ?
+           WHERE config_id = 1`
+        )
+        .run(resolvedBaseUrl, storeUid, storeApiSecret, relayUrl);
     }
 
     return {
@@ -140,6 +189,10 @@ export class OnlineStoreRepository {
       drive_public_url: String(r?.drive_public_url || ''),
       last_published_at: String(r?.last_published_at || ''),
       is_live: Number(r?.is_live ?? 1) === 1,
+      store_uid: storeUid,
+      store_api_secret: storeApiSecret,
+      order_relay_url: relayUrl,
+      enable_direct_web_orders: Number(r?.enable_direct_web_orders ?? 1) === 1,
       updated_at: String(r?.updated_at || ''),
     };
   }
@@ -155,6 +208,11 @@ export class OnlineStoreRepository {
           ? partial.custom_store_base_url
           : cur.custom_store_base_url
       ),
+      order_relay_url: sanitizeOrderRelayUrl(
+        partial.order_relay_url !== undefined ? partial.order_relay_url : cur.order_relay_url
+      ),
+      store_uid: cur.store_uid || crypto.randomUUID(),
+      store_api_secret: cur.store_api_secret || crypto.randomBytes(16).toString('hex'),
       config_id: 1,
     };
 
@@ -182,6 +240,10 @@ export class OnlineStoreRepository {
           drive_public_url = ?,
           last_published_at = ?,
           is_live = ?,
+          store_uid = ?,
+          store_api_secret = ?,
+          order_relay_url = ?,
+          enable_direct_web_orders = ?,
           updated_at = CURRENT_TIMESTAMP
         WHERE config_id = 1
       `
@@ -206,7 +268,11 @@ export class OnlineStoreRepository {
         next.drive_folder_id,
         next.drive_public_url,
         next.last_published_at,
-        next.is_live ? 1 : 0
+        next.is_live ? 1 : 0,
+        next.store_uid,
+        next.store_api_secret,
+        next.order_relay_url,
+        next.enable_direct_web_orders !== false ? 1 : 0
       );
 
     if (logAction) {
@@ -404,6 +470,10 @@ export class OnlineStoreRepository {
       version: 2,
       generatedAt: new Date().toISOString(),
       store: {
+        storeId: cfg.store_uid,
+        storeSecret: cfg.store_api_secret,
+        relayUrl: cfg.order_relay_url || DEFAULT_ORDER_RELAY_URL,
+        enableDirectWebOrders: cfg.enable_direct_web_orders !== false,
         name: cfg.store_name,
         tagline: cfg.tagline,
         whatsappNumber: cfg.whatsapp_number,
@@ -543,7 +613,7 @@ export class OnlineStoreRepository {
     paymentMode?: 'COD' | 'UPI' | 'PAY_LATER';
     items: OnlineStoreOrderItem[];
     deliveryCharge?: number;
-    source?: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT';
+    source?: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT' | 'DIRECT_WEBSITE';
     rawMessage?: string;
   }): OnlineStoreOrder {
     const conn = this.getConn();
@@ -606,6 +676,137 @@ export class OnlineStoreRepository {
     const row = this.getOrderById(newId);
     if (!row) throw new Error('Failed to load saved order.');
     return row;
+  }
+
+  public ingestWebsiteOrders(
+    rawRelayRows: Array<{ id?: string | number; payload_json?: string | any; created_at?: string } | Record<string, any>>
+  ): {
+    importedCount: number;
+    importedOrders: OnlineStoreOrder[];
+    ackIds: Array<string | number>;
+  } {
+    const conn = this.getConn();
+    const importedOrders: OnlineStoreOrder[] = [];
+    const ackIds: Array<string | number> = [];
+
+    for (const row of rawRelayRows || []) {
+      const relayId = (row as any)?.id;
+      let orderObj: any = row;
+      if ((row as any)?.payload_json !== undefined) {
+        try {
+          orderObj =
+            typeof (row as any).payload_json === 'string'
+              ? JSON.parse((row as any).payload_json)
+              : (row as any).payload_json;
+        } catch {
+          if (relayId !== undefined) ackIds.push(relayId);
+          continue;
+        }
+      }
+      if (!orderObj || typeof orderObj !== 'object') {
+        if (relayId !== undefined) ackIds.push(relayId);
+        continue;
+      }
+
+      const rawCode = String(orderObj.orderCode || orderObj.order_code || '').trim();
+      const orderCode =
+        rawCode ||
+        `WEB-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${relayId ?? Math.floor(1000 + Math.random() * 9000)}`;
+
+      // Strict deduplication by order_code for idempotent relay sync
+      const existing = conn
+        .prepare('SELECT order_id FROM online_store_orders WHERE order_code = ?')
+        .get(orderCode) as { order_id?: number } | undefined;
+      if (existing?.order_id) {
+        if (relayId !== undefined) ackIds.push(relayId);
+        continue;
+      }
+
+      const rawItems = Array.isArray(orderObj.items) ? orderObj.items : [];
+      const mappedItems: OnlineStoreOrderItem[] = rawItems
+        .map((it: any) => {
+          const qty = Number(it.qty ?? it.quantity ?? 0);
+          const rate = Number(it.price ?? it.rate ?? 0);
+          const amt = Number(it.amt ?? it.amount ?? Math.round(qty * rate * 100) / 100);
+          return {
+            item_id: Number(it.id ?? it.item_id ?? 0) || null,
+            item_name: String(it.name ?? it.item_name ?? '').trim(),
+            qty,
+            rate,
+            amount: amt,
+          };
+        })
+        .filter((it: OnlineStoreOrderItem) => it.item_name && it.qty > 0);
+
+      if (mappedItems.length === 0) {
+        if (relayId !== undefined) ackIds.push(relayId);
+        continue;
+      }
+
+      const subtotal =
+        Number(orderObj.subtotal ?? orderObj.subtotal_amount) ||
+        mappedItems.reduce((s, it) => s + Number(it.amount || 0), 0);
+      const deliveryCharge = Number(orderObj.deliveryFee ?? orderObj.deliveryCharge ?? orderObj.delivery_charge ?? 0);
+      const totalAmount =
+        Number(orderObj.grandTotal ?? orderObj.totalAmount ?? orderObj.total_amount) ||
+        Math.round((subtotal + deliveryCharge) * 100) / 100;
+
+      const payRaw = String(orderObj.paymentPreference || orderObj.paymentMode || orderObj.payment_mode || 'COD').toUpperCase();
+      const paymentMode: 'COD' | 'UPI' | 'PAY_LATER' = payRaw.includes('UPI')
+        ? 'UPI'
+        : payRaw.includes('LATER') || payRaw.includes('CREDIT')
+          ? 'PAY_LATER'
+          : 'COD';
+
+      const customerName = String(orderObj.customerName || orderObj.customer_name || 'Website Customer').trim();
+      const customerPhone = String(orderObj.customerPhone || orderObj.customer_phone || '').trim();
+      const customerAddress = String(
+        orderObj.deliveryAddress || orderObj.customerAddress || orderObj.customer_address || ''
+      ).trim();
+      const customerNotes = String(orderObj.notes || orderObj.customerNotes || orderObj.customer_notes || '').trim();
+
+      const res = conn
+        .prepare(
+          `
+          INSERT INTO online_store_orders (
+            order_code, customer_name, customer_phone, customer_address, customer_notes,
+            payment_mode, items_json, subtotal_amount, delivery_charge, total_amount,
+            status, source, raw_message
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', 'DIRECT_WEBSITE', ?)
+        `
+        )
+        .run(
+          orderCode,
+          customerName,
+          customerPhone,
+          customerAddress,
+          customerNotes,
+          paymentMode,
+          JSON.stringify(mappedItems),
+          Math.round(subtotal * 100) / 100,
+          Math.round(deliveryCharge * 100) / 100,
+          Math.round(totalAmount * 100) / 100,
+          JSON.stringify(orderObj)
+        );
+
+      const newId = Number(res.lastInsertRowid);
+      this.addSyncLog({
+        action: 'WEBSITE_ORDER_RECEIVED',
+        status: 'SUCCESS',
+        itemsCount: mappedItems.length,
+        details: `Direct website order ${orderCode} from ${customerName} (${customerPhone || 'No phone'}) — ₹${totalAmount.toFixed(2)} [${paymentMode}]`,
+      });
+
+      const saved = this.getOrderById(newId);
+      if (saved) importedOrders.push(saved);
+      if (relayId !== undefined) ackIds.push(relayId);
+    }
+
+    return {
+      importedCount: importedOrders.length,
+      importedOrders,
+      ackIds,
+    };
   }
 
   public getOrderById(orderId: number): OnlineStoreOrder | null {

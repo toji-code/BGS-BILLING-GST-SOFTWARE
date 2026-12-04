@@ -447,6 +447,12 @@ contextBridge.exposeInMainWorld('api', {
     invoiceDate?: string;
   }) => ipcRenderer.invoke('onlineStore:convertToInvoice', payload),
   listOnlineStoreSyncLogs: (limit?: number) => ipcRenderer.invoke('onlineStore:listSyncLogs', limit),
+  syncOnlineStoreOrdersNow: () => ipcRenderer.invoke('onlineStore:syncOrdersNow'),
+  onStoreNewOrders: (callback: (payload: { importedCount: number; orders: any[] }) => void) => {
+    const handler = (_: any, payload: any) => callback(payload);
+    ipcRenderer.on('store:new-orders', handler);
+    return () => ipcRenderer.removeListener('store:new-orders', handler);
+  },
 
   // Phase 25: Multi-PC Live Sync APIs
   getSyncStatus: () => ipcRenderer.invoke('sync:getStatus'),

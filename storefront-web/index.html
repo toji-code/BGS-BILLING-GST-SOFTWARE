@@ -203,9 +203,24 @@
       font-size: 12px; font-weight: 800; cursor: pointer; background: #fff; color: var(--text);
     }
     .pay-opt.active { border-color: var(--brand); background: #EEF2FF; color: var(--brand); }
+    .direct-submit {
+      width: 100%; margin-top: 14px; background: var(--brand); color: #fff; border: none;
+      padding: 13.5px; border-radius: 13px; font-size: 14.5px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 8px 20px -6px rgba(79, 70, 229, 0.55); transition: opacity 0.15s;
+    }
+    .direct-submit:disabled { opacity: 0.6; cursor: wait; }
     .wa-submit {
-      width: 100%; margin-top: 14px; background: #16A34A; color: #fff; border: none;
-      padding: 13px; border-radius: 13px; font-size: 14.5px; font-weight: 800; cursor: pointer;
+      width: 100%; margin-top: 9px; background: #ECFDF5; color: #047857; border: 1.5px solid #A7F3D0;
+      padding: 11.5px; border-radius: 13px; font-size: 13.5px; font-weight: 800; cursor: pointer;
+    }
+    .confirm-card {
+      background: #F0FDF4; border: 1.5px solid #BBF7D0; border-radius: 16px;
+      padding: 16px; text-align: center; margin-bottom: 12px;
+    }
+    .confirm-check {
+      width: 48px; height: 48px; border-radius: 999px; background: #16A34A; color: #fff;
+      font-size: 24px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;
+      margin-bottom: 8px;
     }
     .empty { text-align: center; padding: 54px 16px; color: var(--muted); font-size: 14px; }
   </style>
@@ -269,33 +284,57 @@
         <button type="button" id="closeModalBtn" style="border:none;background:#f1f5f9;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer;">✕</button>
       </div>
 
-      <div id="freeDeliveryBox" class="free-bar" style="display:none;"></div>
-      <div id="cartLines" style="margin-bottom:12px;font-size:13px;"></div>
-      <div id="totalsSummary" style="background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:11px;font-size:13px;"></div>
+      <div id="checkoutFormSection">
+        <div id="freeDeliveryBox" class="free-bar" style="display:none;"></div>
+        <div id="cartLines" style="margin-bottom:12px;font-size:13px;"></div>
+        <div id="totalsSummary" style="background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:11px;font-size:13px;"></div>
 
-      <label class="label">Full Name *</label>
-      <input class="field" id="custName" placeholder="Your full name" />
+        <label class="label">Full Name *</label>
+        <input class="field" id="custName" placeholder="Your full name" />
 
-      <label class="label">WhatsApp Mobile *</label>
-      <input class="field" id="custPhone" placeholder="10-digit WhatsApp number" />
+        <label class="label">Mobile / WhatsApp Number *</label>
+        <input class="field" id="custPhone" placeholder="10-digit mobile number" />
 
-      <label class="label">Delivery Address &amp; Landmark</label>
-      <textarea class="field" id="custAddress" rows="2" placeholder="House / Shop No, Street, Area"></textarea>
+        <label class="label">Delivery Address &amp; Landmark <span id="addrReqTag">*</span></label>
+        <textarea class="field" id="custAddress" rows="2" placeholder="House / Shop No, Street, Area"></textarea>
 
-      <label class="label">Payment Method</label>
-      <div class="pay-grid" id="payGrid"></div>
+        <label class="label">Payment Method</label>
+        <div class="pay-grid" id="payGrid"></div>
 
-      <div id="upiBox" style="display:none;margin-top:10px;padding:12px;border-radius:12px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;text-align:center;">
-        <div style="font-weight:800;color:#1E3A8A;margin-bottom:6px;">Scan or Tap to Pay via UPI</div>
-        <img id="upiQrImg" alt="UPI QR" style="width:140px;height:140px;border-radius:10px;background:#fff;padding:6px;border:1px solid #CBD5E1;" />
-        <div style="margin-top:6px;font-family:monospace;font-weight:700;" id="upiIdText"></div>
-        <a id="upiDeepLink" href="#" style="display:inline-block;margin-top:6px;color:#1D4ED8;font-weight:800;">Open in GPay / PhonePe / Paytm →</a>
+        <div id="upiBox" style="display:none;margin-top:10px;padding:12px;border-radius:12px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;text-align:center;">
+          <div style="font-weight:800;color:#1E3A8A;margin-bottom:6px;">Scan or Tap to Pay via UPI</div>
+          <img id="upiQrImg" alt="UPI QR" style="width:140px;height:140px;border-radius:10px;background:#fff;padding:6px;border:1px solid #CBD5E1;" />
+          <div style="margin-top:6px;font-family:monospace;font-weight:700;" id="upiIdText"></div>
+          <a id="upiDeepLink" href="#" style="display:inline-block;margin-top:6px;color:#1D4ED8;font-weight:800;">Open in GPay / PhonePe / Paytm →</a>
+        </div>
+
+        <label class="label">Order Notes (optional)</label>
+        <input class="field" id="custNotes" placeholder="Preferred delivery slot or instructions..." />
+
+        <button type="button" class="direct-submit" id="placeOrderDirectBtn">Place Order Now →</button>
+        <button type="button" class="wa-submit" id="sendOrderWaBtn">Order via WhatsApp (Alternative) →</button>
       </div>
 
-      <label class="label">Order Notes (optional)</label>
-      <input class="field" id="custNotes" placeholder="Preferred delivery slot or instructions..." />
+      <div id="orderConfirmedSection" style="display:none;">
+        <div class="confirm-card">
+          <div class="confirm-check">✓</div>
+          <h3 style="margin:0;font-size:18px;font-weight:900;color:#14532D;">Order Confirmed!</h3>
+          <div id="confirmedOrderCode" style="margin-top:4px;font-family:monospace;font-weight:800;font-size:13px;color:#15803D;"></div>
+          <p id="confirmedEtaText" style="margin:6px 0 0;font-size:12px;color:#166534;"></p>
+        </div>
 
-      <button type="button" class="wa-submit" id="sendOrderWaBtn">Send Order on WhatsApp →</button>
+        <div id="confirmedSummaryBox" style="background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:12.5px;margin-bottom:12px;"></div>
+
+        <div id="confirmedUpiBox" style="display:none;margin-bottom:12px;padding:12px;border-radius:12px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:12px;text-align:center;">
+          <div style="font-weight:800;color:#1E3A8A;margin-bottom:6px;">Complete UPI Payment</div>
+          <img id="confirmedUpiQr" alt="UPI QR" style="width:148px;height:148px;border-radius:10px;background:#fff;padding:6px;border:1px solid #CBD5E1;" />
+          <div style="margin-top:6px;font-family:monospace;font-weight:700;" id="confirmedUpiId"></div>
+          <a id="confirmedUpiLink" href="#" style="display:inline-block;margin-top:6px;color:#1D4ED8;font-weight:800;">Pay Now in UPI App →</a>
+        </div>
+
+        <button type="button" class="wa-submit" id="confirmedWaCopyBtn">Send Copy on WhatsApp (Optional) →</button>
+        <button type="button" class="direct-submit" id="continueShoppingBtn" style="margin-top:9px;background:#0F172A;">Continue Shopping</button>
+      </div>
     </div>
   </div>
 
@@ -611,6 +650,9 @@
         <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Delivery</span><span>${t.delivery === 0 ? '<strong style="color:#059669">FREE</strong>' : '₹' + t.delivery.toLocaleString('en-IN')}</span></div>
         <div style="display:flex;justify-content:space-between;font-weight:900;font-size:15.5px;margin-top:6px;padding-top:6px;border-top:1px solid #e2e8f0;color:var(--brand);"><span>Grand Total</span><span>₹${t.total.toLocaleString('en-IN')}</span></div>
       `;
+      document.getElementById('checkoutFormSection').style.display = 'block';
+      document.getElementById('orderConfirmedSection').style.display = 'none';
+      document.getElementById('addrReqTag').textContent = state.paymentMode === 'PICKUP' ? '(optional for pickup)' : '*';
       updateUpiPreview(t.total);
       document.getElementById('checkoutModal').style.display = 'flex';
     }
@@ -637,29 +679,35 @@
       document.getElementById('checkoutModal').style.display = 'none';
     });
 
-    document.getElementById('sendOrderWaBtn').addEventListener('click', () => {
+    let lastConfirmedWhatsAppUrl = '';
+
+    function buildValidatedOrderPayload() {
       const name = document.getElementById('custName').value.trim();
       const phone = document.getElementById('custPhone').value.trim();
       const addr = document.getElementById('custAddress').value.trim();
       const notes = document.getElementById('custNotes').value.trim();
       if (!name || !phone) {
         alert('Please enter your name and mobile number.');
-        return;
+        return null;
+      }
+      if (state.paymentMode !== 'PICKUP' && !addr) {
+        alert('Please enter your delivery address & landmark.');
+        return null;
       }
       const t = computeTotals();
       const s = state.store || {};
       const minOrd = Number(s.minOrderAmount || 0);
       if (minOrd > 0 && t.subtotal < minOrd) {
         alert('Minimum order amount is ₹' + minOrd);
-        return;
+        return null;
       }
 
-      const orderCode = 'WEB-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
+      const orderCode = 'ORD-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
+      const payLabel = state.paymentMode === 'PICKUP' ? 'COD (Store Pickup)' : state.paymentMode;
       const itemLines = t.lines.map((l, idx) =>
         `${idx + 1}. ${l.item.name} × ${l.qty} @ ₹${l.item.price} = ₹${l.amt}`
       ).join('\n');
 
-      const payLabel = state.paymentMode === 'PICKUP' ? 'COD (Store Pickup)' : state.paymentMode;
       const msg = [
         '🛍️ NEW ONLINE ORDER',
         `Order ID: ${orderCode}`,
@@ -677,10 +725,131 @@
 
       let waNum = String(s.whatsappNumber || '').replace(/\D/g, '');
       if (waNum.length === 10) waNum = '91' + waNum;
-      const targetUrl = waNum
+      const waUrl = waNum
         ? `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`
         : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-      window.open(targetUrl, '_blank');
+
+      return {
+        order: {
+          orderCode,
+          customerName: name,
+          customerPhone: phone,
+          deliveryAddress: addr || (state.paymentMode === 'PICKUP' ? 'Self Pickup at Store' : ''),
+          paymentPreference: state.paymentMode === 'UPI' ? 'UPI_QR' : payLabel,
+          items: t.lines.map((l) => ({
+            id: l.item.id,
+            name: l.item.name,
+            qty: l.qty,
+            price: l.item.price,
+            amt: l.amt,
+          })),
+          subtotal: t.subtotal,
+          deliveryFee: t.delivery,
+          grandTotal: t.total,
+          notes,
+        },
+        totals: t,
+        waUrl,
+      };
+    }
+
+    function showConfirmedReceipt(built) {
+      const s = state.store || {};
+      const { order, totals, waUrl } = built;
+      lastConfirmedWhatsAppUrl = waUrl;
+
+      document.getElementById('checkoutFormSection').style.display = 'none';
+      document.getElementById('orderConfirmedSection').style.display = 'block';
+      document.getElementById('confirmedOrderCode').textContent = `Order #${order.orderCode}`;
+      document.getElementById('confirmedEtaText').textContent =
+        `Thank you, ${order.customerName}! Estimated fulfillment: ${s.deliveryEta || 'Same-Day Delivery'}`;
+
+      document.getElementById('confirmedSummaryBox').innerHTML =
+        totals.lines.map((l) =>
+          `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0;">
+            <span>${escapeHtml(l.item.name)} × ${l.qty}</span>
+            <strong>₹${l.amt.toLocaleString('en-IN')}</strong>
+          </div>`
+        ).join('') +
+        `<div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px;padding-top:8px;color:var(--brand);">
+          <span>Total (${escapeHtml(order.paymentPreference)})</span>
+          <span>₹${order.grandTotal.toLocaleString('en-IN')}</span>
+        </div>`;
+
+      const upiBox = document.getElementById('confirmedUpiBox');
+      if (state.paymentMode === 'UPI' && s.upiId) {
+        const uri = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=${encodeURIComponent(s.name || 'Store')}&am=${order.grandTotal.toFixed(2)}&cu=INR`;
+        upiBox.style.display = 'block';
+        document.getElementById('confirmedUpiId').textContent = s.upiId;
+        document.getElementById('confirmedUpiLink').href = uri;
+        document.getElementById('confirmedUpiQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`;
+      } else {
+        upiBox.style.display = 'none';
+      }
+
+      state.cart = {};
+      renderGrid();
+      updateCartBar();
+    }
+
+    document.getElementById('placeOrderDirectBtn').addEventListener('click', async () => {
+      const built = buildValidatedOrderPayload();
+      if (!built) return;
+
+      const s = state.store || {};
+      const relayBase = String(s.relayUrl || 'https://bgs-order-relay.toji-code.workers.dev').replace(/\/+$/, '');
+      if (!s.storeId || !s.storeSecret || s.enableDirectWebOrders === false) {
+        window.open(built.waUrl, '_blank');
+        return;
+      }
+
+      const btn = document.getElementById('placeOrderDirectBtn');
+      btn.disabled = true;
+      btn.textContent = 'Submitting Order...';
+
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 10000);
+      try {
+        const res = await fetch(`${relayBase}/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storeId: s.storeId,
+            storeSecret: s.storeSecret,
+            order: built.order,
+          }),
+          signal: ctrl.signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && (json.ok || json.orderId)) {
+          showConfirmedReceipt(built);
+          return;
+        }
+        throw new Error(json.error || `HTTP ${res.status}`);
+      } catch (err) {
+        alert('Direct website checkout is temporarily unreachable — opening WhatsApp so your order is delivered safely.');
+        window.open(built.waUrl, '_blank');
+      } finally {
+        clearTimeout(timeout);
+        btn.disabled = false;
+        btn.textContent = 'Place Order Now →';
+      }
+    });
+
+    document.getElementById('sendOrderWaBtn').addEventListener('click', () => {
+      const built = buildValidatedOrderPayload();
+      if (!built) return;
+      window.open(built.waUrl, '_blank');
+    });
+
+    document.getElementById('confirmedWaCopyBtn').addEventListener('click', () => {
+      if (lastConfirmedWhatsAppUrl) {
+        window.open(lastConfirmedWhatsAppUrl, '_blank');
+      }
+    });
+
+    document.getElementById('continueShoppingBtn').addEventListener('click', () => {
+      document.getElementById('checkoutModal').style.display = 'none';
     });
 
     loadCatalog();

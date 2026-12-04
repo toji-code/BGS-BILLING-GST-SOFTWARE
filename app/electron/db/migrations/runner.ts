@@ -591,6 +591,38 @@ export class MigrationRunner {
         .run('023_user_credential_modes');
       console.log('[Migration] 023_user_credential_modes applied successfully.');
     }
+
+    // 24. Check if 024_store_api_relay is applied
+    const applied024 = this.db
+      .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+      .get('024_store_api_relay');
+
+    if (!applied024) {
+      console.log('[Migration] Applying 024_store_api_relay...');
+      this.db.transaction(() => {
+        this.ensureColumn('online_store_config', 'store_uid', 'TEXT');
+        this.ensureColumn('online_store_config', 'store_api_secret', 'TEXT');
+        this.ensureColumn(
+          'online_store_config',
+          'order_relay_url',
+          "TEXT DEFAULT 'https://bgs-order-relay.toji-code.workers.dev'"
+        );
+        this.ensureColumn(
+          'online_store_config',
+          'enable_direct_web_orders',
+          'INTEGER NOT NULL DEFAULT 1'
+        );
+        this.db.exec(`
+          UPDATE online_store_config
+          SET order_relay_url = 'https://bgs-order-relay.toji-code.workers.dev'
+          WHERE order_relay_url IS NULL OR TRIM(order_relay_url) = '';
+        `);
+      });
+      this.db
+        .prepare('INSERT INTO schema_migrations (version) VALUES (?)')
+        .run('024_store_api_relay');
+      console.log('[Migration] 024_store_api_relay applied successfully.');
+    }
   }
 
   private ensureColumn(table: string, column: string, colDef: string): void {

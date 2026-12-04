@@ -318,6 +318,10 @@ export interface OnlineStoreConfig {
   drive_public_url: string;
   last_published_at: string;
   is_live: boolean;
+  store_uid?: string;
+  store_api_secret?: string;
+  order_relay_url?: string;
+  enable_direct_web_orders?: boolean;
   updated_at?: string;
 }
 
@@ -368,7 +372,7 @@ export interface OnlineStoreOrder {
   status: OnlineStoreOrderStatus;
   converted_txn_id: number | null;
   converted_ref_number: string;
-  source: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT';
+  source: 'WHATSAPP' | 'MANUAL' | 'STOREFRONT' | 'DIRECT_WEBSITE';
   raw_message: string;
   created_at: string;
   updated_at: string;

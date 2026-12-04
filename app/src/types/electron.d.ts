@@ -792,6 +792,17 @@ export interface ElectronAPI {
     error?: string;
   }>;
   listOnlineStoreSyncLogs: (limit?: number) => Promise<OnlineStoreSyncLog[]>;
+  syncOnlineStoreOrdersNow: () => Promise<{
+    success: boolean;
+    importedCount: number;
+    importedOrders: OnlineStoreOrder[];
+    lastCheckedAt: string;
+    relayStatus: 'ACTIVE' | 'OFFLINE' | 'DISABLED' | 'UNCONFIGURED';
+    error?: string;
+  }>;
+  onStoreNewOrders: (
+    callback: (payload: { importedCount: number; orders: OnlineStoreOrder[] }) => void
+  ) => () => void;
 
   // Phase 25: Multi-PC Live Sync APIs
   getSyncStatus: () => Promise<{ success: boolean; status?: SyncStatusSnapshot; error?: string }>;

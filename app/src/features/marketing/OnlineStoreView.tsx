@@ -90,6 +90,8 @@ export const OnlineStoreView: React.FC = () => {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [showCustomDomain, setShowCustomDomain] = useState(false);
+  const [showRelayConfig, setShowRelayConfig] = useState(false);
+  const [relayLastChecked, setRelayLastChecked] = useState('');
 
   // Catalog Items
   const [items, setItems] = useState<OnlineStoreItemRow[]>([]);
@@ -150,7 +152,7 @@ export const OnlineStoreView: React.FC = () => {
 
   useEffect(() => {
     void loadAllStoreData();
-    const unsub = window.api.onWhatsAppStoreOrderReceived((newOrder) => {
+    const unsubWa = window.api.onWhatsAppStoreOrderReceived((newOrder) => {
       setOrders((prev) => [newOrder, ...prev.filter((o) => o.order_id !== newOrder.order_id)]);
       showToast(
         'success',
@@ -160,8 +162,50 @@ export const OnlineStoreView: React.FC = () => {
         if (Array.isArray(rows)) setSyncLogs(rows);
       });
     });
-    return () => unsub();
+
+    const unsubWeb = window.api.onStoreNewOrders?.((payload) => {
+      const incoming = payload?.orders || [];
+      if (incoming.length > 0) {
+        setOrders((prev) => {
+          const existingIds = new Set(incoming.map((o) => o.order_id));
+          return [...incoming, ...prev.filter((o) => !existingIds.has(o.order_id))];
+        });
+        showToast(
+          'success',
+          `Received ${incoming.length} new Direct Website Order${incoming.length > 1 ? 's' : ''} (${incoming[0].order_code})!`
+        );
+        void window.api.listOnlineStoreSyncLogs(150).then((rows) => {
+          if (Array.isArray(rows)) setSyncLogs(rows);
+        });
+      }
+    });
+
+    return () => {
+      unsubWa();
+      unsubWeb?.();
+    };
   }, [loadAllStoreData, showToast]);
+
+  const handleSyncWebsiteOrdersNow = async () => {
+    setBusyAction('syncOrders');
+    try {
+      const res = await window.api.syncOnlineStoreOrdersNow();
+      if (res.lastCheckedAt) setRelayLastChecked(res.lastCheckedAt);
+      if (res.importedCount > 0) {
+        await loadAllStoreData();
+        showToast(
+          'success',
+          `Synced ${res.importedCount} new website order${res.importedCount > 1 ? 's' : ''} from cloud relay!`
+        );
+      } else if (res.success) {
+        showToast('success', 'Website Order Relay checked — no new pending orders.');
+      } else {
+        showToast('error', res.error || 'Relay unreachable (offline billing unaffected).');
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -1046,6 +1090,69 @@ export const OnlineStoreView: React.FC = () => {
                   </Button>
                 </div>
 
+                {/* Direct Website Order Relay Status Pill & Collapsible Settings */}
+                <div className="pt-2.5 border-t border-border/70 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        config.enable_direct_web_orders !== false
+                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                          : 'bg-secondary text-muted-foreground border-border'
+                      }`}
+                    >
+                      <span>
+                        {config.enable_direct_web_orders !== false
+                          ? `● Live Website Orders Active — ${String(config.order_relay_url || 'https://bgs-order-relay.toji-code.workers.dev').replace(/^https?:\/\//, '')}`
+                          : '○ Direct Website Checkout Paused (WhatsApp Only)'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRelayConfig((v) => !v)}
+                      className="text-[11px] font-semibold text-muted-foreground hover:text-foreground underline"
+                    >
+                      {showRelayConfig ? 'Hide Relay Settings' : 'Relay Settings'}
+                    </button>
+                  </div>
+
+                  {showRelayConfig && (
+                    <div className="p-3 rounded-xl bg-muted/40 border border-border space-y-2 text-xs">
+                      <label className="flex items-center justify-between cursor-pointer">
+                        <span className="font-semibold">Accept Direct 1-Click Website Checkout Orders</span>
+                        <input
+                          type="checkbox"
+                          checked={config.enable_direct_web_orders !== false}
+                          onChange={(e) => {
+                            const updated = { ...config, enable_direct_web_orders: e.target.checked };
+                            setConfig(updated);
+                            void handleSaveConfig(updated);
+                          }}
+                        />
+                      </label>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                          Cloudflare Order Relay URL (Default Shared Worker)
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={config.order_relay_url || 'https://bgs-order-relay.toji-code.workers.dev'}
+                            onChange={(e) => setConfig({ ...config, order_relay_url: e.target.value })}
+                            className="flex-1 px-2.5 py-1 text-xs font-mono bg-background border border-input rounded-lg"
+                          />
+                          <Button size="sm" variant="outline" onClick={() => void handleSaveConfig()}>
+                            Save Relay
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-muted-foreground font-mono">
+                        Store UID: {config.store_uid || 'auto'}
+                        {relayLastChecked ? ` • Last Checked: ${new Date(relayLastChecked).toLocaleTimeString()}` : ''}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Collapsible Custom Domain Override */}
                 {showCustomDomain && (
                   <div className="pt-2.5 border-t border-border/70 space-y-2">
@@ -1638,6 +1745,15 @@ export const OnlineStoreView: React.FC = () => {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={busyAction === 'syncOrders'}
+                  onClick={() => void handleSyncWebsiteOrdersNow()}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${busyAction === 'syncOrders' ? 'animate-spin' : ''}`} />
+                  Sync Website Orders Now
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => setShowImportTextModal(true)}
                 >
                   <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Paste WhatsApp Order
@@ -1707,8 +1823,21 @@ export const OnlineStoreView: React.FC = () => {
                             >
                               {order.status}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-muted text-[10px] font-bold text-muted-foreground">
-                              {order.source} • {order.payment_mode}
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                order.source === 'DIRECT_WEBSITE'
+                                  ? 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
+                                  : order.source === 'WHATSAPP'
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                    : 'bg-muted text-muted-foreground border-border'
+                              }`}
+                            >
+                              {order.source === 'DIRECT_WEBSITE'
+                                ? '🌐 Website Order'
+                                : order.source === 'WHATSAPP'
+                                  ? '💬 WhatsApp Order'
+                                  : '✍️ Manual Entry'}{' '}
+                              • {order.payment_mode}
                             </span>
                             {order.converted_ref_number && (
                               <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold inline-flex items-center gap-1">

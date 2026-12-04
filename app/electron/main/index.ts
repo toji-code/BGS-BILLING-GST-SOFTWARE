@@ -31,6 +31,7 @@ import { GoogleDriveBackupService } from '../services/google-drive-backup.servic
 import { syncEventBus } from '../services/sync-engine.service';
 import { LanSyncService } from '../services/lan-sync.service';
 import { DriveDeltaSyncService } from '../services/drive-delta-sync.service';
+import { StoreOrderSyncService } from '../services/store-order-sync.service';
 
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
@@ -112,6 +113,9 @@ app.whenReady().then(async () => {
 
   await createWindow();
 
+  // Start lightweight 15s background polling for Direct Website Checkout orders via Cloudflare Relay
+  StoreOrderSyncService.startBackgroundPolling();
+
   // Initialize Multi-PC Sync runtime + relay status/data-changed events to Renderer windows
   await applySyncRuntimeFromConfig().catch((err) =>
     console.warn('[Sync] Failed initializing Multi-PC sync runtime:', err)
@@ -167,6 +171,7 @@ app.on('before-quit', async (event) => {
     autoBackupTimer = null;
   }
   DriveDeltaSyncService.stopPolling();
+  StoreOrderSyncService.stopBackgroundPolling();
   LanSyncService.disconnectClient();
   LanSyncService.stopLanDiscoveryListener();
   void LanSyncService.stopHost().catch(() => undefined);

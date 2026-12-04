@@ -7,6 +7,7 @@ import {
 } from '../../src/types/marketing';
 import { OnlineStoreRepository } from '../db/repositories/online-store.repo';
 import { DriveStoreService } from '../services/drive-store.service';
+import { StoreOrderSyncService } from '../services/store-order-sync.service';
 import { ActivityLoggerService } from '../services/activity-logger.service';
 
 export function registerOnlineStoreIPC(): void {
@@ -234,5 +235,9 @@ export function registerOnlineStoreIPC(): void {
       console.error('[IPC] onlineStore:listSyncLogs error:', err);
       return [];
     }
+  });
+
+  ipcMain.handle('onlineStore:syncOrdersNow', async () => {
+    return StoreOrderSyncService.syncPendingWebsiteOrders(true);
   });
 }
