@@ -440,6 +440,22 @@ export const POSBillingView: React.FC = () => {
           balanceDue: txn.txn_balance_amount,
           date: txn.txn_date,
           defaultMessage: `Thank you for shopping at ${activeCompany?.name || 'our store'}! POS Bill ${txn.txn_ref_number_char} | Total: ₹${txn.txn_total_amount.toFixed(2)}`,
+          pdfFileName: `${txn.txn_ref_number_char || 'POS-Receipt'}.pdf`,
+          isThermal: false,
+          paperSize: 'A4',
+          includeUpiQrOption: true,
+          upiAmount: Number(txn.txn_balance_amount) || 0,
+          pdfHtmlBuilder: () =>
+            buildInvoiceAttachmentHtml({
+              transaction: txn,
+              companyName: activeCompany?.name || 'Our Store',
+              companyPhone: activeCompany?.phone,
+              companyGstin: activeCompany?.gstin,
+              companyAddress: (activeCompany as any)?.address,
+              companyState: activeCompany?.state,
+              upiId: resolvedUpi.upiId,
+              logoDataUrl: printConfig.logoDataUrl,
+            }),
         });
       }
       setTimeout(() => barcodeInputRef.current?.focus(), 80);
@@ -473,21 +489,15 @@ export const POSBillingView: React.FC = () => {
       companyName: activeCompany?.name || 'Our Store',
       companyPhone: activeCompany?.phone,
       companyGstin: activeCompany?.gstin,
+      companyAddress: (activeCompany as any)?.address,
       companyState: activeCompany?.state,
       upiId: resolvedUpi.upiId,
       logoDataUrl: printConfig.logoDataUrl,
     });
-    const docHtml = buildPrintableHtmlDocument({
-      bodyHtml: html,
-      title: `POS_${lastCompletedTxn.txn_ref_number_char}`,
-      isThermal: true,
-      paperSize: printConfig.thermalPageSize || '3inch',
-      orientation: 'portrait',
-    });
-    await window.api.exportPdf(docHtml, {
+    await window.api.exportPdf(html, {
       defaultFileName: `POS_${lastCompletedTxn.txn_ref_number_char}`,
-      isThermal: true,
-      paperSize: printConfig.thermalPageSize || '3inch',
+      isThermal: false,
+      paperSize: 'A4',
     });
   };
 
@@ -496,7 +506,7 @@ export const POSBillingView: React.FC = () => {
     const compName = activeCompany?.name || 'Our Store';
     void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
       invoiceNumber: lastCompletedTxn.txn_ref_number_char || 'POS-Receipt',
-      docLabel: 'POS Receipt',
+      docLabel: 'POS Invoice',
       companyName: compName,
       invoiceDate: lastCompletedTxn.txn_date,
       totalAmount: Number(lastCompletedTxn.txn_total_amount || 0),
@@ -505,26 +515,19 @@ export const POSBillingView: React.FC = () => {
       customerName: lastCompletedTxn.customer_name || 'Walk-in Customer',
       defaultEmail: lastCompletedTxn.customer_email || '',
       pdfFileName: lastCompletedTxn.txn_ref_number_char || 'POS-Receipt',
-      isThermal: true,
-      paperSize: (printConfig.thermalPageSize as any) || '3inch',
-      pdfHtmlBuilder: async () => {
-        const bodyHtml = await buildInvoiceAttachmentHtml({
+      isThermal: false,
+      paperSize: 'A4',
+      pdfHtmlBuilder: () =>
+        buildInvoiceAttachmentHtml({
           transaction: lastCompletedTxn,
           companyName: compName,
           companyPhone: activeCompany?.phone,
           companyGstin: activeCompany?.gstin,
+          companyAddress: (activeCompany as any)?.address,
           companyState: activeCompany?.state,
           upiId: resolvedUpi.upiId,
           logoDataUrl: printConfig.logoDataUrl,
-        });
-        return buildPrintableHtmlDocument({
-          bodyHtml,
-          title: `POS_${lastCompletedTxn.txn_ref_number_char}`,
-          isThermal: true,
-          paperSize: printConfig.thermalPageSize || '3inch',
-          orientation: 'portrait',
-        });
-      },
+        }),
     });
   };
 
@@ -543,8 +546,9 @@ export const POSBillingView: React.FC = () => {
       defaultPhone: lastCompletedTxn.customer_phone || '',
       defaultMessage: `Hello ${lastCompletedTxn.customer_name || 'Customer'},\nThank you for shopping at ${compName}!\n• Bill #: ${lastCompletedTxn.txn_ref_number_char}\n• Total: ₹${Number(lastCompletedTxn.txn_total_amount || 0).toFixed(2)}\n• Paid: ₹${Number(lastCompletedTxn.txn_cash_amount || 0).toFixed(2)}`,
       pdfFileName: `${lastCompletedTxn.txn_ref_number_char || 'POS-Receipt'}.pdf`,
-      isThermal: true,
-      paperSize: '3inch',
+      isThermal: false,
+      paperSize: 'A4',
+      includeUpiQrOption: true,
       upiAmount: Number(lastCompletedTxn.txn_balance_amount) || 0,
       pdfHtmlBuilder: () =>
         buildInvoiceAttachmentHtml({
@@ -552,6 +556,7 @@ export const POSBillingView: React.FC = () => {
           companyName: compName,
           companyPhone: activeCompany?.phone,
           companyGstin: activeCompany?.gstin,
+          companyAddress: (activeCompany as any)?.address,
           companyState: activeCompany?.state,
           upiId: resolvedUpi.upiId,
           logoDataUrl: printConfig.logoDataUrl,

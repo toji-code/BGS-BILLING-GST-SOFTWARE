@@ -271,8 +271,8 @@ export const POSSalesListView: React.FC = () => {
       customerName: txn.customer_name || 'Walk-in Customer',
       defaultEmail: txn.customer_email || '',
       pdfFileName: txn.txn_ref_number_char || 'POS-Bill',
-      isThermal: true,
-      paperSize: '3inch',
+      isThermal: false,
+      paperSize: 'A4',
       pdfHtmlBuilder: async () => {
         const full = (await window.api.getSalesTransaction(txn.txn_id)) || txn;
         return buildInvoiceAttachmentHtml({

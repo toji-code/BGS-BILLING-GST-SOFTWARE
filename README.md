@@ -1,6 +1,6 @@
 <div align="center">
 
-# BGS Billing & GST Software
+# BGS-BILLING-GST-SOFTWARE
 
 **Offline-First Cross-Platform GST Invoicing, Retail POS, Multi-Godown Inventory, Double-Entry Accounting & D2C Online Store Suite**
 

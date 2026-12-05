@@ -39,6 +39,7 @@ interface RegularInvoiceTemplateProps {
   previousPartyBalance?: number;
   copyLabel?: string;
   previewOverrideTheme?: RegularThemeId;
+  preGeneratedQrDataUrl?: string;
 }
 
 function getDocumentTitle(
@@ -79,6 +80,7 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
   previousPartyBalance,
   copyLabel,
   previewOverrideTheme,
+  preGeneratedQrDataUrl,
 }) => {
   const rawTheme = previewOverrideTheme || config.regularTheme;
   const theme = (rawTheme as string) === 'vyapar' ? 'bgs-standard' : rawTheme;
@@ -138,9 +140,13 @@ export const RegularInvoiceTemplate: React.FC<RegularInvoiceTemplateProps> = ({
     resolvedUpi.upiId.length > 0 &&
     (!config.upiQrOnlyWhenBalanceDue || balanceDue > 0);
 
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>(preGeneratedQrDataUrl || '');
 
   useEffect(() => {
+    if (preGeneratedQrDataUrl !== undefined) {
+      setQrDataUrl(preGeneratedQrDataUrl);
+      return;
+    }
     let active = true;
     if (!shouldShowQr || !resolvedUpi.upiId) {
       setQrDataUrl('');

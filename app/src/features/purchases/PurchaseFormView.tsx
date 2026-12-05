@@ -32,6 +32,7 @@ import { useTaxStore } from '../../store/tax.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { CurrencySelectorPill } from '../../components/common/CurrencySelectorPill';
 import {
@@ -860,6 +861,7 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
       defaultMessage: msg,
       pdfHtmlBuilder: () =>
         buildInvoiceAttachmentHtml({
+          kind: 'purchase',
           transaction: {
             txn_ref_number_char: refNum,
             txn_date: activeDraft.txnDate,
@@ -897,11 +899,58 @@ Balance Due: ₹${calculationResult.balanceDue.toFixed(2)}`;
 
   const handleShareEmail = () => {
     setShowShareMenu(false);
-    const compName = activeCompany?.name || 'Company';
-    const subject = `Purchase Bill ${activeDraft.supplierInvoiceNumber || ''} - ${compName}`;
-    const body = buildShareSummary();
-    const url = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.open(url, '_blank');
+    const compName = activeCompany?.name || 'Our Company';
+    const refNum = activeDraft.supplierInvoiceNumber || 'Purchase-Draft';
+    const selectedParty = activeDraft.selectedPartyId
+      ? parties.find((p) => p.name_id === activeDraft.selectedPartyId)
+      : undefined;
+    void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+      invoiceNumber: refNum,
+      docLabel: 'Purchase Bill',
+      companyName: compName,
+      invoiceDate: activeDraft.txnDate,
+      totalAmount: calculationResult.finalTotal,
+      balanceDue: calculationResult.balanceDue,
+      partyId: activeDraft.selectedPartyId || null,
+      customerName: activeDraft.supplierName || selectedParty?.full_name || 'Supplier',
+      defaultEmail: selectedParty?.email || '',
+      pdfFileName: refNum,
+      paperSize: 'A4',
+      pdfHtmlBuilder: () =>
+        buildInvoiceAttachmentHtml({
+          kind: 'purchase',
+          transaction: {
+            txn_ref_number_char: refNum,
+            txn_date: activeDraft.txnDate,
+            party_name: activeDraft.supplierName || 'Supplier',
+            party_phone: activeDraft.supplierPhone || '',
+            party_gstin: activeDraft.supplierGstin || '',
+            place_of_supply: activeDraft.placeOfSupply || '',
+            txn_sub_total: calculationResult.subtotalTaxable,
+            txn_tax_amount: calculationResult.totalTax,
+            txn_total_amount: calculationResult.finalTotal,
+            txn_cash_amount: calculationResult.amountReceived,
+            txn_balance_amount: calculationResult.balanceDue,
+            line_items: activeDraft.lineItems
+              .filter((l) => l.item_name)
+              .map((l, idx) => ({
+                item_name: l.item_name,
+                hsn_sac_code: l.hsn_sac_code,
+                unit_name: l.unit_name,
+                quantity: l.quantity,
+                priceperunit: l.priceperunit,
+                discount_amount: calculationResult.lines[idx]?.discountAmount || 0,
+                lineitem_tax_amount: calculationResult.lines[idx]?.taxAmount || 0,
+                total_amount: calculationResult.lines[idx]?.lineTotal || 0,
+              })),
+          },
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        }),
+    });
   };
 
   const handleShareSMS = () => {

@@ -43,6 +43,7 @@ import { UniversalPrintPreviewModal } from '../../components/print/UniversalPrin
 import { PrintPreviewTarget } from '../../types/print';
 import { useUIStore } from '../../store/ui.store';
 import { useCompanyStore } from '../../store/company.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import {
@@ -184,6 +185,7 @@ export const PurchasesListView: React.FC = () => {
       pdfHtmlBuilder: async () => {
         const full = (await window.api.getPurchaseTransaction(txn.txn_id)) || txn;
         return buildInvoiceAttachmentHtml({
+          kind: 'purchase',
           transaction: {
             ...full,
             party_name: full.supplier_name || 'Supplier',
@@ -201,11 +203,40 @@ export const PurchasesListView: React.FC = () => {
   };
 
   const handleShareRowEmail = (txn: PurchaseTransaction) => {
-    const subject = encodeURIComponent(`Purchase Order / Bill ${txn.txn_ref_number_char} - ${activeCompany?.name || 'Company'}`);
-    const body = encodeURIComponent(
-      `Dear ${txn.supplier_name || 'Supplier'},\n\nDetails of Purchase #${txn.txn_ref_number_char}:\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nBalance: ₹${txn.txn_balance_amount.toFixed(2)}\n\nThank you!`
-    );
-    window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
+    const label =
+      txn.txn_type === TXN_TYPE_PURCHASE_ORDER
+        ? 'Purchase Order'
+        : txn.txn_type === TXN_TYPE_PURCHASE_RETURN
+          ? 'Debit Note'
+          : 'Purchase Bill';
+    void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+      invoiceNumber: txn.txn_ref_number_char || 'Purchase',
+      docLabel: label,
+      companyName: activeCompany?.name || 'My Business',
+      invoiceDate: txn.txn_date,
+      totalAmount: Number(txn.txn_total_amount || 0),
+      balanceDue: Number(txn.txn_balance_amount || 0),
+      partyId: txn.txn_name_id || null,
+      customerName: txn.supplier_name || 'Supplier',
+      pdfFileName: txn.txn_ref_number_char || 'Purchase',
+      paperSize: 'A4',
+      pdfHtmlBuilder: async () => {
+        const full = (await window.api.getPurchaseTransaction(txn.txn_id)) || txn;
+        return buildInvoiceAttachmentHtml({
+          kind: 'purchase',
+          transaction: {
+            ...full,
+            party_name: full.supplier_name || 'Supplier',
+            party_phone: full.supplier_phone || '',
+          },
+          companyName: activeCompany?.name || 'My Business',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        });
+      },
+    });
   };
 
   const handleCopyRowSummary = (txn: PurchaseTransaction) => {

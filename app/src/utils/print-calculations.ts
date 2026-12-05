@@ -159,6 +159,35 @@ export function resolveEffectiveUpi(
  * Wraps already-rendered HTML container markup + active stylesheets into a complete
  * print-ready standalone HTML5 document for Electron print / printToPDF.
  */
+function collectInlineDocumentStyles(): string {
+  if (typeof document === 'undefined') return '';
+  const blocks: string[] = [];
+  const sheets = Array.from(document.styleSheets || []);
+  for (const sheet of sheets) {
+    try {
+      const rules = Array.from(sheet.cssRules || []);
+      if (rules.length > 0) {
+        blocks.push(`<style>${rules.map((r) => r.cssText).join('\n')}</style>`);
+        continue;
+      }
+    } catch {
+      // External cross-origin stylesheet (e.g. Google Fonts) cannot expose cssRules
+    }
+    const owner = sheet.ownerNode as HTMLElement | null;
+    if (owner?.outerHTML) {
+      blocks.push(owner.outerHTML);
+    }
+  }
+  if (blocks.length > 0) return blocks.join('\n');
+  return Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+    .map((el) => el.outerHTML)
+    .join('\n');
+}
+
+/**
+ * Generates self-contained print CSS + body HTML wrapper so Electron webContents.printToPDF
+ * or webContents.print() produces clean, margin-accurate pages in both dev and production builds.
+ */
 export function buildPrintableHtmlDocument(params: {
   bodyHtml: string;
   title: string;
@@ -170,9 +199,7 @@ export function buildPrintableHtmlDocument(params: {
   marginLeftMm?: number;
   marginRightMm?: number;
 }): string {
-  const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-    .map((el) => el.outerHTML)
-    .join('\n');
+  const styles = collectInlineDocumentStyles();
 
   const isThermal = Boolean(params.isThermal);
   const pageRule = isThermal
