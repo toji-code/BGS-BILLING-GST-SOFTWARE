@@ -231,7 +231,7 @@ export const CompanySocialHub: React.FC<CompanySocialHubProps> = ({
           storeRes?.hostedUrl ||
           storeRes?.compactLinkUrl ||
           storeRes?.defaultPagesBaseUrl ||
-          'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+          'https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/';
         setStoreUrls({
           liveUrl,
           qrDataUrl: storeRes?.qrDataUrl || '',

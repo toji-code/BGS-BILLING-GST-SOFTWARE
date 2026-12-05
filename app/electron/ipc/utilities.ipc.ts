@@ -288,7 +288,7 @@ export function registerUtilitiesIPC(): void {
   );
 
   // Built-in App Version & GitHub Releases Auto-Updater IPC
-  const GITHUB_RELEASES_REPO = 'toji-code/BGS-BILLING-GST-SOFTWARE';
+  const GITHUB_RELEASES_REPO = 'toji-code/free-gst-billing-pos-drive-backup-multi-device-sync';
   const GITHUB_LATEST_API = `https://api.github.com/repos/${GITHUB_RELEASES_REPO}/releases/latest`;
   const GITHUB_RELEASES_FALLBACK = `https://github.com/${GITHUB_RELEASES_REPO}/releases/latest`;
 

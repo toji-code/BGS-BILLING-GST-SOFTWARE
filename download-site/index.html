@@ -3,41 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="light dark" />
+  <meta name="color-scheme" content="dark" />
   <script>
     try {
-      var savedScheme = localStorage.getItem("bgs-color-scheme");
+      var savedScheme = localStorage.getItem("bgs-color-scheme") || "dark";
       if (savedScheme === "light" || savedScheme === "dark") {
         document.querySelector('meta[name="color-scheme"]').setAttribute("content", savedScheme);
       }
     } catch (e) {}
   </script>
-  <title>BGS-BILLING-GST-SOFTWARE — Offline-First GST Billing, Accounting, POS &amp; Online Store</title>
-  <meta name="description" content="Download BGS-BILLING-GST-SOFTWARE for Windows, macOS, and Linux. Offline-first GST invoicing, retail POS, double-entry accounting, WhatsApp automation, and live D2C online storefront." />
+  <title>BGS-BILLING-GST-SOFTWARE — 100% Free GST Billing, POS, Google Drive Backup &amp; Multi-Device Sync</title>
+  <meta name="description" content="Download BGS-BILLING-GST-SOFTWARE (100% Free &amp; Open-Source MIT Software) for Windows, macOS, and Linux. Offline-first GST invoicing, retail POS, double-entry accounting, encrypted Google Drive backup, and multi-device sync." />
   <link rel="icon" type="image/png" href="./logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      color-scheme: light dark;
-      --bg: light-dark(#f8fafc, #070b14);
-      --bg-elevated: light-dark(#ffffff, #0d1424);
-      --bg-glass: light-dark(rgba(255, 255, 255, 0.78), rgba(13, 20, 36, 0.78));
-      --bg-subtle: light-dark(#f1f5f9, #111b30);
-      --border: light-dark(rgba(15, 23, 42, 0.1), rgba(148, 163, 184, 0.16));
-      --border-strong: light-dark(rgba(79, 70, 229, 0.25), rgba(129, 140, 248, 0.3));
-      --text: light-dark(#0f172a, #f1f5f9);
-      --text-muted: light-dark(#475569, #94a3b8);
-      --accent: light-dark(#4f46e5, #6366f1);
-      --accent-hover: light-dark(#4338ca, #818cf8);
-      --accent-soft: light-dark(rgba(79, 70, 229, 0.1), rgba(99, 102, 241, 0.16));
+      color-scheme: dark;
+      --bg: light-dark(#fafaf9, #06070b);
+      --bg-elevated: light-dark(#ffffff, #0d0f17);
+      --bg-glass: light-dark(rgba(255, 255, 255, 0.84), rgba(10, 12, 20, 0.80));
+      --bg-subtle: light-dark(#f5f5f4, #141724);
+      --border: light-dark(rgba(120, 113, 108, 0.16), rgba(245, 158, 11, 0.16));
+      --border-strong: light-dark(rgba(185, 28, 28, 0.35), rgba(217, 119, 6, 0.42));
+      --text: light-dark(#18181b, #f8fafc);
+      --text-muted: light-dark(#52525b, #94a3b8);
+      --accent: light-dark(#b91c1c, #dc2626);
+      --accent-hover: light-dark(#991b1b, #ef4444);
+      --accent-soft: light-dark(rgba(185, 28, 28, 0.1), rgba(220, 38, 38, 0.18));
+      --gold: light-dark(#b45309, #f59e0b);
+      --gold-soft: light-dark(rgba(217, 119, 6, 0.12), rgba(245, 158, 11, 0.16));
       --emerald: light-dark(#059669, #34d399);
-      --emerald-soft: light-dark(rgba(5, 150, 105, 0.12), rgba(52, 211, 153, 0.15));
+      --emerald-soft: light-dark(rgba(5, 150, 105, 0.12), rgba(52, 211, 153, 0.16));
       --amber: light-dark(#d97706, #fbbf24);
-      --shadow-card: light-dark(0 12px 32px -12px rgba(15, 23, 42, 0.12), 0 18px 40px -16px rgba(0, 0, 0, 0.65));
-      --terminal-bg: #0b1120;
-      --terminal-border: rgba(148, 163, 184, 0.2);
+      --shadow-card: light-dark(0 12px 32px -12px rgba(15, 23, 42, 0.12), 0 20px 44px -16px rgba(0, 0, 0, 0.78));
+      --terminal-bg: #080a10;
+      --terminal-border: rgba(245, 158, 11, 0.22);
       --radius: 16px;
     }
 
@@ -61,8 +63,8 @@
       margin: 0;
       background-color: var(--bg);
       background-image:
-        radial-gradient(ellipse 80% 50% at 50% -10%, light-dark(rgba(79, 70, 229, 0.11), rgba(99, 102, 241, 0.18)), transparent 70%),
-        radial-gradient(ellipse 60% 40% at 85% 20%, light-dark(rgba(16, 185, 129, 0.08), rgba(16, 185, 129, 0.12)), transparent 65%);
+        radial-gradient(ellipse 80% 50% at 50% -10%, light-dark(rgba(185, 28, 28, 0.08), rgba(185, 28, 28, 0.24)), transparent 70%),
+        radial-gradient(ellipse 60% 42% at 85% 15%, light-dark(rgba(217, 119, 6, 0.08), rgba(217, 119, 6, 0.16)), transparent 65%);
       color: var(--text);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
@@ -141,9 +143,20 @@
       font-weight: 700;
       padding: 0.2rem 0.55rem;
       border-radius: 999px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      border: 1px solid light-dark(rgba(217, 119, 6, 0.3), rgba(245, 158, 11, 0.35));
+    }
+
+    .free-pill {
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
       background: var(--emerald-soft);
       color: var(--emerald);
-      border: 1px solid light-dark(rgba(5, 150, 105, 0.25), rgba(52, 211, 153, 0.3));
+      border: 1px solid light-dark(rgba(5, 150, 105, 0.28), rgba(52, 211, 153, 0.32));
     }
 
     .nav-links {
@@ -225,13 +238,14 @@
     }
 
     .btn-primary {
-      background: linear-gradient(135deg, #4f46e5, #2563eb);
+      background: linear-gradient(135deg, #dc2626 0%, #991b1b 55%, #b45309 100%);
       color: #ffffff;
-      box-shadow: 0 10px 24px -8px rgba(79, 70, 229, 0.55);
+      border-color: rgba(251, 191, 36, 0.3);
+      box-shadow: 0 10px 26px -8px rgba(220, 38, 38, 0.58);
     }
 
     .btn-primary:hover {
-      background: linear-gradient(135deg, #4338ca, #1d4ed8);
+      background: linear-gradient(135deg, #ef4444 0%, #b91c1c 55%, #d97706 100%);
     }
 
     .btn-secondary {
@@ -285,7 +299,7 @@
     }
 
     .hero-gradient {
-      background: linear-gradient(135deg, #6366f1 0%, #0ea5e9 55%, #10b981 100%);
+      background: linear-gradient(135deg, #f87171 0%, #f59e0b 52%, #fde68a 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -369,7 +383,7 @@
     }
 
     .term-tab[aria-selected="true"] {
-      background: #4f46e5;
+      background: linear-gradient(135deg, #dc2626, #b45309);
       color: #ffffff;
     }
 
@@ -736,7 +750,7 @@
       position: absolute;
       top: -0.7rem;
       right: 1.25rem;
-      background: linear-gradient(135deg, #4f46e5, #2563eb);
+      background: linear-gradient(135deg, #dc2626, #b45309);
       color: #fff;
       font-size: 0.7rem;
       font-weight: 800;
@@ -885,15 +899,17 @@
       <a class="brand" href="#">
         <img class="brand-icon" src="./logo.png" alt="BGS-BILLING-GST-SOFTWARE logo" />
         <span>BGS-BILLING-GST-SOFTWARE</span>
-        <span class="version-pill" data-release-version>v1.0.0</span>
+        <span class="free-pill">100% FREE</span>
+        <span class="version-pill" data-release-version>v1.0.7</span>
       </a>
 
       <ul class="nav-links">
+        <li><a href="https://toji-code.github.io/" target="_blank" rel="noopener noreferrer">Official Portal</a></li>
         <li><a href="#features">Features</a></li>
-        <li><a href="#showcase">Online Store &amp; WhatsApp</a></li>
-        <li><a href="#showcase">Accounting &amp; GST</a></li>
         <li><a href="#download">Download</a></li>
-        <li><a href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE" target="_blank" rel="noopener noreferrer">GitHub Repo</a></li>
+        <li><a href="https://toji-code.github.io/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a></li>
+        <li><a href="https://toji-code.github.io/terms.html" target="_blank" rel="noopener noreferrer">Terms</a></li>
+        <li><a href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync" target="_blank" rel="noopener noreferrer">GitHub</a></li>
       </ul>
 
       <div class="nav-actions">
@@ -916,33 +932,33 @@
       <div class="container">
         <img class="hero-logo" src="./logo.png" alt="BGS-BILLING-GST-SOFTWARE emblem" />
         <div class="hero-eyebrow">
-          <span>Open Source MIT License</span>
+          <span>100% Free &amp; Open-Source Software (MIT License)</span>
           <span>•</span>
-          <span>Windows • macOS • Linux</span>
+          <span>Free Forever for Windows, macOS &amp; Linux</span>
         </div>
 
         <h1>
-          Offline-First GST Billing, Accounting, POS &amp; Live D2C Online Store —
-          <span class="hero-gradient">Built for Modern Businesses.</span>
+          100% Free GST Billing, Retail POS, Drive Backup &amp;
+          <span class="hero-gradient">Multi-Device Sync Software.</span>
         </h1>
 
         <p class="hero-sub">
-          Zero monthly server fees. 100% local SQLite speed. Automated double-entry accounting, multi-device WhatsApp dispatch, and an instant online storefront in one desktop suite.
+          Zero monthly fees. Zero locked features. Offline-first SQLite speed with automated double-entry accounting, 56+ GST reports, AES-256 Google Drive backup, WhatsApp automation, and D2C storefront—100% free forever.
         </p>
 
         <div class="hero-ctas">
-          <a id="heroPrimaryDownload" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary btn-lg">
+          <a id="heroPrimaryDownload" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary btn-lg">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
             <span id="heroDownloadLabel">Download for Windows (.exe)</span>
           </a>
-          <a href="#download" class="btn btn-secondary btn-lg">All Platforms &amp; Checksums</a>
-          <a href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">View on GitHub</a>
+          <a href="#download" class="btn btn-secondary btn-lg">All Platforms &amp; Installers</a>
+          <a href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">Open-Source GitHub</a>
         </div>
 
         <p class="os-detected-note" id="osDetectedNote">
-          Detecting operating system... <span class="version-pill" data-release-version>v1.0.0</span> • Built-in Google Drive Sync Ready
+          Detecting operating system... <span class="version-pill" data-release-version>v1.0.7</span> • 100% Free Forever • Google Drive Sync Ready
         </p>
 
         <!-- Terminal Quick-Install Box -->
@@ -959,7 +975,7 @@
             </div>
           </div>
           <div class="terminal-body">
-            <pre class="terminal-cmd" id="terminalCmdText"><span class="prompt-glyph">&gt;</span>irm https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.ps1 | iex</pre>
+            <pre class="terminal-cmd" id="terminalCmdText"><span class="prompt-glyph">&gt;</span>irm https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.ps1 | iex</pre>
             <button type="button" class="copy-btn" id="copyCmdBtn">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
@@ -1200,12 +1216,12 @@
               <p class="os-meta">64-bit NSIS Setup Installer Wizard (.exe) with Desktop &amp; Start Menu Shortcuts</p>
               <div class="asset-stats" id="winStats">
                 <span>Format: .exe (x64)</span>
-                <span>Release: <span data-release-version>v1.0.0</span></span>
+                <span>Release: <span data-release-version>v1.0.7</span></span>
               </div>
             </div>
             <div class="os-links">
-              <a id="winExeBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary">Download Setup Wizard (.exe)</a>
-              <a id="winReleasesBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-secondary">All Windows Releases</a>
+              <a id="winExeBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download Setup Wizard (.exe)</a>
+              <a id="winReleasesBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">All Windows Releases</a>
             </div>
           </div>
 
@@ -1221,12 +1237,12 @@
               <p class="os-meta">Apple Silicon (M1–M4 arm64) &amp; Intel (x64) Disk Image</p>
               <div class="asset-stats" id="macStats">
                 <span>Format: .dmg (Universal)</span>
-                <span>Release: <span data-release-version>v1.0.0</span></span>
+                <span>Release: <span data-release-version>v1.0.7</span></span>
               </div>
             </div>
             <div class="os-links">
-              <a id="macArmBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary">Download Apple Silicon (.dmg)</a>
-              <a id="macIntelBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-secondary">Download Intel Mac (.dmg)</a>
+              <a id="macArmBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download Apple Silicon (.dmg)</a>
+              <a id="macIntelBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">Download Intel Mac (.dmg)</a>
             </div>
           </div>
 
@@ -1242,12 +1258,12 @@
               <p class="os-meta">Universal AppImage &amp; Debian / Ubuntu Package (.deb)</p>
               <div class="asset-stats" id="linuxStats">
                 <span>Format: .AppImage / .deb</span>
-                <span>Release: <span data-release-version>v1.0.0</span></span>
+                <span>Release: <span data-release-version>v1.0.7</span></span>
               </div>
             </div>
             <div class="os-links">
-              <a id="linuxAppImageBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary">Download AppImage (x64)</a>
-              <a id="linuxDebBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-secondary">Download Debian Package (.deb)</a>
+              <a id="linuxAppImageBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download AppImage (x64)</a>
+              <a id="linuxDebBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">Download Debian Package (.deb)</a>
             </div>
           </div>
         </div>
@@ -1306,36 +1322,36 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div>
-        <strong>BGS-BILLING-GST-SOFTWARE</strong> • <span class="version-pill" data-release-version>v1.0.0</span> • MIT Open Source License
+        <strong>BGS-BILLING-GST-SOFTWARE</strong> • <span class="version-pill" data-release-version>v1.0.7</span> • 100% Free MIT Open-Source Software
       </div>
       <div class="footer-links">
         <a href="https://toji-code.github.io/" target="_blank" rel="noopener noreferrer">Official Portal</a>
-        <a href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href="https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/" target="_blank" rel="noopener noreferrer">D2C Storefront Demo</a>
+        <a href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/" target="_blank" rel="noopener noreferrer">D2C Storefront Demo</a>
         <a href="https://toji-code.github.io/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
         <a href="https://toji-code.github.io/terms.html" target="_blank" rel="noopener noreferrer">Terms of Service</a>
-        <a href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        <a href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
       </div>
     </div>
   </footer>
 
   <script>
     (function () {
-      var REPO = "toji-code/BGS-BILLING-GST-SOFTWARE";
+      var REPO = "toji-code/free-gst-billing-pos-drive-backup-multi-device-sync";
       var RELEASES_FALLBACK = "https://github.com/" + REPO + "/releases/latest";
       var API_LATEST = "https://api.github.com/repos/" + REPO + "/releases/latest";
 
-      // 1. Two-state dark/light toggle synced with meta[name="color-scheme"]
+      // 1. Two-state dark/light toggle synced with meta[name="color-scheme"] (dark obsidian default)
       var metaScheme = document.querySelector('meta[name="color-scheme"]');
       var themeBtn = document.getElementById("themeToggleBtn");
 
       function getSystemScheme() {
-        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        return "dark";
       }
 
       function getRenderedScheme() {
-        var c = metaScheme ? metaScheme.getAttribute("content") : "light dark";
+        var c = metaScheme ? metaScheme.getAttribute("content") : "dark";
         if (c === "light" || c === "dark") return c;
         return getSystemScheme();
       }
@@ -1343,32 +1359,24 @@
       if (themeBtn && metaScheme) {
         themeBtn.addEventListener("click", function () {
           var next = getRenderedScheme() === "dark" ? "light" : "dark";
-          var sys = getSystemScheme();
           try {
-            if (next === sys) {
-              localStorage.removeItem("bgs-color-scheme");
-              metaScheme.setAttribute("content", "light dark");
-            } else {
-              localStorage.setItem("bgs-color-scheme", next);
-              metaScheme.setAttribute("content", next);
-            }
-          } catch (e) {
-            metaScheme.setAttribute("content", next === sys ? "light dark" : next);
-          }
+            localStorage.setItem("bgs-color-scheme", next);
+          } catch (e) {}
+          metaScheme.setAttribute("content", next);
         });
 
         window.addEventListener("storage", function (ev) {
           if (ev.key === "bgs-color-scheme") {
             var val = ev.newValue;
-            metaScheme.setAttribute("content", (val === "light" || val === "dark") ? val : "light dark");
+            metaScheme.setAttribute("content", (val === "light" || val === "dark") ? val : "dark");
           }
         });
       }
 
       // 2. Terminal Quick-Install Tabs & Copy Button
       var COMMANDS = {
-        win: "irm https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.ps1 | iex",
-        unix: "curl -fsSL https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.sh | bash"
+        win: "irm https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.ps1 | iex",
+        unix: "curl -fsSL https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.sh | bash"
       };
       var currentTermKey = "win";
       var cmdEl = document.getElementById("terminalCmdText");
@@ -1461,7 +1469,7 @@
         activeCard.appendChild(badge);
       }
       if (noteEl) {
-        noteEl.innerHTML = "Detected: <strong>" + osNames[detected.os] + '</strong> • <span class="version-pill" data-release-version>v1.0.0</span> • Built-in Google Drive Sync Ready';
+        noteEl.innerHTML = "Detected: <strong>" + osNames[detected.os] + '</strong> • <span class="version-pill" data-release-version>v1.0.7</span> • 100% Free Forever';
       }
 
       // 5. Fetch Live GitHub Release Metadata & Wire Exact Binary Links

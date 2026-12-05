@@ -33,13 +33,10 @@ companies/
 .tmp-test/
 app/.tmp-test/
 
-# Reverse-Engineering Extracted Artifacts & Screenshots
-# Keep rea_tools/*.py inspection scripts; exclude heavy/extracted data
-rea_tools/extracted/
-rea_tools/screenshots/
-rea_tools/*.json
+# Internal temporary & generated data (NEVER commit)
+rea_tools/
 *.asar
-# Generated from extracted app settings; contains real device/company identifiers
+# Generated from local settings; contains real device/company identifiers
 app/electron/db/seed/default_data.ts
 __pycache__/
 *.pyc

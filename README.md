@@ -2,177 +2,168 @@
 
 # BGS-BILLING-GST-SOFTWARE
 
-**Offline-First Cross-Platform GST Invoicing, Retail POS, Multi-Godown Inventory, Double-Entry Accounting & D2C Online Store Suite**
+### 100% Free & Open-Source GST Billing, Retail POS, Double-Entry Accounting, Google Drive Encrypted Backup & Multi-Device Sync Software
 
-[![Electron](https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![100% Free Forever](https://img.shields.io/badge/Price-100%25_Free_Forever-10B981?style=for-the-badge)](#100-free-forever--zero-subscriptions)
+[![MIT License](https://img.shields.io/badge/License-MIT-D97706?style=for-the-badge)](LICENSE)
+[![Electron 45](https://img.shields.io/badge/Electron-45-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![SQLite WAL](https://img.shields.io/badge/SQLite-WAL_Engine-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://sqlite.org/)
-[![Double-Entry Accounting](https://img.shields.io/badge/Accounting-Double--Entry_GL-10B981?style=for-the-badge)](#double-entry-general-ledger--statutory-accounting)
-[![MIT License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
-[![Cross-Platform](https://img.shields.io/badge/OS-Windows_%7C_macOS_%7C_Linux-6366F1?style=for-the-badge)](#-1-line-terminal-quick-install)
+[![SQLite WAL](https://img.shields.io/badge/SQLite-WAL_Offline_First-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://sqlite.org/)
+[![Cross-Platform](https://img.shields.io/badge/OS-Windows_%7C_macOS_%7C_Linux-B91C1C?style=for-the-badge)](#-download--1-line-quick-install)
 
-Built for Indian MSMEs, retail counters, wholesalers, distributors, and manufacturers who demand desktop speed, 100% local data ownership, GST & statutory accuracy, and zero mandatory cloud subscriptions.
+Built for Indian MSMEs, retail counters, wholesalers, distributors, and manufacturers who demand desktop speed, complete local data ownership, statutory GST accuracy, and **zero subscriptions or locked paywalls—forever**.
 
-### 🌐 [**Visit Official Website & Download Page →**](https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/download/)  
-[Official Portal](https://toji-code.github.io/) • [Privacy Policy](https://toji-code.github.io/privacy.html) • [Terms of Service](https://toji-code.github.io/terms.html)
+### 🌐 [**Download Latest Installer (Windows / macOS / Linux) →**](https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/download/)
+[Official Portal (`toji-code.github.io`)](https://toji-code.github.io/) • [GitHub Releases](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest) • [Privacy Policy](https://toji-code.github.io/privacy.html) • [Terms of Service](https://toji-code.github.io/terms.html)
 
 </div>
 
 ---
 
-## ⚡ 1-Line Terminal Quick Install
+## 💎 100% Free Forever — Zero Subscriptions
 
-Install the latest compiled release straight from [GitHub Releases](https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest) in one command:
+**BGS-BILLING-GST-SOFTWARE** is distributed as **100% free and open-source software under the MIT License**:
 
-### Windows (PowerShell)
+- **Zero Monthly or Yearly Renewals:** Install on unlimited shop counters and computers with zero per-seat licensing fees.
+- **No Feature Paywalls:** Every module—GST filing reports, POS, multi-godown inventory, BOM manufacturing, double-entry accounting, LAN multi-PC sync, encrypted Google Drive backup, WhatsApp automation, and the online storefront—is unlocked out of the box.
+- **Zero Per-Invoice Cloud Limits:** All billing, ledgers, and stock math run locally on SQLite WAL at native desktop speed—even when the internet is offline.
+- **Built-In Auto-Updater:** Check and install new GitHub releases directly from the floating top title bar (**Check Updates**).
+
+---
+
+## ⚡ Download & 1-Line Quick Install
+
+Grab native installers from [**Download Portal**](https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/download/) or [**GitHub Releases**](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest), or install in one terminal command:
+
+### Windows 10 / 11 (PowerShell)
 ```powershell
-irm https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.ps1 | iex
 ```
+Downloads **`BGS-BILLING-GST-SOFTWARE-Setup-*.exe`** (NSIS Setup Wizard with Start Menu & Desktop shortcuts) and launches installation automatically.
 
 ### macOS & Linux (Terminal)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.sh | bash
 ```
-- **macOS:** Auto-detects Apple Silicon (`arm64`) or Intel (`x64`), downloads the `.dmg` into `~/Downloads/`, and mounts it immediately.
-- **Linux:** Downloads the `.AppImage` to `~/Applications/BGS-Billing-Software.AppImage`, marks it executable, and registers `~/.local/share/applications/bgs-billing.desktop` so it appears directly in your desktop app launcher.
 
-### Direct Downloads
-
-| Platform | Installer Format | Architecture | Download |
+| Platform | Package Format | Architecture | Direct Link |
 | :--- | :--- | :--- | :--- |
-| **Windows 10 / 11** | NSIS Setup `.exe` / Portable `.exe` | `x64` | [Latest `.exe` Release](https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest) |
-| **macOS** | Disk Image `.dmg` / `.zip` | Universal (`arm64` + `x64`) | [Latest `.dmg` Release](https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest) |
-| **Linux** | `.AppImage` / `.deb` | `x64` | [Latest `.AppImage` Release](https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest) |
-
-> **Zero-Config Google Sign-In:** Official releases embed a production Google Desktop PKCE OAuth 2.0 Client ID so **1-click Google Drive Encrypted Backups**, **Online Store Catalog Sync**, and **Gmail Invoice Dispatch** work out of the box—no developer setup needed.
+| **Windows 10 / 11** | NSIS Setup Wizard (`.exe`) | `x64` | [Latest Windows Setup `.exe`](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest) |
+| **macOS** | Disk Image (`.dmg` / `.zip`) | Universal (`arm64` + `x64`) | [Latest macOS `.dmg`](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest) |
+| **Linux** | `.AppImage` / `.deb` | `x64` | [Latest Linux Package](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest) |
 
 ---
 
-## 🚀 Complete Audited Feature Suite
+## 🚀 Complete Free Feature Suite
 
-Every module below is implemented end-to-end across SQLite repositories, Electron IPC services, and the React 19 UI.
+### 1. Complete Indian GST Billing & E-Invoicing
+- **Full Sales Lifecycle:** Tax Invoices, Retail POS Bills, Estimates / Quotations, Proforma Invoices, Sale Orders (including auto-synced Online Store orders), Delivery Challans, and Sale Returns / Credit Notes.
+- **GST Filing & Returns:** Built-in **GSTR-1** (`B2B`, `B2CL`, `B2CS`, `CDNR` + JSON export), **GSTR-2 / GSTR-2B ITC Reconciliation**, **GSTR-3B Monthly Summary**, **GSTR-9 Annual Return**, and **HSN/SAC Tax Summary**.
+- **E-Way Bill & NIC E-Invoice:** One-click E-Way Bill and E-Invoice JSON generation with GSTIN state-code detection and reverse-charge toggles.
+- **Thermal & A4 Print Studio:** Customizable `58mm` / `80mm` thermal rolls and A4 GST invoice templates with digital signatures, bank details, live dynamic UPI QR codes, and PDF export.
 
-### 1. GST Billing, Invoicing & High-Speed Counter POS
-- **Full Voucher Lifecycle:** Tax Invoices, Retail POS Bills, Estimates / Quotations, Proforma Invoices, Sale Orders (including auto-synced Online Store orders with badges), Delivery Challans, and Sale Returns / Credit Notes.
-- **Retail Counter POS (`POSBillingView`):** Keyboard-first (`F1`–`F12`), barcode/USB scale scanning, multi-cart tabs, Hold & Resume Bills, Cash/UPI/Card/Split/Credit tender modes, live dynamic UPI QR generation, quick customer lookup/add, and loyalty points redemption.
-- **E-Compliance Ready:** Built-in E-Way Bill & E-Invoice NIC JSON generators alongside GST HSN/SAC validation and reverse-charge toggles.
-- **Customizable Print Studio:** Thermal (`58mm` / `80mm`) & A4 PDF/print templates with live theme preview, custom signatures, bank/UPI QR codes, terms & conditions, and multi-currency equivalents.
-- **Productivity UX:** Multi-tab voucher drafts, interactive mini-calculator, customizable keyboard shortcuts (`Esc × 2` quick exit on full-screen bills), and configurable default date-range presets across modules.
+### 2. Lightning-Fast Retail & Barcode POS
+- Keyboard-first counter billing (`F1`–`F12`) with USB barcode scanner and weighing-scale integration.
+- Multi-cart tabs, Hold & Resume Bills, Split / Cash / UPI / Card / Credit tenders, live dynamic UPI payment QR, quick customer creation, and loyalty points.
+- Full-screen counter workspace with quick **`Esc × 2`** bill exit, auto-hiding top updater/window bar, and bottom-edge Windows Taskbar reveal.
 
-### 2. Purchases, Vendor Management & Expense Tracking
-- **Purchase Suite:** Purchase Bills (with ITC applicability tracking & supplier invoice metadata), Purchase Orders (1-click convert to Bill), Debit Notes / Purchase Returns, and Payment-Out vouchers with FIFO/manual bill linking.
-- **Business Expenses:** Categorized vendor and indirect expenses with GST support, bank/cash settlement, printable vouchers, and category analytics.
+### 3. Offline-First Local SQLite Engine + Encrypted Google Drive Cloud Backup
+- Powered by embedded **SQLite WAL** (`sql.js` + automatic checkpoint durability) so searches, invoices, and reports execute instantaneously without cloud latency.
+- **Zero-Config Google OAuth 2.0 (PKCE):** Built-in Desktop OAuth integration lets you connect Google Drive in 1 click using strictly scoped `drive.file` permissions (`BGS_Billing_Backups` folder only).
+- **Automated AES-256 Encrypted `.bgsbak` Backups:** Custom scheduling (`Hourly`, `Every 6h`, `Daily`, `Weekly`, `Monthly`, `On Close`) to both local folders and your Google Drive with configurable retention cleanup.
 
-### 3. Double-Entry General Ledger & Statutory Accounting
-- **Automated Real-Time Posting Engine:** Every Sale, Purchase, Receipt, Payment, Return, Expense, Cheque Clearance, and Payroll/Loan transaction automatically posts balanced Debit/Credit journal entries (`journal_entries`).
-- **Complete Books & Statements:** Chart of Accounts (Assets, Liabilities, Equity, Income, Expense with Schedule III heads), Day Book (`JV`, `CNTR`, `RCPT`, `PYMT`, `DN`, `CN`, `S-JV`, `P-JV`), General Ledger Explorer, Trial Balance (`detailed`/`grouped` & 6-column view), Profit & Loss Statement, and Balance Sheet.
-- **Fixed Assets & Period Controls:** Fixed Asset Register with SLM/WDV depreciation, Financial Year lock dates (`acc_lock_before_date`), Fiscal Year archive switching, and a **4-Step Year-End Closing Wizard**.
+### 4. LAN Multi-Device / Multi-PC Real-Time Sync
+- Connect billing counters, godowns, and back-office laptops over **Local Area Network (LAN Sync)**, **Google Drive Delta Sync**, or **Hybrid Sync**—with zero paid cloud database servers.
+- Live pairing PIN verification, automatic host discovery, conflict-safe deterministic record merging, and live sync status telemetry in the header.
 
-### 4. Multi-Godown Inventory, Batches, Serials & Manufacturing (BOM)
-- **Warehouse & Godown Control:** Multi-store/godown stock ledgers, inter-warehouse Stock Transfers, and Stock Adjustments with full movement history.
-- **Traceability:** Batch/Lot numbers with Manufacturing & Expiry alerts (`batch_expiry_report`), Serial/IMEI tracking per unit, and low-stock reorder thresholds.
-- **Manufacturing & BOM:** Multi-component Bill of Materials definitions, automatic raw-material deduction & finished-goods costing per production run.
-- **Catalog Tools:** Bulk Spreadsheet Item Editor, Party-Specific Pricing Rules, Stock Card Drawer, and **Barcode Label Studio** (Thermal roll & A4 sticker sheets).
+### 5. Built-In WhatsApp Business Automation & Direct 1-Click PDF Email Dispatch
+- **WhatsApp Business Multi-Device:** Local QR pairing (`whatsapp-web.js`), automatic startup reconnect, **Primary + Failover Multi-Account** support, top-header connection popover, human-paced queuing, and automated PDF invoice attachment delivery.
+- **Direct 1-Click Gmail & SMTP Dispatch:** Email GST invoice PDFs, CA audit packages, or account recovery OTPs directly from your connected Gmail (`gmail.send`) or custom SMTP server.
 
-### 5. Cash, Bank, Cheques & Loan Accounts
-- **Treasury & Banking:** Unlimited Bank Accounts, Cash-in-Hand drawer ledger, Inter-Account Contra transfers, and **Business UPI VPA Manager** with click-to-enlarge QR lightbox across the entire app.
-- **Cheque Register & BRS:** Track Post-Dated Cheques (PDC Inward/Outward), clear/bounce workflow, and Bank Reconciliation Statement matching.
-- **Loan Accounts:** Term loan tracking, principal vs. interest split, and EMI payment scheduling.
+### 6. Zero-Cost Online Storefront & WhatsApp Order Capture
+- Generate a responsive static **D2C Online Storefront** (`storefront-web/`) hosted free on GitHub Pages with theme presets, category filtering, Indian 6-digit Pincode & GPS checkout address lookup, and customer order history.
+- Supports both **Direct Checkout Orders** (via optional Cloudflare Workers + D1 relay) and **Order via WhatsApp**, automatically syncing web orders directly into **Sale → Sale Orders** (`Online Store` badge) for 1-click conversion into GST invoices.
 
-### 6. 50+ Financial, GST & MIS Reports (`56` Built-In Reports Across `9` Categories)
-- **Transactions & Statements:** Sale Register, Purchase Register, Day Book, All Transactions, Profit & Loss, Bill-Wise Profit, Sale & Purchase Ageing, Cash Flow, Trial Balance, Balance Sheet.
-- **Parties & Groups:** Party Ledger Statement, Party-Wise P&L, All Parties Summary, Party Report by Item, Turnover by Party / Group.
-- **GST & Tax Deductions:** **GSTR-1** (`B2B`, `B2CL`, `B2CS`, `CDNR` + JSON export), **GSTR-2** & Input Tax Credit, **GSTR-3B Monthly Summary**, **GSTR-9 Annual Return**, HSN & SAC Summaries, E-Way/E-Invoice Register, GST Tax Summary, **TDS Payable/Receivable**, and **TCS Form 27EQ**.
-- **Inventory, Banking, Expenses & Audit:** Godown Stock, Batch & Expiry, Bank & Cash Statements, Cheque/PDC Register, Expense Category Breakdown, Order/Challan Trackers, Loan & Fixed Asset Schedules, Recycle Bin Audit, and MCA-compliant CA Audit Trail.
-- Export any report to Excel (`.xlsx`), CSV, PDF Print, Tally XML, or share directly via WhatsApp / Email.
+### 7. Multi-Godown Inventory, Batches, Serials & Manufacturing (BOM)
+- Unlimited Warehouses / Godowns with inter-warehouse Stock Transfers, Stock Adjustments, Bulk Spreadsheet Editor, and party-wise custom pricing rules.
+- Full **Batch/Lot & Expiry** tracking, **Serial/IMEI** unit traceability, multi-component **Bill of Materials (BOM)** production runs, and a **Barcode Label Studio** (`A4` & thermal sheets).
 
-### 7. Live D2C Online Storefront & WhatsApp Omnichannel Engine
-- **E-Commerce Storefront (`storefront-web/`):** Self-contained responsive online catalog deployed automatically to GitHub Pages. Features solid/gradient/opacity theme presets, Indian 6-digit Pincode & browser GPS address detection, customer portal, **1-click Direct Order Placement** via Cloudflare Workers + D1 relay (`Order` + `Cash on Delivery` / `Store Pickup`), plus **Order via WhatsApp**.
-- **Instant Order Sync:** Background desktop relay sync (`StoreOrderSyncService`) imports incoming web/WhatsApp orders directly into **Online Store → Customer Orders** and links them into **Sale → Sale Orders** with one-click conversion to a GST Sale Invoice.
-- **WhatsApp Business Engine:** Persistent multi-device QR pairing (`whatsapp-web.js`), automatic startup reconnect, **Multi-Account Primary + Automatic Failover** slots, top-header quick-status popover, configurable anti-ban human delays, and PDF invoice attachment dispatch.
-- **Poster Studio Pro & Broadcasting Desk:** Pre-built retail festival/offer templates canvas editor and segmented WhatsApp broadcast campaigns.
-
-### 8. My Company & Business Hub + Executive BI Analytics
-- **Business Hub:** Centralized company switcher, editable brand identity & logo lightbox, multi-currency switcher & live FX conversion across billing forms and POS, and non-colliding social/Google account connections.
-- **16-Metric Executive Analytics (`CompanyAnalyticsEngine`):** Drill-down visualizations covering ABC inventory Pareto classification, Customer RFM segmentation, DSO/DPO receivables & payables ageing, Cash Runway, and monthly GST liability vs. ITC split.
-
-### 9. Security, Migration, Multi-PC Sync & Disaster Recovery
-- **4-Tier Role-Based Access Control (RBAC):** `Owner`, `Manager`, `Accountant`, and `Counter Biller` with configurable 4-Digit PIN, 6-Digit PIN, or Custom Passwords, Lock Screen overlay, optional Owner startup password enforcement, and TOTP / Email OTP 2FA.
-- **Automated AES-256 Encrypted Backups:** Custom-scheduled (`Hourly`, `Every 6h`, `Daily`, `Weekly`, `Monthly`, `On Close`) local backups and automatic retention-managed **Google Drive** `.bgsbak` cloud snapshots.
-- **Live Multi-PC Sync:** Real-time **LAN Sync**, **Google Drive Delta Sync**, and **Hybrid Sync** modes across shop counters and back-office terminals with live top-bar connection telemetry.
-- **Import, Export & Data Health Utilities:** Read-only `.vyp` backup migration wizard, TallyPrime XML import/export, Excel/CSV importers, 8-point Database Verify & Auto-Heal engine, full Recycle Bin GL/stock restoration, and CA Audit Package exporter.
+### 8. 56+ Financial & Double-Entry Accounting Reports
+- **Automated Double-Entry GL:** Every voucher automatically posts balanced Debit/Credit entries into `journal_entries` across Schedule III Chart of Accounts, Day Book, Trial Balance, Profit & Loss, and Balance Sheet.
+- **Complete MIS Library (`56` Reports Across `9` Categories):** Sale/Purchase Registers, Party Ageing, Bill-Wise Profit, Stock & Batch Expiry, Cash/Bank/Cheque/Loan Registers, BRS, **TDS/TCS (27EQ)**, Fixed Asset SLM/WDV Depreciation, Year-End Closing Wizard, Read-Only `.vyp` & Tally XML Migration, Excel/CSV export, and MCA CA Audit Trail.
 
 ---
 
-## 🏗️ Architecture & Repository Layout
+## 🏗️ Repository Architecture
 
 ```text
-├── app/                         # Electron + React 19 + TypeScript Desktop App
+├── app/                         # Electron 45 + React 19 + TypeScript Desktop App
 │   ├── electron/
-│   │   ├── main/                # Electron lifecycle & Multi-company SQLite manager
+│   │   ├── main/                # Frameless window lifecycle & multi-company manager
 │   │   ├── db/
-│   │   │   ├── migrations/      # 25 idempotent SQLite schema migrations (001–025)
+│   │   │   ├── migrations/      # Idempotent SQLite WAL schema migrations
 │   │   │   ├── migration-vyp/   # Read-only .vyp archive reader & reconciler
-│   │   │   └── repositories/    # 25+ domain repositories (WAL SQLite)
-│   │   ├── ipc/                 # Modular typed IPC handlers
+│   │   │   └── repositories/    # 25+ typed SQLite domain repositories
+│   │   ├── ipc/                 # Typed IPC handlers + GitHub auto-updater
 │   │   ├── preload/             # Context-isolated contextBridge API
-│   │   └── services/            # OAuth2 PKCE, Drive Backup, WhatsApp, Sync, Mailer, Print
+│   │   └── services/            # Google OAuth2 PKCE, Drive Backup, WhatsApp, Sync, Print, Mailer
 │   └── src/
-│       ├── features/            # 20 feature modules (POS, Accounting, Reports, Marketing, etc.)
-│       ├── store/               # Zustand reactive state stores
-│       ├── components/          # Shared UI components, modals, lightboxes & print templates
-│       └── utils/               # RBAC, currency FX, shortcuts, date & export utilities
-├── storefront-web/              # Standalone static D2C web storefront (GitHub Pages)
-├── scripts/                     # Cross-platform 1-line terminal installers (PS1 & Bash)
-├── .github/workflows/           # Automated GitHub Pages & multi-OS Release CI/CD
-├── SETUP_GOOGLE_CLOUD.md        # Optional self-hosting guide for custom Google OAuth keys
-└── LICENSE                      # MIT License
+│       ├── features/            # 20+ modular UI suites (POS, Accounting, Reports, Marketing, etc.)
+│       ├── store/               # Zustand reactive stores
+│       ├── components/          # Shared UI, floating CustomTitleBar, modals & print templates
+│       └── utils/               # RBAC, currency FX, keyboard shortcuts & exporters
+├── storefront-web/              # Free static D2C Online Storefront (GitHub Pages)
+├── download-site/               # Official Product Showcase & Download Landing Page (/download/)
+├── cloudflare-relay/            # Optional free-tier Cloudflare Worker + D1 Direct Order Relay
+├── scripts/                     # 1-Line Windows PowerShell & macOS/Linux Bash installers
+├── .github/workflows/           # Automated Multi-OS Release Builds & GitHub Pages Deploy
+├── PrivacyPolicy.md             # Full Google OAuth 2.0 Privacy Policy
+├── TermsOfService.md            # Open-Source & Usage Terms of Service
+├── SETUP_GOOGLE_CLOUD.md        # Optional self-hosting guide for custom Google OAuth Client IDs
+└── LICENSE                      # MIT License (100% Free Personal & Commercial Use)
 ```
 
 ---
 
-## 🛠️ Local Development & Building from Source
+## 🛠️ Build From Source
 
 ### Prerequisites
 - **Node.js 20+** and **npm 10+**
 - **Git**
 
-### Setup & Run
+### Commands
 ```bash
 # 1. Clone the repository
-git clone https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE.git
-cd BGS-BILLING-GST-SOFTWARE
+git clone https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync.git
+cd free-gst-billing-pos-drive-backup-multi-device-sync
 
-# 2. Install desktop application dependencies
+# 2. Prepare clean seed stub (first-time local source build)
+cp app/electron/db/seed/default_data.example.ts app/electron/db/seed/default_data.ts
+
+# 3. Install dependencies
 npm --prefix app install
 
-# 3. Launch Vite + Electron in hot-reload dev mode
+# 4. Launch Vite + Electron dev environment
 npm --prefix app run dev
-```
 
-### Verification & Native Packaging Commands
-```bash
-# Typecheck both React Renderer & Electron Main processes
+# 5. Typecheck & Production Build
 npm --prefix app run typecheck
-
-# Compile Electron + production Vite bundle
 npm --prefix app run build
 
-# Build native distributable installers (output to app/release/)
-npm --prefix app run package:win     # Windows (.exe NSIS + Portable)
-npm --prefix app run package:mac     # macOS (.dmg + .zip Universal)
-npm --prefix app run package:linux   # Linux (.AppImage + .deb)
+# 6. Build native installers (output to app/release/)
+npm --prefix app run package:win     # Windows NSIS Setup (.exe)
+npm --prefix app run package:mac     # macOS Universal (.dmg & .zip)
+npm --prefix app run package:linux   # Linux (.AppImage & .deb)
 ```
-
-> **Optional Custom Google OAuth Credentials:** See [`SETUP_GOOGLE_CLOUD.md`](SETUP_GOOGLE_CLOUD.md) if you are forking this repository and want to supply your own `GOOGLE_CLIENT_ID`.
 
 ---
 
-## 📄 License & Legal
+## 📄 License, Privacy & Official Links
 
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for full details.
-
-- **Official Portal:** [https://toji-code.github.io/](https://toji-code.github.io/)
+- **License:** [MIT License](LICENSE) — 100% free for personal and commercial use.
+- **Official Developer Portal:** [https://toji-code.github.io/](https://toji-code.github.io/)
+- **Download Page:** [https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/download/](https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/download/)
 - **Privacy Policy:** [https://toji-code.github.io/privacy.html](https://toji-code.github.io/privacy.html) ([`PrivacyPolicy.md`](PrivacyPolicy.md))
 - **Terms of Service:** [https://toji-code.github.io/terms.html](https://toji-code.github.io/terms.html) ([`TermsOfService.md`](TermsOfService.md))
+- **Support & Issues:** [GitHub Issues](https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/issues) • `toji.code.dev@gmail.com`

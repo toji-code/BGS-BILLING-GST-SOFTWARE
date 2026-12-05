@@ -15,7 +15,7 @@ interface UpdateInfo {
 export const CustomTitleBar: React.FC = () => {
   const [visible, setVisible] = useState(true);
   const [isFullScreen, setIsFullScreen] = useState(true);
-  const [currentVersion, setCurrentVersion] = useState('1.0.6');
+  const [currentVersion, setCurrentVersion] = useState('1.0.7');
   const [updateState, setUpdateState] = useState<UpdateState>('idle');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [downloadPct, setDownloadPct] = useState(0);
@@ -24,11 +24,17 @@ export const CustomTitleBar: React.FC = () => {
   const barHoveredRef = useRef(false);
   const busyRef = useRef(false);
   const visibleRef = useRef(true);
+  const isFullScreenRef = useRef(true);
+  const lastTaskbarRevealMsRef = useRef(0);
   const hideTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
+
+  useEffect(() => {
+    isFullScreenRef.current = isFullScreen;
+  }, [isFullScreen]);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -96,9 +102,18 @@ export const CustomTitleBar: React.FC = () => {
       if (e.clientY <= 14) {
         clearHideTimer();
         setVisible(true);
-      } else if (visibleRef.current && e.clientY > 40 && !barHoveredRef.current && !busyRef.current) {
-        if (hideTimerRef.current === null) {
-          scheduleHide(1800);
+      } else {
+        if (window.innerHeight - e.clientY <= 10 && isFullScreenRef.current) {
+          const now = Date.now();
+          if (now - lastTaskbarRevealMsRef.current > 600) {
+            lastTaskbarRevealMsRef.current = now;
+            void window.api?.window?.revealTaskbar?.();
+          }
+        }
+        if (visibleRef.current && e.clientY > 40 && !barHoveredRef.current && !busyRef.current) {
+          if (hideTimerRef.current === null) {
+            scheduleHide(1800);
+          }
         }
       }
     };

@@ -1,8 +1,15 @@
 {
   "name": "billing-app",
-  "version": "1.0.6",
-  "description": "Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting & D2C Online Store Suite",
+  "version": "1.0.7",
+  "description": "100% Free & Open-Source Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting, Google Drive Backup & Multi-Device Sync Suite",
   "homepage": "https://toji-code.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync.git"
+  },
+  "bugs": {
+    "url": "https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/issues"
+  },
   "main": "dist-electron/electron/main/index.js",
   "scripts": {
     "dev:vite": "vite",
@@ -21,6 +28,13 @@
   "build": {
     "appId": "com.bgs.billingsoftware",
     "productName": "BGS Billing & GST Software",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "toji-code",
+        "repo": "free-gst-billing-pos-drive-backup-multi-device-sync"
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"

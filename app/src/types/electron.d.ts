@@ -961,6 +961,17 @@ export interface ElectronAPI {
   windowClose: () => Promise<void>;
   windowIsMaximized: () => Promise<boolean>;
   windowIsFullScreen: () => Promise<boolean>;
+  windowRevealTaskbar: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+  windowEnterFullScreen: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+  window: {
+    minimize: () => Promise<void>;
+    toggleMaximize: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+    close: () => Promise<void>;
+    isMaximized: () => Promise<boolean>;
+    isFullScreen: () => Promise<boolean>;
+    revealTaskbar: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+    enterFullScreen: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+  };
   onWindowStateChanged: (callback: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => () => void;
   getAppVersion: () => Promise<string>;
   checkForUpdates: () => Promise<{

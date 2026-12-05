@@ -553,6 +553,17 @@ contextBridge.exposeInMainWorld('api', {
   windowClose: () => ipcRenderer.invoke('window:close'),
   windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
   windowIsFullScreen: () => ipcRenderer.invoke('window:isFullScreen'),
+  windowRevealTaskbar: () => ipcRenderer.invoke('window:revealTaskbar'),
+  windowEnterFullScreen: () => ipcRenderer.invoke('window:enterFullScreen'),
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    isFullScreen: () => ipcRenderer.invoke('window:isFullScreen'),
+    revealTaskbar: () => ipcRenderer.invoke('window:revealTaskbar'),
+    enterFullScreen: () => ipcRenderer.invoke('window:enterFullScreen'),
+  },
   onWindowStateChanged: (callback: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => {
     const handler = (_: any, state: { isMaximized: boolean; isFullScreen: boolean }) => callback(state);
     ipcRenderer.on('window:state-changed', handler);

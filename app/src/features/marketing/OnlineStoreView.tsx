@@ -1534,7 +1534,7 @@ export const OnlineStoreView: React.FC = () => {
                         onChange={(e) =>
                           setConfig({ ...config, custom_store_base_url: e.target.value })
                         }
-                        placeholder="https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/"
+                        placeholder="https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/"
                         className="flex-1 px-3 py-1.5 text-xs font-mono bg-background border border-input rounded-lg"
                       />
                       <Button size="sm" variant="outline" onClick={() => void handleSaveConfig()}>
@@ -1546,7 +1546,7 @@ export const OnlineStoreView: React.FC = () => {
                         onClick={() => {
                           const defaultUrl =
                             shareUrls.defaultPagesBaseUrl ||
-                            'https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/';
+                            'https://toji-code.github.io/free-gst-billing-pos-drive-backup-multi-device-sync/';
                           const updated = { ...config, custom_store_base_url: defaultUrl };
                           setConfig(updated);
                           void handleSaveConfig(updated);

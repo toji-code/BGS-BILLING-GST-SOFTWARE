@@ -90,6 +90,41 @@ function registerWindowControlIPC(): void {
   ipcMain.handle('window:isFullScreen', () => {
     return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen());
   });
+
+  ipcMain.handle('window:revealTaskbar', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { isMaximized: false, isFullScreen: false };
+    }
+    if (fullScreenTimer) {
+      clearTimeout(fullScreenTimer);
+      fullScreenTimer = null;
+    }
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+    }
+    if (!mainWindow.isMaximized()) {
+      mainWindow.maximize();
+    }
+    notifyWindowState();
+    return {
+      isMaximized: mainWindow.isMaximized(),
+      isFullScreen: mainWindow.isFullScreen(),
+    };
+  });
+
+  ipcMain.handle('window:enterFullScreen', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { isMaximized: false, isFullScreen: false };
+    }
+    if (!mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(true);
+    }
+    notifyWindowState();
+    return {
+      isMaximized: mainWindow.isMaximized(),
+      isFullScreen: mainWindow.isFullScreen(),
+    };
+  });
 }
 
 function resolveAppIconPath(): string | undefined {

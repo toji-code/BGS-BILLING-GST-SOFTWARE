@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # BGS Billing Software — macOS & Linux 1-Line Quick Installer
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.sh | bash
 
 set -euo pipefail
 
-REPO="toji-code/BGS-BILLING-GST-SOFTWARE"
+REPO="toji-code/free-gst-billing-pos-drive-backup-multi-device-sync"
 RELEASES_PAGE="https://github.com/${REPO}/releases"
 API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 

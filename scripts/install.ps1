@@ -1,11 +1,11 @@
 ﻿# BGS Billing Software — Windows 1-Line Quick Installer
 # Usage:
-#   irm https://raw.githubusercontent.com/toji-code/BGS-BILLING-GST-SOFTWARE/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/main/scripts/install.ps1 | iex
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$Repo = 'toji-code/BGS-BILLING-GST-SOFTWARE'
+$Repo = 'toji-code/free-gst-billing-pos-drive-backup-multi-device-sync'
 $ReleasesPage = "https://github.com/$Repo/releases"
 $ApiUrl = "https://api.github.com/repos/$Repo/releases/latest"
 
