@@ -43,16 +43,20 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: npm --prefix app ci
+        working-directory: app
+        run: npm ci
 
       - name: Rebuild native app dependencies for Electron
-        run: npx --prefix app electron-builder install-app-deps
+        working-directory: app
+        run: npx electron-builder install-app-deps
 
       - name: Typecheck Renderer & Electron
-        run: npm --prefix app run typecheck
+        working-directory: app
+        run: npm run typecheck
 
       - name: Build production bundles
-        run: npm --prefix app run build
+        working-directory: app
+        run: npm run build
 
       - name: Package Windows Installer (.exe)
         if: matrix.os == 'windows-latest'
