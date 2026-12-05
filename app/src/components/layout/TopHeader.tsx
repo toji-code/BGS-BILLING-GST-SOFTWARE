@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Building2,
   ChevronDown,
   Plus,
   Save,
@@ -218,8 +217,8 @@ export const TopHeader: React.FC = () => {
             canManageCompanies ? 'hover:bg-white/20 cursor-pointer' : 'cursor-default opacity-90'
           }`}
         >
-          <div className="w-8 h-8 rounded-md bg-blue-500/30 text-white flex items-center justify-center font-bold text-sm">
-            <Building2 className="w-4 h-4" />
+          <div className="w-8 h-8 rounded-md bg-white/10 border border-white/15 flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+            <img src="./icon.png" alt="BGS Logo" className="w-full h-full object-contain" />
           </div>
           <div className="flex flex-col">
             <div className="flex items-center gap-1.5">

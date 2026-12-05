@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>Online Store</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
   <style>
     :root {
       --brand: #4F46E5;
@@ -331,7 +332,7 @@
     <div class="container">
       <div class="header-top">
         <div class="brand-cluster">
-          <div class="avatar" id="storeLogo">S</div>
+          <div class="avatar" id="storeLogo"><img src="./logo.png" alt="Store Logo" style="width:100%;height:100%;object-fit:contain;" /></div>
           <div style="min-width:0;">
             <h1 class="shop-name">
               <span id="storeName">Loading Store...</span>
@@ -975,7 +976,7 @@
       if (s.logoDataUrl) {
         logoEl.innerHTML = `<img src="${escapeHtml(s.logoDataUrl)}" alt="Logo" />`;
       } else {
-        logoEl.textContent = (s.name || 'S').trim().charAt(0).toUpperCase();
+        logoEl.innerHTML = '<img src="./logo.png" alt="BGS Logo" style="width:100%;height:100%;object-fit:contain;" />';
       }
 
       const bannerEl = document.getElementById('storeBanner');

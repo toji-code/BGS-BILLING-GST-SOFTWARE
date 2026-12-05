@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ShieldCheck,
   Lock,
   Mail,
   User as UserIcon,
@@ -211,9 +210,11 @@ export const LoginScreen: React.FC = () => {
         {/* Top Brand Header */}
         <div className="px-7 pt-7 pb-5 border-b border-border bg-secondary/20 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-red-600 text-white flex items-center justify-center shadow-lg shadow-red-600/25">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
+            <img
+              src="./icon.png"
+              alt="BGS-BILLING-GST-SOFTWARE Logo"
+              className="w-11 h-11 object-contain shrink-0 drop-shadow-md"
+            />
             <div>
               <h1 className="text-base font-bold tracking-tight text-foreground">BGS Billing &amp; Accounting</h1>
               <p className="text-[11px] text-muted-foreground">

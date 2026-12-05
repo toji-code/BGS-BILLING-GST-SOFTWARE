@@ -36,6 +36,7 @@ jobs:
         run: |
           mkdir -p storefront-web/download
           cp download-site/index.html storefront-web/download/index.html
+          cp download-site/logo.png storefront-web/download/logo.png
 
       - name: Upload storefront artifact
         uses: actions/upload-pages-artifact@v3
