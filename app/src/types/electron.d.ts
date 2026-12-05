@@ -954,6 +954,44 @@ export interface ElectronAPI {
     error?: string;
   }>;
   onCompanySocialUpdated: (callback: (platform: string) => void) => () => void;
+
+  // Window Controls & Built-in Auto-Updater
+  windowMinimize: () => Promise<void>;
+  windowToggleMaximize: () => Promise<{ isMaximized: boolean; isFullScreen: boolean }>;
+  windowClose: () => Promise<void>;
+  windowIsMaximized: () => Promise<boolean>;
+  windowIsFullScreen: () => Promise<boolean>;
+  onWindowStateChanged: (callback: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => () => void;
+  getAppVersion: () => Promise<string>;
+  checkForUpdates: () => Promise<{
+    success: boolean;
+    currentVersion: string;
+    latestVersion: string;
+    hasUpdate: boolean;
+    releaseUrl: string;
+    downloadUrl: string;
+    assetName?: string;
+    assetSize?: number;
+    releaseNotes: string;
+    error?: string;
+  }>;
+  installUpdate: (payload?: { downloadUrl?: string; releaseUrl?: string; assetName?: string }) => Promise<{
+    success: boolean;
+    filePath?: string;
+    launched?: boolean;
+    openedExternal?: boolean;
+    fallbackOpened?: boolean;
+    error?: string;
+  }>;
+  onUpdateProgress: (
+    callback: (progress: {
+      status: 'downloading' | 'launching' | 'fallback' | 'error';
+      percent: number;
+      receivedBytes: number;
+      totalBytes: number;
+      message?: string;
+    }) => void
+  ) => () => void;
 }
 
 declare global {

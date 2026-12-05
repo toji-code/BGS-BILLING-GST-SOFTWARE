@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { CompanyManager } from './company-manager';
@@ -40,7 +40,57 @@ import { WhatsAppService } from '../services/whatsapp.service';
 let mainWindow: BrowserWindow | null = null;
 let companyManager: CompanyManager | null = null;
 let autoBackupTimer: NodeJS.Timeout | null = null;
+let fullScreenTimer: NodeJS.Timeout | null = null;
 let closeBackupDone = false;
+let windowControlsRegistered = false;
+
+function notifyWindowState(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('window:state-changed', {
+    isMaximized: mainWindow.isMaximized(),
+    isFullScreen: mainWindow.isFullScreen(),
+  });
+}
+
+function registerWindowControlIPC(): void {
+  if (windowControlsRegistered) return;
+  windowControlsRegistered = true;
+
+  ipcMain.handle('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.minimize();
+    }
+  });
+
+  ipcMain.handle('window:toggleMaximize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { isMaximized: false, isFullScreen: false };
+    }
+    const nextFullScreen = !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(nextFullScreen);
+    if (!nextFullScreen && !mainWindow.isMaximized()) {
+      mainWindow.maximize();
+    }
+    return {
+      isMaximized: mainWindow.isMaximized(),
+      isFullScreen: mainWindow.isFullScreen(),
+    };
+  });
+
+  ipcMain.handle('window:close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.close();
+    }
+  });
+
+  ipcMain.handle('window:isMaximized', () => {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
+  });
+
+  ipcMain.handle('window:isFullScreen', () => {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen());
+  });
+}
 
 function resolveAppIconPath(): string | undefined {
   const candidates = [
@@ -62,6 +112,7 @@ async function createWindow(): Promise<BrowserWindow> {
     minWidth: 1024,
     minHeight: 640,
     show: false,
+    frame: false,
     autoHideMenuBar: true,
     title: 'BGS-BILLING-GST-SOFTWARE',
     backgroundColor: '#09090b',
@@ -74,10 +125,22 @@ async function createWindow(): Promise<BrowserWindow> {
     },
   });
 
+  mainWindow.on('maximize', notifyWindowState);
+  mainWindow.on('unmaximize', notifyWindowState);
+  mainWindow.on('enter-full-screen', notifyWindowState);
+  mainWindow.on('leave-full-screen', notifyWindowState);
+
   mainWindow.once('ready-to-show', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     mainWindow.maximize();
     mainWindow.show();
+    notifyWindowState();
+    if (fullScreenTimer) clearTimeout(fullScreenTimer);
+    fullScreenTimer = setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
+        mainWindow.setFullScreen(true);
+      }
+    }, 2500);
   });
 
   // If in dev mode, load Vite dev server; otherwise load built dist/index.html
@@ -97,6 +160,10 @@ async function createWindow(): Promise<BrowserWindow> {
   }
 
   mainWindow.on('closed', () => {
+    if (fullScreenTimer) {
+      clearTimeout(fullScreenTimer);
+      fullScreenTimer = null;
+    }
     mainWindow = null;
   });
 
@@ -111,6 +178,7 @@ app.whenReady().then(async () => {
   await companyManager.initialize();
 
   // Register domain-separated IPC handlers
+  registerWindowControlIPC();
   registerCompanyIPC(companyManager);
   registerSettingsIPC();
   registerDatabaseIPC(companyManager);
@@ -210,6 +278,10 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', async (event) => {
+  if (fullScreenTimer) {
+    clearTimeout(fullScreenTimer);
+    fullScreenTimer = null;
+  }
   if (autoBackupTimer) {
     clearInterval(autoBackupTimer);
     autoBackupTimer = null;

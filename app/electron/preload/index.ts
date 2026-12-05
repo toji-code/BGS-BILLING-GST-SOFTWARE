@@ -546,4 +546,33 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('company:social-updated', handler);
     return () => ipcRenderer.removeListener('company:social-updated', handler);
   },
+
+  // Window Controls & Built-in Auto-Updater
+  windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+  windowClose: () => ipcRenderer.invoke('window:close'),
+  windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  windowIsFullScreen: () => ipcRenderer.invoke('window:isFullScreen'),
+  onWindowStateChanged: (callback: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => {
+    const handler = (_: any, state: { isMaximized: boolean; isFullScreen: boolean }) => callback(state);
+    ipcRenderer.on('window:state-changed', handler);
+    return () => ipcRenderer.removeListener('window:state-changed', handler);
+  },
+  getAppVersion: () => ipcRenderer.invoke('app:getVersion'),
+  checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates'),
+  installUpdate: (payload?: { downloadUrl?: string; releaseUrl?: string; assetName?: string }) =>
+    ipcRenderer.invoke('app:installUpdate', payload),
+  onUpdateProgress: (
+    callback: (progress: {
+      status: 'downloading' | 'launching' | 'fallback' | 'error';
+      percent: number;
+      receivedBytes: number;
+      totalBytes: number;
+      message?: string;
+    }) => void
+  ) => {
+    const handler = (_: any, progress: any) => callback(progress);
+    ipcRenderer.on('app:updateProgress', handler);
+    return () => ipcRenderer.removeListener('app:updateProgress', handler);
+  },
 });

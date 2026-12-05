@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { CustomTitleBar } from './CustomTitleBar';
 import { TopHeader } from './TopHeader';
 import { LeftSidebar } from './LeftSidebar';
 import { TopQuickActions } from './TopQuickActions';
@@ -486,6 +487,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
+      {/* 0. Auto-Hiding Floating Full-Screen Title Bar & Updater */}
+      <CustomTitleBar />
+
       {/* 1. Header Bar */}
       <TopHeader />
 
