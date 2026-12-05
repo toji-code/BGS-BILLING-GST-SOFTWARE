@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 import { GoogleCloudService } from '../services/google-cloud.service';
 import { DriveBackupSettings, SecureVaultService, SmtpConfig } from '../services/secure-vault.service';
+import { EmailDispatchService, SendEmailInput, SendInvoiceEmailInput } from '../services/email-dispatch.service';
 import { CompanyManager } from '../main/company-manager';
 import { ActivityLoggerService } from '../services/activity-logger.service';
 import { canRoleManageOAuthKeys } from '../../src/utils/role-permissions';
@@ -164,6 +165,24 @@ export function registerGoogleIPC(companyManager: CompanyManager): void {
     } catch (err: any) {
       console.error('[IPC] google:deleteBackup error:', err);
       return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('email:send', async (_event, input: SendEmailInput) => {
+    try {
+      return await EmailDispatchService.sendEmail(input);
+    } catch (err: any) {
+      console.error('[IPC] email:send error:', err);
+      return { success: false, error: err?.message || String(err) };
+    }
+  });
+
+  ipcMain.handle('email:sendInvoicePdf', async (_event, input: SendInvoiceEmailInput) => {
+    try {
+      return await EmailDispatchService.sendInvoiceEmail(input);
+    } catch (err: any) {
+      console.error('[IPC] email:sendInvoicePdf error:', err);
+      return { success: false, error: err?.message || String(err) };
     }
   });
 }

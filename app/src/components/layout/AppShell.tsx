@@ -34,6 +34,7 @@ import { AddEditPartyModal } from '../../features/parties/AddEditPartyModal';
 import { AddEditItemModal } from '../../features/items/AddEditItemModal';
 import { GlobalTransactionEditorModal } from '../common/GlobalTransactionEditorModal';
 import { UniversalWhatsAppShareModal } from '../common/UniversalWhatsAppShareModal';
+import { UniversalEmailInvoiceModal } from '../common/UniversalEmailInvoiceModal';
 import { GlobalQrLightboxModal } from '../shared/InteractiveQrCode';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
 import { applySettingsToDocument, useAppSettingsStore } from '../../store/settings.store';
@@ -536,6 +537,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <AddEditItemModal />
       <GlobalTransactionEditorModal />
       <UniversalWhatsAppShareModal />
+      <UniversalEmailInvoiceModal />
       <GlobalQrLightboxModal />
     </div>
   );

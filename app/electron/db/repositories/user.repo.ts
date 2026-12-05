@@ -200,8 +200,17 @@ export class UserRepository {
   }
 
   private isGoogleOtpAllowed(conn: SQLiteConnection): boolean {
-    const val = this.getSetting(conn, 'google_otp_enabled', '1');
-    return val !== '0' && val.toLowerCase() !== 'false';
+    const otpEnabled = this.getSetting(conn, 'google_otp_enabled', '1');
+    const gmailEnabled = this.getSetting(conn, 'google_gmail_enabled', '1');
+    const otpActive = otpEnabled !== '0' && otpEnabled.toLowerCase() !== 'false';
+    const gmailActive = gmailEnabled !== '0' && gmailEnabled.toLowerCase() !== 'false';
+    if (otpActive || gmailActive) {
+      return true;
+    }
+    // If both toggles were switched off manually, still allow connected Google OAuth when no SMTP fallback exists
+    const tokens = SecureVaultService.getGoogleTokens();
+    const smtp = SecureVaultService.getSmtpConfig();
+    return Boolean(tokens && (tokens.access_token || tokens.refresh_token) && !smtp);
   }
 
   private mapUserRow(r: any): User {
@@ -1404,16 +1413,37 @@ export class UserRepository {
     return this.finalizePrimaryLogin(row, rememberDevice);
   }
 
-  public async sendPasswordResetOtp(email: string): Promise<{ success: boolean; error?: string }> {
+  public async sendPasswordResetOtp(
+    emailOrIdentifier: string
+  ): Promise<{ success: boolean; provider?: 'gmail' | 'smtp'; maskedEmail?: string; expiresAt?: number; error?: string }> {
     const conn = this.getConn();
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanInput = String(emailOrIdentifier || '').trim().toLowerCase();
+    if (!cleanInput) {
+      return { success: false, error: 'Enter your registered email, recovery email, or username.' };
+    }
+
+    let targetEmail = cleanInput;
     let row = conn
       .prepare('SELECT user_id, username, email FROM urp_users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1')
-      .get(cleanEmail) as any;
+      .get(cleanInput) as any;
 
     if (!row) {
       const recoveryEmail = this.getSetting(conn, 'security_recovery_email').trim().toLowerCase();
-      if (recoveryEmail && recoveryEmail === cleanEmail) {
+      if (recoveryEmail && recoveryEmail === cleanInput) {
+        row = conn
+          .prepare(
+            `SELECT user_id, username, email FROM urp_users
+             WHERE is_active = 1 AND role IN ('OWNER', 'ADMIN')
+             ORDER BY user_id ASC LIMIT 1`
+          )
+          .get() as any;
+      }
+    }
+
+    // Also allow looking up connected Google Account email or exact username for primary Owner recovery
+    if (!row) {
+      const connectedGoogleEmail = (SecureVaultService.getGoogleTokens()?.email || this.getSetting(conn, 'google_account_email')).trim().toLowerCase();
+      if (connectedGoogleEmail && connectedGoogleEmail === cleanInput) {
         row = conn
           .prepare(
             `SELECT user_id, username, email FROM urp_users
@@ -1425,16 +1455,40 @@ export class UserRepository {
     }
 
     if (!row) {
+      row = conn
+        .prepare('SELECT user_id, username, email FROM urp_users WHERE is_active = 1 AND LOWER(username) = ? LIMIT 1')
+        .get(cleanInput) as any;
+      if (row) {
+        targetEmail =
+          (row.email || this.getSetting(conn, 'security_recovery_email') || SecureVaultService.getGoogleTokens()?.email || '')
+            .trim()
+            .toLowerCase();
+      }
+    }
+
+    if (!row) {
       return {
         success: false,
-        error: `No active user or configured Recovery Email matches "${cleanEmail}".`,
+        error: `No active user or configured Recovery Email matches "${cleanInput}".`,
       };
     }
 
-    await TwoFactorService.sendLiveEmailOtp('PASSWORD_RESET', cleanEmail, row.username, {
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      return {
+        success: false,
+        error: 'No valid email address is linked to that account yet. Configure a Recovery Email or use your Master Recovery Key.',
+      };
+    }
+
+    const sendRes = await TwoFactorService.sendLiveEmailOtp('PASSWORD_RESET', targetEmail, row.username, {
       allowGmailApi: this.isGoogleOtpAllowed(conn),
     });
-    return { success: true };
+    return {
+      success: true,
+      provider: sendRes.provider,
+      maskedEmail: maskEmail(targetEmail),
+      expiresAt: sendRes.expiresAt,
+    };
   }
 
   public resetPasswordWithOtp(input: {
@@ -1448,17 +1502,19 @@ export class UserRepository {
   } {
     const conn = this.getConn();
     this.ensureCredentialColumns(conn);
-    const cleanEmail = (input.email || '').trim().toLowerCase();
+    const cleanInput = (input.email || '').trim().toLowerCase();
 
-    let row = cleanEmail
+    let verifyEmailKey = cleanInput;
+    let row = cleanInput
       ? (conn
           .prepare('SELECT * FROM urp_users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1')
-          .get(cleanEmail) as any)
+          .get(cleanInput) as any)
       : null;
 
-    if (!row && cleanEmail) {
+    if (!row && cleanInput) {
       const recoveryEmail = this.getSetting(conn, 'security_recovery_email').trim().toLowerCase();
-      if (recoveryEmail && recoveryEmail === cleanEmail) {
+      const connectedGoogleEmail = (SecureVaultService.getGoogleTokens()?.email || this.getSetting(conn, 'google_account_email')).trim().toLowerCase();
+      if ((recoveryEmail && recoveryEmail === cleanInput) || (connectedGoogleEmail && connectedGoogleEmail === cleanInput)) {
         row = conn
           .prepare(
             `SELECT * FROM urp_users
@@ -1466,6 +1522,18 @@ export class UserRepository {
              ORDER BY user_id ASC LIMIT 1`
           )
           .get() as any;
+      }
+    }
+
+    if (!row && cleanInput) {
+      row = conn
+        .prepare('SELECT * FROM urp_users WHERE is_active = 1 AND LOWER(username) = ? LIMIT 1')
+        .get(cleanInput) as any;
+      if (row) {
+        verifyEmailKey =
+          (row.email || this.getSetting(conn, 'security_recovery_email') || SecureVaultService.getGoogleTokens()?.email || '')
+            .trim()
+            .toLowerCase();
       }
     }
 
@@ -1492,10 +1560,10 @@ export class UserRepository {
     }
 
     if (!isRecoveryKeyMatch) {
-      if (!cleanEmail) {
+      if (!verifyEmailKey) {
         return { success: false, error: 'Enter your Registered Email, Recovery Email, or Master Recovery Key.' };
       }
-      const otpRes = TwoFactorService.verifyLiveEmailOtp('PASSWORD_RESET', cleanEmail, trimmedToken);
+      const otpRes = TwoFactorService.verifyLiveEmailOtp('PASSWORD_RESET', verifyEmailKey, trimmedToken);
       if (!otpRes.valid) {
         return { success: false, error: otpRes.error || 'Invalid or expired OTP / Master Recovery Key.' };
       }

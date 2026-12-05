@@ -530,7 +530,13 @@ export interface ElectronAPI {
     error?: string;
   }>;
   resend2FAEmailOtp: (challengeToken: string) => Promise<{ success: boolean; error?: string }>;
-  sendPasswordResetOtp: (email: string) => Promise<{ success: boolean; error?: string }>;
+  sendPasswordResetOtp: (email: string) => Promise<{
+    success: boolean;
+    provider?: 'gmail' | 'smtp';
+    maskedEmail?: string;
+    expiresAt?: number;
+    error?: string;
+  }>;
   resetPasswordWithOtp: (input: {
     email: string;
     otp: string;
@@ -668,6 +674,39 @@ export interface ElectronAPI {
   listGoogleCloudBackups: () => Promise<{ success: boolean; backups: any[]; error?: string }>;
   restoreGoogleCloudBackup: (fileIdOrName: string, passphrase?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   deleteGoogleCloudBackup: (fileId: string) => Promise<{ success: boolean; error?: string }>;
+  sendEmail: (input: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+    attachments?: Array<{ filename: string; contentBase64?: string; path?: string; contentType?: string }>;
+    fromName?: string;
+  }) => Promise<{ success: boolean; provider?: 'gmail' | 'smtp'; messageId?: string; error?: string }>;
+  sendInvoiceEmail: (input: {
+    toEmail: string;
+    customerName?: string;
+    partyId?: number | null;
+    saveEmailToParty?: boolean;
+    invoiceNumber: string;
+    docLabel?: string;
+    companyName?: string;
+    invoiceDate?: string;
+    totalAmount?: number;
+    balanceDue?: number;
+    htmlContent: string;
+    pdfFileName?: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+    customSubject?: string;
+    customMessage?: string;
+  }) => Promise<{
+    success: boolean;
+    provider?: 'gmail' | 'smtp';
+    messageId?: string;
+    toEmail?: string;
+    partyUpdated?: boolean;
+    error?: string;
+  }>;
 
   // Phase 24: Forensic Activity Audit Logs APIs
   recordActivityLog: (input: {

@@ -9,6 +9,7 @@ import {
   Download,
   History,
   LayoutGrid,
+  Mail,
   MessageSquare,
   Minus,
   PauseCircle,
@@ -38,6 +39,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { useBankingStore } from '../../store/banking.store';
 import { usePrintStore } from '../../store/print.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { buildInvoiceAttachmentHtml } from '../marketing/whatsapp-doc-pdf';
 import { generateQrDataUrl, generateUpiUrl } from '../../utils/upi-qr';
@@ -489,6 +491,43 @@ export const POSBillingView: React.FC = () => {
     });
   };
 
+  const handleOpenLastEmail = () => {
+    if (!lastCompletedTxn) return;
+    const compName = activeCompany?.name || 'Our Store';
+    void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+      invoiceNumber: lastCompletedTxn.txn_ref_number_char || 'POS-Receipt',
+      docLabel: 'POS Receipt',
+      companyName: compName,
+      invoiceDate: lastCompletedTxn.txn_date,
+      totalAmount: Number(lastCompletedTxn.txn_total_amount || 0),
+      balanceDue: Number(lastCompletedTxn.txn_balance_amount || 0),
+      partyId: lastCompletedTxn.txn_name_id || null,
+      customerName: lastCompletedTxn.customer_name || 'Walk-in Customer',
+      defaultEmail: lastCompletedTxn.customer_email || '',
+      pdfFileName: lastCompletedTxn.txn_ref_number_char || 'POS-Receipt',
+      isThermal: true,
+      paperSize: (printConfig.thermalPageSize as any) || '3inch',
+      pdfHtmlBuilder: async () => {
+        const bodyHtml = await buildInvoiceAttachmentHtml({
+          transaction: lastCompletedTxn,
+          companyName: compName,
+          companyPhone: activeCompany?.phone,
+          companyGstin: activeCompany?.gstin,
+          companyState: activeCompany?.state,
+          upiId: resolvedUpi.upiId,
+          logoDataUrl: printConfig.logoDataUrl,
+        });
+        return buildPrintableHtmlDocument({
+          bodyHtml,
+          title: `POS_${lastCompletedTxn.txn_ref_number_char}`,
+          isThermal: true,
+          paperSize: printConfig.thermalPageSize || '3inch',
+          orientation: 'portrait',
+        });
+      },
+    });
+  };
+
   const handleOpenLastWhatsApp = () => {
     if (!lastCompletedTxn) return;
     const compName = activeCompany?.name || 'Our Store';
@@ -903,6 +942,16 @@ export const POSBillingView: React.FC = () => {
               className="h-7 text-xs gap-1 bg-background text-emerald-700 border-emerald-500/40"
             >
               <MessageSquare className="w-3.5 h-3.5" /> Send WhatsApp
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleOpenLastEmail}
+              className="h-7 text-xs gap-1 bg-background text-rose-600 border-rose-500/40"
+              title="Send generated PDF directly by Email"
+            >
+              <Mail className="w-3.5 h-3.5" /> Email PDF
             </Button>
             <Button
               type="button"

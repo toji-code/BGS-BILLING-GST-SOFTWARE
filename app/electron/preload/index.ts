@@ -378,6 +378,34 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('google:restoreBackup', fileIdOrName, passphrase),
   deleteGoogleCloudBackup: (fileId: string) => ipcRenderer.invoke('google:deleteBackup', fileId),
 
+  // Unified Direct Email Dispatch (Gmail OAuth Auto-Refresh + SMTP Fallback)
+  sendEmail: (input: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+    attachments?: Array<{ filename: string; contentBase64?: string; path?: string; contentType?: string }>;
+    fromName?: string;
+  }) => ipcRenderer.invoke('email:send', input),
+  sendInvoiceEmail: (input: {
+    toEmail: string;
+    customerName?: string;
+    partyId?: number | null;
+    saveEmailToParty?: boolean;
+    invoiceNumber: string;
+    docLabel?: string;
+    companyName?: string;
+    invoiceDate?: string;
+    totalAmount?: number;
+    balanceDue?: number;
+    htmlContent: string;
+    pdfFileName?: string;
+    paperSize?: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch';
+    isThermal?: boolean;
+    customSubject?: string;
+    customMessage?: string;
+  }) => ipcRenderer.invoke('email:sendInvoicePdf', input),
+
   // Phase 24: Forensic Activity Audit Logs APIs
   recordActivityLog: (input: {
     actionType: string;

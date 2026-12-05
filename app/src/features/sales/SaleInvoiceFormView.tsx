@@ -31,6 +31,7 @@ import { useCompanyStore } from '../../store/company.store';
 import { useInventoryStore } from '../../store/inventory.store';
 import { useUIStore } from '../../store/ui.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { useAppSettingsStore } from '../../store/settings.store';
 import { CurrencySelectorPill } from '../../components/common/CurrencySelectorPill';
 import {
@@ -909,11 +910,69 @@ Thank you for your business!`;
 
   const handleShareEmail = () => {
     setShowShareMenu(false);
-    const compName = activeCompany?.name || 'Company';
-    const subject = `Invoice ${activeDraft.voucherNumber || ''} from ${compName}`;
-    const body = buildShareSummary();
-    const url = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.open(url, '_blank');
+    const compName = activeCompany?.name || 'Our Company';
+    const refNum = activeDraft.voucherNumber || 'Draft-Invoice';
+    const selectedParty = activeDraft.selectedPartyId
+      ? parties.find((p) => p.name_id === activeDraft.selectedPartyId)
+      : undefined;
+    const label =
+      docType === TXN_TYPE_ESTIMATE
+        ? 'Estimate / Quotation'
+        : docType === TXN_TYPE_PROFORMA_INVOICE
+          ? 'Proforma Invoice'
+          : docType === TXN_TYPE_SALE_ORDER
+            ? 'Sale Order'
+            : docType === TXN_TYPE_DELIVERY_CHALLAN
+              ? 'Delivery Challan'
+              : docType === TXN_TYPE_SALE_RETURN
+                ? 'Credit Note'
+                : 'Tax Invoice';
+
+    void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+      invoiceNumber: refNum,
+      docLabel: label,
+      companyName: compName,
+      invoiceDate: activeDraft.txnDate,
+      totalAmount: calculationResult.finalTotal,
+      balanceDue: calculationResult.balanceDue,
+      partyId: activeDraft.selectedPartyId,
+      customerName: activeDraft.customerName || selectedParty?.full_name || 'Customer',
+      defaultEmail: selectedParty?.email || '',
+      pdfFileName: refNum,
+      paperSize: 'A4',
+      pdfHtmlBuilder: () =>
+        buildInvoiceAttachmentHtml({
+          transaction: {
+            txn_ref_number_char: refNum,
+            txn_date: activeDraft.txnDate,
+            party_name: activeDraft.customerName || 'Walk-in Customer',
+            party_phone: activeDraft.customerPhone,
+            party_gstin: activeDraft.customerGstin,
+            txn_sub_total: calculationResult.subtotalTaxable,
+            txn_tax_amount: calculationResult.totalTax,
+            txn_total_amount: calculationResult.finalTotal,
+            txn_cash_amount: calculationResult.amountReceived,
+            txn_balance_amount: calculationResult.balanceDue,
+            line_items: activeDraft.lineItems
+              .filter((l) => l.item_name)
+              .map((l, idx) => ({
+                item_name: l.item_name,
+                hsn_sac_code: l.hsn_sac_code,
+                unit_name: l.unit_name,
+                quantity: l.quantity,
+                priceperunit: l.priceperunit,
+                discount_amount: calculationResult.lines[idx]?.discountAmount || 0,
+                lineitem_tax_amount: calculationResult.lines[idx]?.taxAmount || 0,
+                total_amount: calculationResult.lines[idx]?.lineTotal || 0,
+              })),
+          },
+          companyName: compName,
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        }),
+    });
   };
 
   const handleShareSMS = () => {
@@ -2285,7 +2344,7 @@ Thank you for your business!`;
                   className="w-full flex items-center gap-2.5 px-2.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-400 rounded-lg transition-colors font-medium text-left"
                 >
                   <Mail className="w-4 h-4 text-rose-500 shrink-0" />
-                  <span>Share via Email / Gmail</span>
+                  <span>Send Email (PDF Attached)</span>
                 </button>
                 <button
                   type="button"

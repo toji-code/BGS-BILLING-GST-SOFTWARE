@@ -28,6 +28,7 @@ import {
 import { useSalesStore } from '../../store/sales.store';
 import { useCompanyStore } from '../../store/company.store';
 import { useUIStore } from '../../store/ui.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import {
   SalesTransaction,
   TXN_STATUS_CANCELLED,
@@ -264,11 +265,47 @@ export const SalesListView: React.FC = () => {
   };
 
   const handleShareRowEmail = (txn: SalesTransaction) => {
-    const subject = encodeURIComponent(`Invoice ${txn.txn_ref_number_char} from ${activeCompany?.name || 'Business'}`);
-    const body = encodeURIComponent(
-      `Dear ${txn.customer_name || 'Customer'},\n\nPlease find your invoice summary:\nInvoice Number: ${txn.txn_ref_number_char}\nDate: ${txn.txn_date}\nTotal Amount: ₹${txn.txn_total_amount.toFixed(2)}\nBalance Due: ₹${txn.txn_balance_amount.toFixed(2)}\n\nThank you!`
-    );
-    window.open(`mailto:${(txn as any).customer_email || ''}?subject=${subject}&body=${body}`, '_blank');
+    const label =
+      txn.txn_type === TXN_TYPE_ESTIMATE
+        ? 'Estimate / Quotation'
+        : txn.txn_type === TXN_TYPE_PROFORMA_INVOICE
+          ? 'Proforma Invoice'
+          : txn.txn_type === TXN_TYPE_SALE_ORDER
+            ? 'Sale Order'
+            : txn.txn_type === TXN_TYPE_DELIVERY_CHALLAN
+              ? 'Delivery Challan'
+              : txn.txn_type === TXN_TYPE_SALE_RETURN
+                ? 'Credit Note'
+                : 'Tax Invoice';
+
+    void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+      invoiceNumber: txn.txn_ref_number_char || 'Invoice',
+      docLabel: label,
+      companyName: activeCompany?.name || 'My Business',
+      invoiceDate: txn.txn_date,
+      totalAmount: Number(txn.txn_total_amount || 0),
+      balanceDue: Number(txn.txn_balance_amount || 0),
+      partyId: txn.txn_name_id || null,
+      customerName: txn.customer_name || 'Customer',
+      defaultEmail: txn.customer_email || '',
+      pdfFileName: txn.txn_ref_number_char || 'Invoice',
+      paperSize: 'A4',
+      pdfHtmlBuilder: async () => {
+        const full = (await window.api.getSalesTransaction(txn.txn_id)) || txn;
+        return buildInvoiceAttachmentHtml({
+          transaction: {
+            ...full,
+            party_name: full.customer_name || 'Customer',
+            party_phone: full.customer_phone || '',
+          },
+          companyName: activeCompany?.name || 'My Business',
+          companyPhone: (activeCompany as any)?.phone || '',
+          companyGstin: (activeCompany as any)?.gstin || '',
+          companyAddress: (activeCompany as any)?.address || '',
+          companyState: (activeCompany as any)?.state || '',
+        });
+      },
+    });
   };
 
   const handleCopyRowSummary = (txn: SalesTransaction) => {

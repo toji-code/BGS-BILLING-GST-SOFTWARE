@@ -132,6 +132,7 @@ export interface SalesTransaction {
   txn_name_id: number | null;
   customer_name?: string;
   customer_phone?: string;
+  customer_email?: string;
   customer_gstin?: string;
   customer_address?: string;
   txn_firm_id: number;

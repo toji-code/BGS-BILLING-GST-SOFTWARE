@@ -298,7 +298,7 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
       const res = await window.api.confirmEmailVerifyOtp(
         currentUser.user_id,
         email2faInput.trim(),
-        emailOtpCode,
+        emailOtpCode.replace(/\s+/g, '').trim(),
         enableAs2FA
       );
       if (res.success && res.user) {
@@ -394,14 +394,19 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
     setSecBusy(true);
     setSecMessage(null);
     try {
-      const res = await window.api.sendPasswordResetOtp(resetTargetEmail.trim());
+      const target = resetTargetEmail.trim();
+      const res = await window.api.sendPasswordResetOtp(target);
       if (res.success) {
+        const dest = res.maskedEmail || target;
+        const via = res.provider ? ` via ${res.provider === 'gmail' ? 'Gmail' : 'SMTP'}` : '';
         setResetOtpSentMsg(
-          `6-digit recovery OTP sent to ${resetTargetEmail.trim()} (expires in 10 minutes).`
+          `✓ 6-digit OTP sent to ${dest}${via} (expires in 10 minutes).`
         );
       } else {
         setSecMessage({ type: 'error', text: res.error || 'Failed to send recovery OTP.' });
       }
+    } catch (err: any) {
+      setSecMessage({ type: 'error', text: err?.message || 'Failed to send recovery OTP.' });
     } finally {
       setSecBusy(false);
     }
@@ -414,7 +419,7 @@ export const AccountSecurityTab: React.FC<AccountSecurityTabProps> = ({
     try {
       const res = await window.api.resetPasswordWithOtp({
         email: resetTargetEmail.trim(),
-        otp: resetOtpOrKey.trim(),
+        otp: resetOtpOrKey.replace(/\s+/g, '').trim(),
         newPassword: resetNewSecret,
         credentialType: resetCredType as CredentialType,
       });

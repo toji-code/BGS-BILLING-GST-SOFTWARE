@@ -12,6 +12,7 @@ import {
   Sparkles,
   FileSpreadsheet,
   MessageSquare,
+  Mail,
 } from 'lucide-react';
 import {
   PaperSizeRegular,
@@ -28,6 +29,7 @@ import { useBankingStore } from '../../store/banking.store';
 import { usePartyStore } from '../../store/party.store';
 import { useItemStore } from '../../store/item.store';
 import { useWhatsAppShareStore } from '../../store/whatsapp-share.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { RegularInvoiceTemplate } from './RegularInvoiceTemplate';
 import { ThermalReceiptTemplate } from './ThermalReceiptTemplate';
 import { VoucherPrintTemplate } from './VoucherPrintTemplate';
@@ -341,6 +343,93 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
     }
   };
 
+  const handleShareEmail = () => {
+    const html = getBuiltHtml();
+    const isThermalMode = isInvoiceTarget && mode === 'thermal';
+    const rawPaper = isThermalMode ? thermalWidth : paperSize;
+    const selectedPaper: 'A4' | 'A5' | 'Letter' | '2inch' | '3inch' | '4inch' =
+      rawPaper === 'custom' ? 'A4' : rawPaper;
+    const compName = activeCompany?.name || 'Our Business';
+
+    if (target.kind === 'sale' || target.kind === 'purchase') {
+      const txn: any = target.transaction;
+      const partyName =
+        target.kind === 'sale'
+          ? txn.customer_name || 'Customer'
+          : txn.supplier_name || 'Supplier';
+      const partyEmail =
+        target.kind === 'sale' ? txn.customer_email || '' : txn.supplier_email || '';
+      const refNum = txn.txn_ref_number_char || 'Document';
+      const label = target.kind === 'sale' ? 'Invoice' : 'Purchase Bill';
+
+      void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+        invoiceNumber: refNum,
+        docLabel: label,
+        companyName: compName,
+        invoiceDate: txn.txn_date,
+        totalAmount: Number(txn.txn_total_amount || 0),
+        balanceDue: Number(txn.txn_balance_amount || 0),
+        partyId: txn.txn_name_id || null,
+        customerName: partyName,
+        defaultEmail: partyEmail,
+        pdfHtml: html,
+        pdfFileName: refNum,
+        paperSize: selectedPaper,
+        isThermal: isThermalMode,
+      });
+      return;
+    }
+
+    if (target.kind === 'voucher') {
+      const pay = target.voucher.payment;
+      const exp = target.voucher.expense;
+      if (pay) {
+        const isIn = target.voucher.kind === 'payment_in';
+        const refNum = pay.txn_ref_number_char || 'Receipt';
+        void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+          invoiceNumber: refNum,
+          docLabel: isIn ? 'Payment Receipt' : 'Payment Voucher',
+          companyName: compName,
+          invoiceDate: pay.txn_date,
+          totalAmount: Number(pay.total_amount || 0),
+          partyId: pay.party_id || null,
+          customerName: pay.party_name || 'Customer',
+          pdfHtml: html,
+          pdfFileName: refNum,
+          paperSize: selectedPaper,
+        });
+        return;
+      }
+      if (exp) {
+        const refNum = exp.txn_ref_number_char || 'EXP';
+        void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+          invoiceNumber: refNum,
+          docLabel: 'Expense Voucher',
+          companyName: compName,
+          invoiceDate: exp.txn_date,
+          totalAmount: Number(exp.amount || 0),
+          customerName: exp.vendor_name || exp.category_name,
+          pdfHtml: html,
+          pdfFileName: refNum,
+          paperSize: selectedPaper,
+        });
+        return;
+      }
+    }
+
+    if (target.kind === 'report') {
+      void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+        invoiceNumber: target.report.title,
+        docLabel: 'Report',
+        companyName: compName,
+        customerName: 'Recipient',
+        pdfHtml: html,
+        pdfFileName: target.report.title.replace(/\s+/g, '_'),
+        paperSize: selectedPaper,
+      });
+    }
+  };
+
   const handleShareWhatsApp = () => {
     const html = getBuiltHtml();
     const isThermalMode = isInvoiceTarget && mode === 'thermal';
@@ -648,6 +737,15 @@ export const UniversalPrintPreviewModal: React.FC<UniversalPrintPreviewModalProp
             >
               <MessageSquare className="w-3.5 h-3.5" />
               WhatsApp
+            </button>
+
+            <button
+              onClick={handleShareEmail}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition-all shadow-sm"
+              title="Email this PDF directly via Gmail or SMTP"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Email PDF
             </button>
 
             <button

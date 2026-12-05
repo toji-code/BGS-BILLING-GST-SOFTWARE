@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Mail,
   MessageSquare,
   Plus,
   QrCode,
@@ -31,6 +32,7 @@ import {
   sanitizeClientPhoneForWhatsApp,
   useWhatsAppShareStore,
 } from '../../store/whatsapp-share.store';
+import { useEmailShareStore } from '../../store/email-share.store';
 import { resolveEffectiveUpi } from '../../utils/print-calculations';
 
 interface ShareRecipientItem {
@@ -882,6 +884,35 @@ export const UniversalWhatsAppShareModal: React.FC = () => {
               className="h-9 px-3.5 text-xs"
             >
               Cancel
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sending}
+              onClick={() => {
+                void useEmailShareStore.getState().sendOrPromptInvoiceEmail({
+                  invoiceNumber: payload.refNumber || payload.title || 'Document',
+                  docLabel: payload.documentType === 'POS_RECEIPT' ? 'POS Receipt' : 'Invoice',
+                  companyName: activeCompany?.name || 'My Business',
+                  invoiceDate: payload.date,
+                  totalAmount: payload.amount,
+                  balanceDue: payload.balanceDue,
+                  partyId: payload.defaultPartyId || null,
+                  customerName: payload.defaultPartyName || 'Customer',
+                  pdfHtml: payload.pdfHtml,
+                  pdfHtmlBuilder: payload.pdfHtmlBuilder,
+                  pdfFileName: payload.pdfFileName || payload.refNumber || 'Document',
+                  paperSize: payload.paperSize || 'A4',
+                  isThermal: Boolean(payload.isThermal),
+                });
+              }}
+              className="h-9 px-3 gap-1.5 text-xs border-rose-500/40 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+              title="Email PDF directly via Gmail or SMTP"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Send Email
             </Button>
 
             {isWaConnected && (

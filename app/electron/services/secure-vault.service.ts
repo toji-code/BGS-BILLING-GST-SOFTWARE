@@ -92,6 +92,7 @@ interface SecureVaultPayload {
 export class SecureVaultService {
   private static customVaultDir: string | null = null;
   private static readonly FALLBACK_KEY_FILE = 'vault.key';
+  private static googleTokenRefreshPromise: Promise<string> | null = null;
 
   public static setVaultDirForTesting(dir: string | null): void {
     this.customVaultDir = dir;
@@ -343,16 +344,17 @@ export class SecureVaultService {
 
   /**
    * Returns a valid non-expired Google OAuth access_token, refreshing silently via
-   * https://oauth2.googleapis.com/token when within 60 seconds of expiry.
+   * https://oauth2.googleapis.com/token when within 60 seconds of expiry or when forceRefresh is true.
    */
-  public static async getValidGoogleAccessToken(): Promise<string> {
+  public static async getValidGoogleAccessToken(forceRefresh = false): Promise<string> {
     const tokens = this.getGoogleTokens();
-    if (!tokens || !tokens.access_token) {
+    if (!tokens || (!tokens.access_token && !tokens.refresh_token)) {
       throw new Error('Google Account is not connected. Please sign in with Google first.');
     }
 
+    const expiryMs = Number(tokens.expiry_date || 0);
     const nowWithBuffer = Date.now() + 60_000;
-    if (tokens.expiry_date && tokens.expiry_date > nowWithBuffer) {
+    if (!forceRefresh && tokens.access_token && Number.isFinite(expiryMs) && expiryMs > nowWithBuffer) {
       return tokens.access_token;
     }
 
@@ -360,40 +362,65 @@ export class SecureVaultService {
       throw new Error('Google access token expired and no refresh token is stored. Please sign in with Google again.');
     }
 
-    const client = this.getGoogleOAuthClient();
-    if (!client?.clientId) {
-      throw new Error('Google OAuth Client ID is not configured.');
+    if (this.googleTokenRefreshPromise) {
+      return this.googleTokenRefreshPromise;
     }
 
-    const body = new URLSearchParams({
-      client_id: client.clientId,
-      grant_type: 'refresh_token',
-      refresh_token: tokens.refresh_token,
-    });
-    if (client.clientSecret) {
-      body.set('client_secret', client.clientSecret);
-    }
+    this.googleTokenRefreshPromise = (async () => {
+      try {
+        const latestTokens = this.getGoogleTokens();
+        const latestRefresh = latestTokens?.refresh_token || tokens.refresh_token;
+        if (!latestRefresh) {
+          throw new Error('Google refresh token is missing. Please sign in with Google again.');
+        }
 
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    });
+        const client = this.getGoogleOAuthClient();
+        if (!client?.clientId) {
+          throw new Error('Google OAuth Client ID is not configured.');
+        }
 
-    const data = (await res.json()) as any;
-    if (!res.ok || !data.access_token) {
-      throw new Error(data.error_description || data.error || 'Failed to refresh Google OAuth token.');
-    }
+        const body = new URLSearchParams({
+          client_id: client.clientId,
+          grant_type: 'refresh_token',
+          refresh_token: latestRefresh,
+        });
+        if (client.clientSecret) {
+          body.set('client_secret', client.clientSecret);
+        }
 
-    const updated: GoogleTokenBundle = {
-      ...tokens,
-      access_token: data.access_token,
-      expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000,
-      scope: data.scope || tokens.scope,
-      token_type: data.token_type || tokens.token_type,
-    };
-    this.setGoogleTokens(updated);
-    return updated.access_token;
+        const res = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString(),
+        });
+
+        const data = (await res.json()) as any;
+        if (!res.ok || !data.access_token) {
+          const errCode = String(data?.error || '').toLowerCase();
+          if (errCode === 'invalid_grant') {
+            throw new Error(
+              'Google OAuth session expired or was revoked (invalid_grant). Please reconnect your Google Account in Sync & Accounts.'
+            );
+          }
+          throw new Error(data?.error_description || data?.error || 'Failed to refresh Google OAuth token.');
+        }
+
+        const updated: GoogleTokenBundle = {
+          ...(latestTokens || tokens),
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || latestRefresh,
+          expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000,
+          scope: data.scope || latestTokens?.scope || tokens.scope,
+          token_type: data.token_type || latestTokens?.token_type || tokens.token_type,
+        };
+        this.setGoogleTokens(updated);
+        return updated.access_token;
+      } finally {
+        this.googleTokenRefreshPromise = null;
+      }
+    })();
+
+    return this.googleTokenRefreshPromise;
   }
 
   // =========================================================================

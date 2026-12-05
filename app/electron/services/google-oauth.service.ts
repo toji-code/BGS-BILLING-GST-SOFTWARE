@@ -69,6 +69,106 @@ function renderCallbackHtml(success: boolean, message: string): string {
 </html>`;
 }
 
+export interface GmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
+function encodeRfc2047Header(value: string): string {
+  // Always encode non-ASCII headers cleanly as RFC 2047 UTF-8 Base64 so currency symbols (₹) never corrupt
+  if (/^[\x20-\x7E]*$/.test(value)) {
+    return value;
+  }
+  return `=?UTF-8?B?${Buffer.from(value, 'utf-8').toString('base64')}?=`;
+}
+
+function wrapBase64(b64: string, lineLength = 76): string {
+  const chunks: string[] = [];
+  for (let i = 0; i < b64.length; i += lineLength) {
+    chunks.push(b64.slice(i, i + lineLength));
+  }
+  return chunks.join('\r\n');
+}
+
+export function buildRfc2822MimeMessage(input: {
+  from?: string;
+  to: string;
+  subject: string;
+  textBody: string;
+  htmlBody?: string;
+  attachments?: GmailAttachment[];
+}): string {
+  const mixedBoundary = `bgs_mix_${crypto.randomBytes(12).toString('hex')}`;
+  const altBoundary = `bgs_alt_${crypto.randomBytes(12).toString('hex')}`;
+  const cleanAttachments = (input.attachments || []).filter(
+    (att) => att && att.filename && att.content && att.content.length > 0
+  );
+
+  const headers: string[] = [];
+  if (input.from) headers.push(`From: ${input.from}`);
+  headers.push(`To: ${input.to}`);
+  headers.push(`Subject: ${encodeRfc2047Header(input.subject)}`);
+  headers.push('MIME-Version: 1.0');
+
+  const buildBodyPart = (): string[] => {
+    if (input.htmlBody) {
+      return [
+        `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+        '',
+        `--${altBoundary}`,
+        'Content-Type: text/plain; charset="UTF-8"',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(Buffer.from(input.textBody || '', 'utf-8').toString('base64')),
+        '',
+        `--${altBoundary}`,
+        'Content-Type: text/html; charset="UTF-8"',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(Buffer.from(input.htmlBody, 'utf-8').toString('base64')),
+        '',
+        `--${altBoundary}--`,
+      ];
+    }
+    return [
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(Buffer.from(input.textBody || '', 'utf-8').toString('base64')),
+    ];
+  };
+
+  if (cleanAttachments.length === 0) {
+    return [...headers, ...buildBodyPart()].join('\r\n');
+  }
+
+  const lines: string[] = [
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+    '',
+    `--${mixedBoundary}`,
+    ...buildBodyPart(),
+  ];
+
+  for (const att of cleanAttachments) {
+    const safeName = att.filename.replace(/["\r\n\\]/g, '_');
+    const cType = att.contentType || 'application/octet-stream';
+    lines.push(
+      '',
+      `--${mixedBoundary}`,
+      `Content-Type: ${cType}; name="${safeName}"`,
+      'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${safeName}"`,
+      '',
+      wrapBase64(att.content.toString('base64'))
+    );
+  }
+
+  lines.push('', `--${mixedBoundary}--`);
+  return lines.join('\r\n');
+}
+
 export class GoogleOAuthService {
   /**
    * Executes live Google OAuth 2.0 Authorization Code + PKCE flow via ephemeral localhost callback.
@@ -251,38 +351,48 @@ export class GoogleOAuthService {
   }
 
   /**
-   * Sends a real email via Gmail API v1 using authenticated user's OAuth token.
+   * Sends a real email via Gmail API v1 using authenticated user's OAuth token,
+   * supporting RFC-2822 multipart attachments and automatic 401 token refresh retry.
    */
   public static async sendGmailMessage(
     toEmail: string,
     subject: string,
     textBody: string,
-    htmlBody?: string
+    htmlBody?: string,
+    attachments?: GmailAttachment[]
   ): Promise<{ messageId: string }> {
-    const accessToken = await SecureVaultService.getValidGoogleAccessToken();
     const tokens = SecureVaultService.getGoogleTokens();
-    const fromHeader = tokens?.email ? `From: ${tokens.name || 'BGS Billing'} <${tokens.email}>\r\n` : '';
+    const fromHeader = tokens?.email
+      ? `${encodeRfc2047Header(tokens.name || 'BGS Billing')} <${tokens.email}>`
+      : undefined;
 
-    const mimeLines = [
-      `${fromHeader}To: ${toEmail}`,
-      `Subject: ${subject}`,
-      'MIME-Version: 1.0',
-      htmlBody ? 'Content-Type: text/html; charset="UTF-8"' : 'Content-Type: text/plain; charset="UTF-8"',
-      '',
-      htmlBody || textBody,
-    ];
-
-    const rawMime = mimeLines.join('\r\n');
+    const rawMime = buildRfc2822MimeMessage({
+      from: fromHeader,
+      to: toEmail,
+      subject,
+      textBody,
+      htmlBody,
+      attachments,
+    });
     const rawEncoded = toBase64Url(Buffer.from(rawMime, 'utf-8'));
 
-    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ raw: rawEncoded }),
-    });
+    const postSend = async (accessToken: string) =>
+      fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ raw: rawEncoded }),
+      });
+
+    let accessToken = await SecureVaultService.getValidGoogleAccessToken(false);
+    let res = await postSend(accessToken);
+
+    if (res.status === 401 && tokens?.refresh_token) {
+      accessToken = await SecureVaultService.getValidGoogleAccessToken(true);
+      res = await postSend(accessToken);
+    }
 
     const json = (await res.json()) as any;
     if (!res.ok) {

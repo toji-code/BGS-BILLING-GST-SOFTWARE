@@ -153,9 +153,12 @@ export const LoginScreen: React.FC = () => {
     setResetMessage(null);
     setResetLoading(true);
     try {
-      const res = await window.api.sendPasswordResetOtp(resetEmail);
+      const targetEmail = resetEmail.trim();
+      const res = await window.api.sendPasswordResetOtp(targetEmail);
       if (res.success) {
-        setResetMessage(`A 6-digit recovery code was sent to ${resetEmail.trim()}. Expires in 10 minutes.`);
+        const dest = res.maskedEmail || targetEmail;
+        const via = res.provider ? ` via ${res.provider === 'gmail' ? 'Gmail' : 'SMTP'}` : '';
+        setResetMessage(`✓ 6-digit OTP sent to ${dest}${via}. Expires in 10 minutes.`);
         setMode('reset');
       } else {
         setLocalError(res.error || 'Failed to dispatch password reset OTP.');
@@ -173,8 +176,8 @@ export const LoginScreen: React.FC = () => {
     setResetLoading(true);
     try {
       const res = await window.api.resetPasswordWithOtp({
-        email: resetEmail,
-        otp: resetOtp,
+        email: resetEmail.trim(),
+        otp: resetOtp.replace(/[\s]+/g, '').trim(),
         newPassword: resetNewPwd,
         credentialType: resetCredType,
       });

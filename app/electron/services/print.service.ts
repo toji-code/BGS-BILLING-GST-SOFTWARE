@@ -180,11 +180,46 @@ export class PrintService {
     }
   }
 
+  static async renderHtmlToPdfBuffer(
+    htmlContent: string,
+    options: Omit<ExportPdfOptions, 'outputPath' | 'defaultFileName'> = {}
+  ): Promise<Buffer> {
+    let printWindow: BrowserWindow | null = null;
+    try {
+      printWindow = await createHiddenRenderWindow(htmlContent);
+      const isThermal = Boolean(
+        options.isThermal ||
+          options.paperSize === '2inch' ||
+          options.paperSize === '3inch' ||
+          options.paperSize === '4inch'
+      );
+
+      const mmToInches = (mm: number) => Math.max(0, Number((mm / 25.4).toFixed(3)));
+      return await printWindow.webContents.printToPDF({
+        printBackground: true,
+        landscape: isThermal ? false : options.orientation === 'landscape',
+        pageSize: resolvePdfPageSize(options) as any,
+        margins: isThermal
+          ? { top: 0.05, bottom: 0.05, left: 0.05, right: 0.05 }
+          : {
+              top: mmToInches(options.marginTopMm ?? 6),
+              bottom: mmToInches(options.marginBottomMm ?? 6),
+              left: mmToInches(options.marginLeftMm ?? 6),
+              right: mmToInches(options.marginRightMm ?? 6),
+            },
+        preferCSSPageSize: false,
+      });
+    } finally {
+      if (printWindow && !printWindow.isDestroyed()) {
+        printWindow.close();
+      }
+    }
+  }
+
   static async exportPdf(
     htmlContent: string,
     options: ExportPdfOptions = {}
   ): Promise<{ success: boolean; filePath?: string; byteLength?: number; canceled?: boolean; error?: string }> {
-    let printWindow: BrowserWindow | null = null;
     try {
       let targetPath = options.outputPath;
       if (!targetPath) {
@@ -202,30 +237,7 @@ export class PrintService {
         targetPath = saveRes.filePath;
       }
 
-      printWindow = await createHiddenRenderWindow(htmlContent);
-      const isThermal = Boolean(
-        options.isThermal ||
-          options.paperSize === '2inch' ||
-          options.paperSize === '3inch' ||
-          options.paperSize === '4inch'
-      );
-
-      const mmToInches = (mm: number) => Math.max(0, Number((mm / 25.4).toFixed(3)));
-      const pdfBuffer = await printWindow.webContents.printToPDF({
-        printBackground: true,
-        landscape: isThermal ? false : options.orientation === 'landscape',
-        pageSize: resolvePdfPageSize(options) as any,
-        margins: isThermal
-          ? { top: 0.05, bottom: 0.05, left: 0.05, right: 0.05 }
-          : {
-              top: mmToInches(options.marginTopMm ?? 6),
-              bottom: mmToInches(options.marginBottomMm ?? 6),
-              left: mmToInches(options.marginLeftMm ?? 6),
-              right: mmToInches(options.marginRightMm ?? 6),
-            },
-        preferCSSPageSize: false,
-      });
-
+      const pdfBuffer = await this.renderHtmlToPdfBuffer(htmlContent, options);
       fs.writeFileSync(targetPath, pdfBuffer);
       return {
         success: true,
@@ -234,10 +246,6 @@ export class PrintService {
       };
     } catch (err: any) {
       return { success: false, error: err?.message || 'PDF export failed' };
-    } finally {
-      if (printWindow && !printWindow.isDestroyed()) {
-        printWindow.close();
-      }
     }
   }
 }
