@@ -947,7 +947,7 @@
         </p>
 
         <div class="hero-ctas">
-          <a id="heroPrimaryDownload" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary btn-lg">
+          <a id="heroPrimaryDownload" href="#download" data-download-platform="auto" class="btn btn-primary btn-lg">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
@@ -1220,8 +1220,8 @@
               </div>
             </div>
             <div class="os-links">
-              <a id="winExeBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download Setup Wizard (.exe)</a>
-              <a id="winReleasesBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">All Windows Releases</a>
+              <a id="winExeBtn" href="#download" data-download-platform="win" class="btn btn-primary">Download Setup Wizard (.exe)</a>
+              <a id="winReleasesBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Release Notes</a>
             </div>
           </div>
 
@@ -1241,8 +1241,8 @@
               </div>
             </div>
             <div class="os-links">
-              <a id="macArmBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download Apple Silicon (.dmg)</a>
-              <a id="macIntelBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">Download Intel Mac (.dmg)</a>
+              <a id="macArmBtn" href="#download" data-download-platform="mac-arm" class="btn btn-primary">Download Apple Silicon (.dmg)</a>
+              <a id="macIntelBtn" href="#download" data-download-platform="mac-intel" class="btn btn-secondary">Download Intel Mac (.dmg)</a>
             </div>
           </div>
 
@@ -1262,8 +1262,8 @@
               </div>
             </div>
             <div class="os-links">
-              <a id="linuxAppImageBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-primary">Download AppImage (x64)</a>
-              <a id="linuxDebBtn" href="https://github.com/toji-code/free-gst-billing-pos-drive-backup-multi-device-sync/releases/latest" class="btn btn-secondary">Download Debian Package (.deb)</a>
+              <a id="linuxAppImageBtn" href="#download" data-download-platform="linux-appimage" class="btn btn-primary">Download AppImage (x64)</a>
+              <a id="linuxDebBtn" href="#download" data-download-platform="linux-deb" class="btn btn-secondary">Download Debian Package (.deb)</a>
             </div>
           </div>
         </div>
@@ -1340,6 +1340,7 @@
     (function () {
       var REPO = "toji-code/free-gst-billing-pos-drive-backup-multi-device-sync";
       var RELEASES_FALLBACK = "https://github.com/" + REPO + "/releases/latest";
+      var API_RELEASES = "https://api.github.com/repos/" + REPO + "/releases?per_page=10";
       var API_LATEST = "https://api.github.com/repos/" + REPO + "/releases/latest";
 
       // 1. Two-state dark/light toggle synced with meta[name="color-scheme"] (dark obsidian default)
@@ -1472,92 +1473,213 @@
         noteEl.innerHTML = "Detected: <strong>" + osNames[detected.os] + '</strong> • <span class="version-pill" data-release-version>v1.0.7</span> • 100% Free Forever';
       }
 
-      // 5. Fetch Live GitHub Release Metadata & Wire Exact Binary Links
+      // 5. Fetch Live GitHub Release List & Direct In-Place Binary Download
       function fmtBytes(bytes) {
         if (!bytes || bytes <= 0) return "";
         return (bytes / (1024 * 1024)).toFixed(1) + " MB";
       }
 
       function pickAsset(assets, regex, fallbackRegex) {
-        var found = assets.find(function (a) { return regex.test(a.name); });
+        var clean = assets.filter(function (a) {
+          return a && a.browser_download_url && !/\.blockmap$/i.test(a.name || "");
+        });
+        var found = clean.find(function (a) { return regex.test(a.name); });
         if (!found && fallbackRegex) {
-          found = assets.find(function (a) { return fallbackRegex.test(a.name); });
+          found = clean.find(function (a) { return fallbackRegex.test(a.name); });
         }
         return found || null;
       }
+
+      function resolvePlatformAssets(assets) {
+        var winSetup = pickAsset(assets, /setup.*\.exe$/i, /^(?!.*portable).*\.exe$/i) || pickAsset(assets, /\.exe$/i);
+        var macArm = pickAsset(assets, /(arm64|aarch64|universal).*\.dmg$/i, /\.dmg$/i);
+        var macIntel = pickAsset(assets, /(x64|x86_64|universal).*\.dmg$/i, /\.dmg$/i);
+        var linuxApp = pickAsset(assets, /\.AppImage$/i, /\.deb$/i);
+        var linuxDeb = pickAsset(assets, /\.deb$/i, /\.AppImage$/i);
+        var autoAsset =
+          detected.os === "mac"
+            ? (detected.isArm ? (macArm || macIntel) : (macIntel || macArm))
+            : detected.os === "linux"
+              ? (linuxApp || linuxDeb)
+              : winSetup;
+        return {
+          win: winSetup,
+          "mac-arm": macArm,
+          "mac-intel": macIntel,
+          mac: detected.isArm ? (macArm || macIntel) : (macIntel || macArm),
+          "linux-appimage": linuxApp,
+          "linux-deb": linuxDeb,
+          linux: linuxApp || linuxDeb,
+          auto: autoAsset
+        };
+      }
+
+      var resolvedRelease = null;
+      var resolvedAssetsMap = null;
+      var releasePromise = null;
+
+      function loadPublishedRelease() {
+        if (resolvedRelease && resolvedAssetsMap) {
+          return Promise.resolve({ release: resolvedRelease, assetsMap: resolvedAssetsMap });
+        }
+        if (releasePromise) return releasePromise;
+
+        releasePromise = fetch(API_RELEASES, { headers: { Accept: "application/vnd.github+json" } })
+          .then(function (r) {
+            if (!r.ok) throw new Error("Releases HTTP " + r.status);
+            return r.json();
+          })
+          .then(function (list) {
+            if (Array.isArray(list)) {
+              var withBinaries = list.find(function (rel) {
+                if (!rel || rel.draft || !Array.isArray(rel.assets) || rel.assets.length === 0) return false;
+                return rel.assets.some(function (a) {
+                  return /\.(exe|dmg|AppImage|deb)$/i.test(a.name || "") && !/\.blockmap$/i.test(a.name || "");
+                });
+              });
+              if (withBinaries) return withBinaries;
+            }
+            return fetch(API_LATEST, { headers: { Accept: "application/vnd.github+json" } }).then(function (r2) {
+              return r2.ok ? r2.json() : null;
+            });
+          })
+          .then(function (rel) {
+            if (!rel || !Array.isArray(rel.assets) || rel.assets.length === 0) return null;
+            resolvedRelease = rel;
+            resolvedAssetsMap = resolvePlatformAssets(rel.assets);
+            return { release: resolvedRelease, assetsMap: resolvedAssetsMap };
+          })
+          .catch(function () {
+            releasePromise = null;
+            return null;
+          });
+
+        return releasePromise;
+      }
+
+      function setBtnLabel(btnEl, text) {
+        var labelSpan = btnEl.querySelector("#heroDownloadLabel");
+        if (labelSpan) {
+          labelSpan.textContent = text;
+        } else {
+          btnEl.textContent = text;
+        }
+      }
+
+      function getBtnLabel(btnEl) {
+        var labelSpan = btnEl.querySelector("#heroDownloadLabel");
+        return labelSpan ? labelSpan.textContent : btnEl.textContent;
+      }
+
+      function triggerDirectInstallerDownload(platform, buttonEl) {
+        if (!buttonEl) return;
+        var origLabel = buttonEl.dataset.origLabel || getBtnLabel(buttonEl);
+        buttonEl.dataset.origLabel = origLabel;
+
+        var preResolved = resolvedAssetsMap && resolvedAssetsMap[platform];
+        var tagNow = (resolvedRelease && resolvedRelease.tag_name) || "v1.0.7";
+
+        if (preResolved && preResolved.browser_download_url) {
+          setBtnLabel(buttonEl, "Starting Download (" + tagNow + ")...");
+          var dl = document.createElement("a");
+          dl.href = preResolved.browser_download_url;
+          dl.setAttribute("download", preResolved.name || "");
+          dl.style.display = "none";
+          document.body.appendChild(dl);
+          dl.click();
+          document.body.removeChild(dl);
+          setTimeout(function () { setBtnLabel(buttonEl, "✓ Downloading..."); }, 450);
+          setTimeout(function () { setBtnLabel(buttonEl, buttonEl.dataset.origLabel || origLabel); }, 3400);
+          return;
+        }
+
+        setBtnLabel(buttonEl, "Finding Installer...");
+        loadPublishedRelease().then(function (result) {
+          var asset = result && result.assetsMap && result.assetsMap[platform];
+          var relTag = (result && result.release && result.release.tag_name) || "v1.0.7";
+          if (asset && asset.browser_download_url) {
+            buttonEl.setAttribute("href", asset.browser_download_url);
+            buttonEl.setAttribute("download", asset.name || "");
+            setBtnLabel(buttonEl, "Starting Download (" + relTag + ")...");
+            var dl = document.createElement("a");
+            dl.href = asset.browser_download_url;
+            dl.setAttribute("download", asset.name || "");
+            dl.style.display = "none";
+            document.body.appendChild(dl);
+            dl.click();
+            document.body.removeChild(dl);
+            setTimeout(function () { setBtnLabel(buttonEl, "✓ Downloading..."); }, 450);
+            setTimeout(function () { setBtnLabel(buttonEl, buttonEl.dataset.origLabel || origLabel); }, 3400);
+          } else {
+            setBtnLabel(buttonEl, "Opening Releases...");
+            window.open(RELEASES_FALLBACK, "_blank", "noopener,noreferrer");
+            setTimeout(function () { setBtnLabel(buttonEl, buttonEl.dataset.origLabel || origLabel); }, 2500);
+          }
+        });
+      }
+
+      document.querySelectorAll("[data-download-platform]").forEach(function (btn) {
+        btn.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          triggerDirectInstallerDownload(btn.getAttribute("data-download-platform") || "auto", btn);
+        });
+      });
 
       function updateBtnWithAsset(btnId, asset, baseText) {
         var el = document.getElementById(btnId);
         if (!el || !asset) return;
         el.setAttribute("href", asset.browser_download_url);
+        el.setAttribute("download", asset.name || "");
         var mb = fmtBytes(asset.size);
-        if (mb) {
-          el.textContent = baseText + " (" + mb + ")";
-        }
+        var fullText = mb ? (baseText + " (" + mb + ")") : baseText;
+        el.textContent = fullText;
+        el.dataset.origLabel = fullText;
       }
 
-      fetch(API_LATEST, { headers: { Accept: "application/vnd.github+json" } })
-        .then(function (r) {
-          if (!r.ok) throw new Error("Release HTTP " + r.status);
-          return r.json();
-        })
-        .then(function (rel) {
-          if (!rel || !rel.tag_name) return;
+      loadPublishedRelease().then(function (result) {
+        if (!result || !result.release) return;
+        var rel = result.release;
+        var map = result.assetsMap;
+
+        if (rel.tag_name) {
           document.querySelectorAll("[data-release-version]").forEach(function (el) {
             el.textContent = rel.tag_name;
           });
+        }
 
-          var assets = Array.isArray(rel.assets) ? rel.assets : [];
-          if (assets.length === 0) return;
+        updateBtnWithAsset("winExeBtn", map.win, "Download Setup Wizard (.exe)");
+        var winRelBtn = document.getElementById("winReleasesBtn");
+        if (winRelBtn) {
+          winRelBtn.setAttribute("href", rel.html_url || RELEASES_FALLBACK);
+        }
+        updateBtnWithAsset("macArmBtn", map["mac-arm"], "Download Apple Silicon (.dmg)");
+        updateBtnWithAsset("macIntelBtn", map["mac-intel"], "Download Intel Mac (.dmg)");
+        updateBtnWithAsset("linuxAppImageBtn", map["linux-appimage"], "Download AppImage (x64)");
+        updateBtnWithAsset("linuxDebBtn", map["linux-deb"], "Download Debian Package (.deb)");
 
-          var winSetup = pickAsset(assets, /setup.*\.exe$/i, /^(?!.*portable).*\.exe$/i) || pickAsset(assets, /\.exe$/i);
-          var macArm = pickAsset(assets, /(arm64|aarch64|universal).*\.dmg$/i, /\.dmg$/i);
-          var macIntel = pickAsset(assets, /(x64|x86_64|universal).*\.dmg$/i, /\.dmg$/i);
-          var linuxApp = pickAsset(assets, /\.AppImage$/i);
-          var linuxDeb = pickAsset(assets, /\.deb$/i);
+        function setStats(id, asset, labelFmt) {
+          var box = document.getElementById(id);
+          if (!box || !asset) return;
+          var sizeStr = fmtBytes(asset.size) || "Binary";
+          var dlStr = typeof asset.download_count === "number" ? asset.download_count.toLocaleString() + " downloads" : rel.tag_name;
+          box.innerHTML = "<span>" + labelFmt + " • " + sizeStr + "</span><span>" + dlStr + "</span>";
+        }
 
-          updateBtnWithAsset("winExeBtn", winSetup, "Download Setup Wizard (.exe)");
-          var winRelBtn = document.getElementById("winReleasesBtn");
-          if (winRelBtn) {
-            winRelBtn.setAttribute("href", rel.html_url || RELEASES_FALLBACK);
+        setStats("winStats", map.win, ".exe (x64)");
+        setStats("macStats", map.mac, ".dmg");
+        setStats("linuxStats", map.linux, ".AppImage");
+
+        var heroBtn = document.getElementById("heroPrimaryDownload");
+        if (heroBtn && map.auto) {
+          heroBtn.setAttribute("href", map.auto.browser_download_url);
+          heroBtn.setAttribute("download", map.auto.name || "");
+          if (heroLabel && map.auto.size) {
+            var nextHeroText = "Download for " + detected.label + " (" + fmtBytes(map.auto.size) + ")";
+            heroLabel.textContent = nextHeroText;
+            heroBtn.dataset.origLabel = nextHeroText;
           }
-          updateBtnWithAsset("macArmBtn", macArm, "Download Apple Silicon (.dmg)");
-          updateBtnWithAsset("macIntelBtn", macIntel, "Download Intel Mac (.dmg)");
-          updateBtnWithAsset("linuxAppImageBtn", linuxApp, "Download AppImage (x64)");
-          updateBtnWithAsset("linuxDebBtn", linuxDeb, "Download Debian Package (.deb)");
-
-          function setStats(id, asset, labelFmt) {
-            var box = document.getElementById(id);
-            if (!box || !asset) return;
-            var sizeStr = fmtBytes(asset.size) || "Binary";
-            var dlStr = typeof asset.download_count === "number" ? asset.download_count.toLocaleString() + " downloads" : rel.tag_name;
-            box.innerHTML = "<span>" + labelFmt + " • " + sizeStr + "</span><span>" + dlStr + "</span>";
-          }
-
-          setStats("winStats", winSetup, ".exe (x64)");
-          setStats("macStats", macArm || macIntel, ".dmg");
-          setStats("linuxStats", linuxApp || linuxDeb, ".AppImage");
-
-          var primaryAsset =
-            detected.os === "mac"
-              ? (detected.isArm ? (macArm || macIntel) : (macIntel || macArm))
-              : detected.os === "linux"
-                ? (linuxApp || linuxDeb)
-                : winSetup;
-
-          var heroBtn = document.getElementById("heroPrimaryDownload");
-          if (heroBtn && primaryAsset) {
-            heroBtn.setAttribute("href", primaryAsset.browser_download_url);
-            if (heroLabel && primaryAsset.size) {
-              heroLabel.textContent = "Download for " + detected.label + " (" + fmtBytes(primaryAsset.size) + ")";
-            }
-          } else if (heroBtn) {
-            heroBtn.setAttribute("href", rel.html_url || RELEASES_FALLBACK);
-          }
-        })
-        .catch(function () {
-          // Graceful fallback already wired to GitHub Releases URL
-        });
+        }
+      });
     })();
   </script>
 </body>
