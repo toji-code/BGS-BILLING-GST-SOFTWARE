@@ -14,7 +14,8 @@
 
 Built for Indian MSMEs, retail counters, wholesalers, distributors, and manufacturers who demand desktop speed, 100% local data ownership, GST & statutory accuracy, and zero mandatory cloud subscriptions.
 
-### 🌐 [**Visit Official Website & Download Page →**](https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/download/)
+### 🌐 [**Visit Official Website & Download Page →**](https://toji-code.github.io/BGS-BILLING-GST-SOFTWARE/download/)  
+[Official Portal](https://toji-code.github.io/) • [Privacy Policy](https://toji-code.github.io/privacy.html) • [Terms of Service](https://toji-code.github.io/terms.html)
 
 </div>
 
@@ -168,6 +169,10 @@ npm --prefix app run package:linux   # Linux (.AppImage + .deb)
 
 ---
 
-## 📄 License
+## 📄 License & Legal
 
 Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for full details.
+
+- **Official Portal:** [https://toji-code.github.io/](https://toji-code.github.io/)
+- **Privacy Policy:** [https://toji-code.github.io/privacy.html](https://toji-code.github.io/privacy.html) ([`PrivacyPolicy.md`](PrivacyPolicy.md))
+- **Terms of Service:** [https://toji-code.github.io/terms.html](https://toji-code.github.io/terms.html) ([`TermsOfService.md`](TermsOfService.md))

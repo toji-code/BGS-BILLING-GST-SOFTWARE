@@ -1,6 +1,6 @@
 {
   "name": "billing-app",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting & D2C Online Store Suite",
   "main": "dist-electron/electron/main/index.js",
   "scripts": {
