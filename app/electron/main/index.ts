@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, Menu } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { CompanyManager } from './company-manager';
@@ -54,13 +54,16 @@ function resolveAppIconPath(): string | undefined {
 }
 
 async function createWindow(): Promise<BrowserWindow> {
+  Menu.setApplicationMenu(null);
   const iconPath = resolveAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 768,
     minWidth: 1024,
     minHeight: 640,
-    title: 'BGS Billing & GST Software',
+    show: false,
+    autoHideMenuBar: true,
+    title: 'BGS-BILLING-GST-SOFTWARE',
     backgroundColor: '#09090b',
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
@@ -69,6 +72,12 @@ async function createWindow(): Promise<BrowserWindow> {
       nodeIntegration: false,
       sandbox: false,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.maximize();
+    mainWindow.show();
   });
 
   // If in dev mode, load Vite dev server; otherwise load built dist/index.html

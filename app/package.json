@@ -1,6 +1,6 @@
 {
   "name": "billing-app",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Offline-First Cross-Platform GST Billing, POS, Inventory, Double-Entry Accounting & D2C Online Store Suite",
   "homepage": "https://toji-code.github.io/",
   "main": "dist-electron/electron/main/index.js",
@@ -38,22 +38,19 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
       "signAndEditExecutable": false
     },
     "nsis": {
+      "artifactName": "BGS-BILLING-GST-SOFTWARE-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "BGS Billing Software"
+      "shortcutName": "BGS-BILLING-GST-SOFTWARE",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "mac": {
       "icon": "build/icon.png",

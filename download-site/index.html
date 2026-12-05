@@ -1197,15 +1197,15 @@
                 </svg>
                 <h3>Windows 10 / 11</h3>
               </div>
-              <p class="os-meta">64-bit NSIS Setup Installer (.exe) &amp; Portable Executable</p>
+              <p class="os-meta">64-bit NSIS Setup Installer Wizard (.exe) with Desktop &amp; Start Menu Shortcuts</p>
               <div class="asset-stats" id="winStats">
                 <span>Format: .exe (x64)</span>
                 <span>Release: <span data-release-version>v1.0.0</span></span>
               </div>
             </div>
             <div class="os-links">
-              <a id="winExeBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary">Download Setup (.exe)</a>
-              <a id="winPortableBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-secondary">Portable Edition (.exe)</a>
+              <a id="winExeBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-primary">Download Setup Wizard (.exe)</a>
+              <a id="winReleasesBtn" href="https://github.com/toji-code/BGS-BILLING-GST-SOFTWARE/releases/latest" class="btn btn-secondary">All Windows Releases</a>
             </div>
           </div>
 
@@ -1502,15 +1502,17 @@
           var assets = Array.isArray(rel.assets) ? rel.assets : [];
           if (assets.length === 0) return;
 
-          var winSetup = pickAsset(assets, /^(?!.*portable).*\.exe$/i, /\.exe$/i);
-          var winPortable = pickAsset(assets, /portable.*\.exe$/i, /\.exe$/i);
+          var winSetup = pickAsset(assets, /setup.*\.exe$/i, /^(?!.*portable).*\.exe$/i) || pickAsset(assets, /\.exe$/i);
           var macArm = pickAsset(assets, /(arm64|aarch64|universal).*\.dmg$/i, /\.dmg$/i);
           var macIntel = pickAsset(assets, /(x64|x86_64|universal).*\.dmg$/i, /\.dmg$/i);
           var linuxApp = pickAsset(assets, /\.AppImage$/i);
           var linuxDeb = pickAsset(assets, /\.deb$/i);
 
-          updateBtnWithAsset("winExeBtn", winSetup, "Download Setup (.exe)");
-          updateBtnWithAsset("winPortableBtn", winPortable, "Portable Edition (.exe)");
+          updateBtnWithAsset("winExeBtn", winSetup, "Download Setup Wizard (.exe)");
+          var winRelBtn = document.getElementById("winReleasesBtn");
+          if (winRelBtn) {
+            winRelBtn.setAttribute("href", rel.html_url || RELEASES_FALLBACK);
+          }
           updateBtnWithAsset("macArmBtn", macArm, "Download Apple Silicon (.dmg)");
           updateBtnWithAsset("macIntelBtn", macIntel, "Download Intel Mac (.dmg)");
           updateBtnWithAsset("linuxAppImageBtn", linuxApp, "Download AppImage (x64)");

@@ -32,8 +32,11 @@ if (-not $release -or -not $release.assets) {
     return
 }
 
-# Prefer NSIS Setup .exe installer, then fallback to any .exe asset
-$exeAsset = $release.assets | Where-Object { $_.name -match '\.exe$' -and $_.name -notmatch '(?i)portable' } | Select-Object -First 1
+# Prefer NSIS Setup .exe installer, then non-portable .exe, then any .exe asset
+$exeAsset = $release.assets | Where-Object { $_.name -match '(?i)setup.*\.exe$' } | Select-Object -First 1
+if (-not $exeAsset) {
+    $exeAsset = $release.assets | Where-Object { $_.name -match '\.exe$' -and $_.name -notmatch '(?i)portable' } | Select-Object -First 1
+}
 if (-not $exeAsset) {
     $exeAsset = $release.assets | Where-Object { $_.name -match '\.exe$' } | Select-Object -First 1
 }
@@ -45,7 +48,7 @@ if (-not $exeAsset) {
     return
 }
 
-$destPath = Join-Path $env:TEMP 'BGS-Billing-Setup.exe'
+$destPath = Join-Path $env:TEMP 'BGS-BILLING-GST-SOFTWARE-Setup.exe'
 Write-Host "Found release $($release.tag_name): $($exeAsset.name)" -ForegroundColor Green
 Write-Host "Downloading installer to $destPath ..." -ForegroundColor Gray
 
@@ -59,5 +62,5 @@ if (-not (Test-Path $destPath)) {
 Write-Host "Download complete! Launching setup wizard..." -ForegroundColor Green
 Start-Process -FilePath $destPath
 Write-Host ""
-Write-Host "Setup launched. Follow the prompts to finish installing BGS Billing Software." -ForegroundColor Cyan
+Write-Host "Setup launched. Follow the prompts to finish installing BGS-BILLING-GST-SOFTWARE." -ForegroundColor Cyan
 Write-Host ""
